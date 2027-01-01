@@ -329,7 +329,10 @@ class Google:
 
     hass: HomeAssistant
     time_left: str
+    bonus: str | None = None
     shows: str | int | None = "bonus"
+    # False: reset_bonus is accepted, but the bonus sensor keeps its value.
+    ends_bonus: bool = True
     delay: float = 0
     refuse: bool = False
     bonuses: list[dict] = field(default_factory=list)
@@ -355,6 +358,8 @@ class Google:
         if self.refuse:
             raise HomeAssistantError("Google said no")
         self.resets.append(dict(call.data))
+        if self.ends_bonus and self.bonus is not None:
+            self.hass.states.async_set(self.bonus, "0", MIN)
 
     async def update_entity(self, call: ServiceCall) -> None:
         self.updates.append(dict(call.data))
@@ -365,6 +370,7 @@ def fast(monkeypatch) -> None:
     """90 s of waiting become a fraction of a second."""
     monkeypatch.setattr(family_link, "WAIT_FOR_MORE_TIME", 0.2)
     monkeypatch.setattr(family_link, "WAIT_FOR_LOCK", 0.2)
+    monkeypatch.setattr(family_link, "WAIT_FOR_STOP", 0.2)
     monkeypatch.setattr(family_link, "POLL_INTERVAL", 0.01)
 
 
@@ -372,7 +378,13 @@ def _google(hass, entry, device, time_left="20", register=True) -> Google:
     sensor = _sensor(
         hass, entry, device, "device_screen_time_remaining", time_left, MIN
     )
-    google = Google(hass, sensor.entity_id)
+    bonus = next(
+        e.entity_id
+        for e in er.async_entries_for_device(er.async_get(hass), device.id)
+        if e.translation_key == "device_active_bonus"
+    )
+    hass.states.async_set(bonus, "15", MIN)
+    google = Google(hass, sensor.entity_id, bonus)
     if register:
         hass.services.async_register(
             FAMILY_LINK_DOMAIN, "add_time_bonus", google.add_time_bonus
@@ -563,10 +575,32 @@ async def test_stop_ends_every_bonus(
     device = _device(hass, family_link_entry, "Blue tablet")
     google = _google(hass, family_link_entry, device)
 
-    await FamilyLinkAdapter().async_stop(hass, device.id)
+    assert await FamilyLinkAdapter().async_stop(hass, device.id) is True
 
     assert google.resets == [{"entity_id": _switch_id(hass, device)}]
     assert google.bonuses == []
+    # Fresh values after the reset: the page must not show the old bonus.
+    assert google.updates
+
+
+@pytest.mark.parametrize("bonus_after", ["15", STATE_UNKNOWN, STATE_UNAVAILABLE])
+async def test_a_stop_not_seen_is_not_claimed(
+    hass: HomeAssistant, family_link_entry, fast, bonus_after
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+    google.ends_bonus = False
+    hass.states.async_set(google.bonus, bonus_after, MIN)
+
+    # Accepted, so no error; but unknown is not 0, and 15 is not stopped.
+    assert await FamilyLinkAdapter().async_stop(hass, device.id) is False
+    assert len(google.resets) == 1
+    assert len(google.updates) > 1  # asked again while waiting
+
+
+def test_a_stop_waits_a_short_while_only() -> None:
+    # A change takes 5 to 25 s to show (docs/upstream.md).
+    assert 25 <= family_link.WAIT_FOR_STOP < family_link.WAIT_FOR_MORE_TIME
 
 
 async def test_a_refused_stop_is_said(
