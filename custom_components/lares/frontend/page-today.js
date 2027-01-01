@@ -346,6 +346,15 @@ export const INITIAL_STATE = Object.freeze({
 
 const isBusy = (state, childId) => Boolean(state.busy?.[childId]);
 
+/**
+ * Whether the rules leave a child something to use Nuces for. Without one
+ * there is no Use button and no box for that child, rather than a button
+ * that only leads to a note.
+ */
+export function hasUse(child, rules = {}) {
+  return (Boolean(child?.tablet) && rules.tablet !== false) || rules.pocket_money !== false;
+}
+
 function statusAt(state, childId, place) {
   const status = state.status?.[childId];
   return status && status.place === place ? status : null;
@@ -367,7 +376,9 @@ export function todayModel(view, state, texts, locale, since = null) {
   // Controls only for a parent, as the server says; the server checks again.
   const parent = view.parent === true;
   const needs = parent ? needsModel(children, texts, view.connection_problem === true) : [];
-  const chosen = parent ? (children.find((c) => c.id === state.chosen) ?? children[0]) : null;
+  const rules = view.rules ?? {};
+  const usable = children.filter((c) => hasUse(c, rules));
+  const chosen = parent ? (usable.find((c) => c.id === state.chosen) ?? usable[0] ?? null) : null;
   const cards = children.map((child) => {
     const lock = lockKind(child);
     const busy = isBusy(state, child.id);
@@ -398,12 +409,13 @@ export function todayModel(view, state, texts, locale, since = null) {
         ? {
             take: { symbol: 'minus', label: fill(t.takeLabel, { name: child.name }), disabled: busy },
             give: { symbol: 'plus', label: fill(t.giveLabel, { name: child.name }), disabled: busy },
-            use: { text: t.use, label: fill(t.useLabel, { name: child.name }) },
+            use: usable.includes(child) ? { text: t.use, label: fill(t.useLabel, { name: child.name }) } : null,
             lock: lock
               ? {
                   kind: lock,
                   symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
                   text: t[lock],
+                  working: t.working[lock],
                   label: fill(t[`${lock}Label`], { name: child.name }),
                   // Locking ends the running bonus for good (docs/upstream.md),
                   // so the parent reads it before the tap, not after.
@@ -421,7 +433,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     status: statusModel(children, needs, texts, locale, since),
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
-    panel: parent ? panelModel(chosen, view.nux ?? {}, view.rules ?? {}, state, texts, locale) : null,
+    panel: chosen ? panelModel(chosen, view.nux ?? {}, rules, state, texts, locale) : null,
     busy: children.some((child) => isBusy(state, child.id)),
   };
 }
@@ -445,6 +457,7 @@ function panelModel(child, nux, rules, state, texts, locale) {
       uses.push({
         use: 'release',
         text: fill(t.useTablet, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts) }),
+        working: t.working.release,
         disabled: busy || tabletOff,
         explained: tabletOff,
       });
@@ -455,6 +468,7 @@ function panelModel(child, nux, rules, state, texts, locale) {
         text: fill(t.usePocketMoney, {
           money: formatMoney(nuces * (nux.money ?? 0), nux.currency, locale),
         }),
+        working: t.working.pay_out,
         disabled: busy,
       });
     }
@@ -487,16 +501,15 @@ function panelModel(child, nux, rules, state, texts, locale) {
             fill: sliderFill(nuces, 1, max),
             disabled: busy,
           },
+    // A child without any use has no box at all (hasUse).
     note:
       max < 1
         ? fill(t.nothingToUse, { name: child.name })
-        : !uses.length
-          ? t.noUse
-          : tabletOff
-            ? fill(t.tabletNoTimeLeft, { name: child.name })
-            : null,
+        : tabletOff
+          ? fill(t.tabletNoTimeLeft, { name: child.name })
+          : null,
     uses,
-    stop: child.tablet && timeRunning(child) ? { text: t.stop, disabled: busy } : null,
+    stop: child.tablet && timeRunning(child) ? { text: t.stop, working: t.working.stop, disabled: busy } : null,
     confirm,
     // The question cleared the old answer (askedState); none stands under it.
     status: confirm ? null : statusAt(state, child.id, 'panel'),
@@ -718,8 +731,32 @@ function answerLine() {
 export function showAnswer(el, status) {
   el.textContent = status?.text ?? '';
   el.dataset.tone = status?.tone ?? '';
-  // design.js marks an error with the class problem.
-  el.className = status?.tone === 'error' ? 'answer problem' : 'answer';
+  // design.js marks an error with the class problem; style.js draws a cross
+  // beside it and a check mark beside a good one, never colour alone.
+  const tone = { error: ' problem', ok: ' done' }[status?.tone] ?? '';
+  el.className = `answer${tone}`;
+}
+
+/**
+ * The words of a button, and in the same place what it says while its
+ * command runs. Both take room (style.js), so the button keeps its width and
+ * the row does not jump; only the one shown is read out.
+ */
+export function wordsIn(el) {
+  const words = element('span', 'words');
+  const idle = element('span');
+  const working = element('span', 'working');
+  words.append(idle, working);
+  el.append(words);
+  return { words, idle, working };
+}
+
+export function showWords(w, text, working, busy) {
+  w.idle.textContent = text;
+  w.working.textContent = working;
+  w.words.className = busy ? 'words running' : 'words';
+  w.idle.setAttribute('aria-hidden', String(Boolean(busy)));
+  w.working.setAttribute('aria-hidden', String(!busy));
 }
 
 /** Grey shapes while loading, shown only after LOADING_DELAY. */
@@ -850,11 +887,14 @@ export class TodayView {
     this._note.id = 'use-note';
     this._uses = element('div', 'actions');
     this._useButtons = {};
+    this._useWords = {};
     for (const use of ['release', 'pay_out']) {
       this._useButtons[use] = button('button', () => this._use(use));
+      this._useWords[use] = wordsIn(this._useButtons[use]);
       this._uses.append(this._useButtons[use]);
     }
     this._stop = button('button', () => this._run('stop', this._model.panel.child, 0));
+    this._stopWords = wordsIn(this._stop);
     this._uses.append(this._stop);
 
     // In place of the buttons: money that leaves the house cannot be undone.
@@ -1107,13 +1147,15 @@ export class TodayView {
       if (card.lockKind) this._run(card.lockKind, id, 0);
     });
     card.lockSymbol = element('span', 'what');
-    card.lockWord = element('span');
-    card.lock.append(card.lockSymbol, card.lockWord);
+    card.lock.append(card.lockSymbol);
+    card.lockWords = wordsIn(card.lock);
     controls.append(use, card.lock);
+    // Above the buttons, in the free part of the box: the buttons stay level
+    // with those of the boxes beside it (style.js).
     card.lockNote = element('p', 'small lock-note');
     card.lockNote.id = `lock-note-${id}`;
     card.lockNote.hidden = true;
-    el.append(top, amount, left, lines, controls, card.lockNote, status);
+    el.append(top, amount, left, lines, card.lockNote, controls, status);
     return card;
   }
 
@@ -1161,8 +1203,10 @@ export class TodayView {
     if (note) card.lock.setAttribute('aria-describedby', card.lockNote.id);
     else card.lock.removeAttribute('aria-describedby');
     if (!model.controls) return;
+    card.use.hidden = !model.controls.use;
     for (const key of ['take', 'give', 'use']) {
       const spec = model.controls[key];
+      if (!spec) continue;
       if (spec.text) card[key].textContent = spec.text;
       card[key].setAttribute('aria-label', spec.label);
       setOff(card[key], spec.disabled);
@@ -1173,7 +1217,7 @@ export class TodayView {
     card.lock.hidden = !lock;
     if (lock) {
       if (lock.kind !== card.lockKind) card.lockSymbol.replaceChildren(symbol(lock.symbol));
-      card.lockWord.textContent = lock.text;
+      showWords(card.lockWords, lock.text, lock.working, model.pressed === lock.kind);
       card.lock.setAttribute('aria-label', lock.label);
       setOff(card.lock, lock.disabled);
       setBusy(card.lock, model.pressed === lock.kind);
@@ -1212,7 +1256,7 @@ export class TodayView {
       const spec = panel.uses.find((u) => u.use === use);
       el.hidden = !spec;
       if (!spec) continue;
-      el.textContent = spec.text;
+      showWords(this._useWords[use], spec.text, spec.working, panel.pressed === use);
       setOff(el, spec.disabled);
       // A button that is off for a reason reads the note that gives it.
       el.setAttribute('aria-describedby', spec.explained ? this._note.id : '');
@@ -1220,7 +1264,7 @@ export class TodayView {
     }
     this._stop.hidden = !panel.stop;
     if (panel.stop) {
-      this._stop.textContent = panel.stop.text;
+      showWords(this._stopWords, panel.stop.text, panel.stop.working, panel.pressed === 'stop');
       setOff(this._stop, panel.stop.disabled);
       setBusy(this._stop, panel.pressed === 'stop');
     }

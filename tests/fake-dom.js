@@ -69,6 +69,17 @@ export class FakeElement {
   }
 }
 
+// What is seen of an element: visible, and not hidden from screen readers
+// either, like the words a button keeps for while it runs (style.js).
+export function* shown(el) {
+  if (el.hidden || el.getAttribute('aria-hidden') === 'true') return;
+  yield el;
+  for (const child of el.children) yield* shown(child);
+}
+
+/** What a button says: the text of what is shown of it. */
+export const wordsOf = (el) => [...shown(el)].map((c) => c.textContent).join('');
+
 // The classList of the page's host element, which is no FakeElement.
 export function fakeClassList() {
   const names = new Set();
