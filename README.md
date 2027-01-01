@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/icon.svg" alt="Lares icon" width="120" />
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/icon.svg" alt="Lares icon: a winking python guards a hazelnut" width="120" />
 </p>
 
 <h1 align="center">Lares</h1>
