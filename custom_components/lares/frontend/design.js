@@ -1,4 +1,4 @@
-// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 6ae30dc, unchanged; Lares adds and overrides in style.js.
+// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 8cbc018, unchanged; Lares adds and overrides in style.js.
 export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes and building blocks.
    Rules and pictures: README.md in this folder. The mockups use this very file.
 
@@ -38,6 +38,10 @@ export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes 
   --rain: #84d1fd;
   --sun: #ffd700;
   --now: #db4437;
+
+  /* Who was there, over time. */
+  --present: #84d1fd;
+  --asleep: #44739e;
 
   /* Sizes. */
   --s1: 4px;
@@ -87,17 +91,24 @@ strong { font-weight: 600; }
 .number { font-size: 32px; font-weight: 600; line-height: 1.1; }
 .number, .value, time { font-variant-numeric: tabular-nums; }
 svg.symbol, .round-only > svg, .menu > svg { width: 20px; height: 20px; fill: currentColor; flex: none; display: block; }
+/* A symbol somebody chose in Home Assistant, 24 px without this. */
+ha-icon.symbol, .round > ha-icon { --mdc-icon-size: 20px; flex: none; display: flex; }
 
 button, .button { font: inherit; color: inherit; border: 0; background: none; margin: 0; padding: 0; cursor: pointer; text-align: inherit; }
+.tabs a, .choice a, a:is(.button, .chip, .row, .room) { color: inherit; text-decoration: none; } /* a link that looks like a button */
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 [disabled], [aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
 /* ---------- Page ---------- */
 
 /* The element around a page (ha-panel-custom) has no height, so 100 % of it is
-   nothing and the whole document would scroll, head and tabs with it. */
-:host(.page) { display: block; }
-:host(.page) .frame { height: 100dvh; }
+   nothing and the whole document would scroll, head and tabs with it. It has a
+   padding as wide as the edges of a phone (notch, bar at the bottom), so the
+   page is lower by that and needs no distance of its own. Without the variables
+   there is no padding either. */
+:host(.page) { display: block; --screen: 100vh; }
+@supports (height: 100dvh) { :host(.page) { --screen: 100dvh; } } /* a second height with var() in it would not fall back */
+:host(.page) .frame { height: calc(var(--screen) - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px)); }
 
 /* Head and content keep to the same --page-width in the middle. A calendar that
    needs all of the screen sets --page-width: 100% on .frame. */
@@ -119,23 +130,27 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .content > .wide { grid-column: 1 / -1; }
 .content > .third { grid-column: span 4; }
 .content > .two-thirds { grid-column: span 8; }
+/* As many boxes in a row as fit with 260 px each, beside an open sidebar too. */
+@container page (max-width: 860px) { .content > .third { grid-column: span 6; } .content > .two-thirds, .content > .two-thirds + .third { grid-column: 1 / -1; } }
+@container page (max-width: 584px) { .content > :not(.wide) { grid-column: 1 / -1; } }
 
 .tabs { grid-area: tabs; justify-self: start; overflow-x: auto; scrollbar-width: none; margin: 12px 16px 12px 0; align-self: center; display: flex; gap: 2px; padding: 4px; border-radius: 99px; background: var(--soft); }
-.tabs button { display: flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+/* Tabs and choices are buttons, or links with aria-current="page". */
+.tabs :is(button, a) { display: flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; white-space: nowrap; }
+.tabs :is([aria-selected="true"], [aria-current="page"]) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .frame > .action { grid-area: action; align-self: center; margin-right: 16px; }
-@container page (max-width: 760px) { .tabs button { padding: 0 10px; } .tabs .symbol { display: none; } } /* beside an open sidebar */
+@container page (max-width: 760px) { .tabs :is(button, a) { padding: 0 10px; } .tabs .symbol { display: none; } } /* beside an open sidebar */
 
 .narrow .frame { grid-template: "brand" auto "content" 1fr "tabs" auto / 1fr; }
 .narrow .brand { padding: 8px 12px; }
 .narrow .brand .menu { display: grid; }
 .narrow .content { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 88px; }
 .narrow .content > * { grid-column: 1 / -1; }
-.narrow .tabs { justify-self: stretch; margin: 0; gap: 0; border-radius: 0; padding: 6px 2px max(8px, env(safe-area-inset-bottom)); background: var(--card-background-color); border-top: 1px solid var(--divider-color); }
-.narrow .tabs button { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 0; font-size: 12px; color: var(--secondary-text-color); position: relative; }
-.narrow .tabs button .symbol { display: block; box-sizing: content-box; width: 22px; height: 22px; padding: 4px 15px; border-radius: 99px; }
-.narrow .tabs button[aria-selected="true"] { background: none; color: var(--accent-text); }
-.narrow .tabs button[aria-selected="true"] .symbol { background: var(--accent-soft); }
+.narrow .tabs { justify-self: stretch; margin: 0; gap: 0; border-radius: 0; padding: 6px 2px 8px; background: var(--card-background-color); border-top: 1px solid var(--divider-color); box-shadow: 0 var(--safe-area-inset-bottom, 0px) var(--card-background-color); } /* the shadow colours the edge of the phone below the bar */
+.narrow .tabs :is(button, a) { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 0; font-size: 12px; color: var(--secondary-text-color); position: relative; }
+.narrow .tabs :is(button, a) .symbol { display: block; box-sizing: content-box; width: 22px; height: 22px; padding: 4px 15px; border-radius: 99px; }
+.narrow .tabs :is([aria-selected="true"], [aria-current="page"]) { background: none; color: var(--accent-text); }
+.narrow .tabs :is([aria-selected="true"], [aria-current="page"]) .symbol { background: var(--accent-soft); }
 .narrow .tabs .count { position: absolute; top: 0; left: calc(50% + 6px); }
 .narrow .frame > .action { grid-area: auto; position: absolute; right: 16px; bottom: 88px; width: 54px; height: 54px; margin: 0; padding: 0; justify-content: center; border-radius: var(--box); box-shadow: var(--float); }
 .narrow .frame > .action span { display: none; }
@@ -148,7 +163,6 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: #fff; background: var(--ok); }
 .mark.little { width: 20px; height: 20px; }
 .mark.little .symbol { width: 14px; height: 14px; }
-.ok { background: var(--ok-soft); } .notice { background: var(--notice-soft); } .problem { background: var(--problem-soft); }
 .mark.ok, .ok > .mark { background: var(--ok); color: #fff; }
 .mark.notice, .notice > .mark { background: var(--notice); color: #212121; }
 .mark.problem, .problem > .mark { background: var(--problem); color: #fff; }
@@ -158,6 +172,10 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 /* ---------- Box and rows ---------- */
 
 .box { min-width: 0; padding: var(--s3); border: 1px solid var(--divider-color); border-radius: var(--box); background: var(--card-background-color); }
+/* After .box, so that a box with a state has its colour. */
+.ok { background: var(--ok-soft); } .notice { background: var(--notice-soft); } .problem { background: var(--problem-soft); }
+.box.unknown { background: var(--soft); }
+.box:is(.ok, .notice, .problem, .unknown) { border-color: transparent; }
 .box > h2, .top { margin-bottom: var(--s2); }
 .top { display: flex; align-items: center; gap: var(--s2); min-height: 28px; }
 .top > :first-child { flex: 1; min-width: 0; }
@@ -167,7 +185,7 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .row .small { display: block; }
 .row > .value { font-weight: 600; text-align: right; }
 .row > .symbol:last-child { color: var(--secondary-text-color); }
-.round { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); }
+.round { flex: none; position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); }
 .person { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 15px; font-weight: 600; background: var(--person); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
 .actions .button { white-space: normal; text-align: center; padding-block: 4px; } /* long words on a narrow screen */
@@ -182,7 +200,7 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .button.danger { background: var(--danger); color: #fff; font-weight: 600; }
 .button.plain { background: none; color: var(--accent-text); font-weight: 600; padding: 0 12px; }
 .button.round-only, .menu { flex: none; display: inline-grid; place-items: center; place-content: center; width: var(--tap); height: var(--tap); min-height: 0; padding: 0; gap: 0; border-radius: 50%; font-size: 24px; line-height: 1; }
-@media (hover: hover) { .button:not([aria-disabled="true"]):hover, .chip:hover { box-shadow: inset 0 0 0 99px var(--soft); } }
+@media (hover: hover) { .button:not([aria-disabled="true"]):hover, .chip:hover, .room:hover { box-shadow: inset 0 0 0 99px var(--soft); } }
 /* data-busy="true" while it works: turns in place of the symbol. */
 .button[data-busy="true"]::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: turn 1s linear infinite; }
 .button[data-busy="true"] > svg { display: none; }
@@ -190,9 +208,9 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 @keyframes turn { to { transform: rotate(1turn); } }
 
 .choice { display: inline-flex; max-width: 100%; gap: 2px; padding: 4px; border-radius: 99px; background: var(--soft); }
-.choice button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 36px; padding: 0 14px; border-radius: 99px; white-space: nowrap; position: relative; }
-.choice button::after { content: ""; position: absolute; inset: -4px 0; } /* 44 px to tap */
-.choice button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.choice :is(button, a) { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 36px; padding: 0 14px; border-radius: 99px; white-space: nowrap; position: relative; }
+.choice :is(button, a)::after { content: ""; position: absolute; inset: -4px 0; } /* 44 px to tap */
+.choice :is([aria-checked="true"], [aria-current="page"]) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; border: 1px solid var(--divider-color); }
 .chip[aria-pressed="true"] { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
@@ -216,9 +234,11 @@ input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; backgro
 input[type="range"]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 0; border-radius: 50%; background: var(--accent); }
 input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--accent); }
 
-/* What came of a button, right below it. Without text it takes no room. */
+/* What came of a button, right below it. Without text it takes no room, also no
+   gap of a grid. Not display: none: a screen reader only announces what changes
+   in a live region (role="status") that was there before. */
 .answer { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); font-size: 13px; color: var(--secondary-text-color); }
-.answer:empty { margin: 0; }
+.answer:empty { position: absolute; margin: 0; }
 .answer.problem:not(:empty) { padding: 8px 12px; border-radius: var(--part); color: inherit; }
 
 /* ---------- Showing ---------- */
@@ -227,6 +247,10 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 .bar { display: flex; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
 .bar i { background: var(--bar, var(--accent)); }
 .bar i.expected { opacity: 0.35; }
+/* Who was there, over time: empty or away is the bar itself. */
+.bar i.present { background: var(--present); }
+.bar i.asleep { background: var(--asleep); }
+.bar i.away { background: none; }
 .unknown-area.unknown-area { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--secondary-text-color); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -240,12 +264,29 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 @keyframes breathe { to { opacity: 0.4; } }
 .note { display: flex; align-items: center; gap: var(--s2); min-height: 20px; }
 
+/* ---------- Rooms ---------- */
+
+/* A floor is .top with its name, then .rooms with one button.room per room, like
+   the area card of Home Assistant: .round with the symbol (a .mark.little on it
+   when there is something to say), strong, .small. */
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--s2); }
+.narrow .rooms { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.room { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; min-height: 104px; padding: 12px 4px; text-align: center; line-height: 1.3; hyphens: auto; overflow-wrap: anywhere; border: 1px solid var(--divider-color); border-radius: var(--box); background: var(--card-background-color); }
+.room .round { margin-bottom: 4px; }
+.round > .mark { position: absolute; top: -5px; right: -8px; }
+/* Words on a tint or on hatching have to stay readable. */
+.room.in { border-color: transparent; background: linear-gradient(var(--ok-soft) 0 0) var(--card-background-color); }
+.room.in .small { color: inherit; }
+.room.unknown-area { background-color: var(--card-background-color); }
+.room.unknown-area > :not(.round) { background: var(--card-background-color); box-shadow: 4px 0 var(--card-background-color), -4px 0 var(--card-background-color); }
+.room.unknown-area > .round { background: linear-gradient(var(--soft) 0 0) var(--card-background-color); }
+
 /* ---------- Above the page ---------- */
 
 .dialog { width: min(480px, 100%); padding: var(--s3); border-radius: var(--box); background: var(--card-background-color); box-shadow: var(--float); display: grid; gap: var(--s3); }
 .dialog .top { margin: 0; }
 .dialog .actions { justify-content: flex-end; margin: 0; }
-.narrow .dialog { width: 100%; border-radius: var(--box) var(--box) 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.narrow .dialog { width: 100%; border-radius: var(--box) var(--box) 0 0; padding-bottom: max(16px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); } /* lies over the whole screen, also over the edge */
 .over { box-shadow: var(--float); background: var(--card-background-color); }
 
 @media (prefers-reduced-motion: reduce) {
