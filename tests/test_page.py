@@ -151,7 +151,7 @@ async def test_files_are_served_from_a_fingerprint_folder(
     assert response.status == HTTPStatus.OK
     assert f"PAGE_VERSION = '{VERSION}'" in await response.text()
     # The modules the page imports come from the same folder.
-    for name in ("style.js", "texts.js"):
+    for name in ("page-today.js", "style.js", "texts.js"):
         response = await client.get(f"{base}/{name}")
         assert response.status == HTTPStatus.OK, name
 
@@ -182,5 +182,5 @@ def test_release_zip_carries_the_frontend() -> None:
     # exactly its tracked files: frontend/ cannot go missing.
     assert 'zip -r -X "$GITHUB_WORKSPACE/lares.zip" .' in release
     assert "git ls-files" in release
-    for name in (PAGE_FILENAME, "style.js", "texts.js"):
+    for name in (PAGE_FILENAME, "page-today.js", "style.js", "texts.js"):
         assert (FRONTEND_DIR / name).is_file(), name
