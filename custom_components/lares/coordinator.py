@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL, DOMAIN
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,13 +36,13 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     config_entry: IntegrationConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: IntegrationConfigEntry) -> None:
-        minutes = entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
+        # Nothing to poll: Lares has no upstream of its own (ADR-0002).
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=minutes),
+            update_interval=None,
         )
 
     async def _async_update_data(self) -> dict[str, Any]:
