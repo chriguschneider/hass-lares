@@ -157,6 +157,26 @@
           "description": "The device of the child."
         }
       }
+    },
+    "lock_tablet": {
+      "name": "Lock tablet",
+      "description": "A parent locks the child's tablet. Nothing happens when it is locked already. Returns once the tablet reports it locked; the account and the time given stay as they are.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        }
+      }
+    },
+    "unlock_tablet": {
+      "name": "Unlock tablet",
+      "description": "A parent unlocks the child's tablet. Nothing happens when it is not locked. Returns once the tablet reports it unlocked; the account and the time given stay as they are.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        }
+      }
     }
   },
   "exceptions": {
@@ -189,6 +209,12 @@
     },
     "time_given_not_booked": {
       "message": "The time was given, but the account no longer holds the Nuces, so nothing was booked."
+    },
+    "lock_unknown": {
+      "message": "The tablet does not say whether it is locked. Nothing was changed."
+    },
+    "lock_not_confirmed": {
+      "message": "The tablet did not report the new state after 90 seconds. It is not confirmed; it may still change."
     }
   }
 }

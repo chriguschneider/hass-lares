@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntryState
@@ -29,6 +30,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import (
+    LOCK_NOT_CONFIRMED,
+    LOCK_UNKNOWN,
     NO_MORE_TIME,
     TABLET_LOCKED,
     TABLET_REFUSED,
@@ -50,9 +53,14 @@ SERVICE_RESET_BONUS = "reset_bonus"
 ATTR_BONUS_MINUTES = "bonus_minutes"
 # Fresh values on request (upstream.md, "Cadence and limits").
 SERVICE_UPDATE_ENTITY = ("homeassistant", "update_entity")
+# Turning the switch of a tablet off locks it, on unlocks it (upstream.md).
+SERVICE_LOCK = (Platform.SWITCH, "turn_off")
+SERVICE_UNLOCK = (Platform.SWITCH, "turn_on")
 
 # ADR-0005, step 3: how long to wait for more time than before.
 WAIT_FOR_MORE_TIME = 90.0
+# As long for a new lock state; then the page says it is not confirmed.
+WAIT_FOR_LOCK = 90.0
 # A change takes 5 to 25 s to show (upstream.md, "Cadence and limits"), so
 # asking more often than every 5 s only adds load on Google.
 POLL_INTERVAL = 5.0
@@ -169,7 +177,7 @@ def _device_entities(hass: HomeAssistant, device_id: str) -> list[er.RegistryEnt
 
 
 class FamilyLinkAdapter:
-    """Reads, adds time to and stops tablets through HAFamilyLink."""
+    """Reads, adds time to, stops and locks tablets through HAFamilyLink."""
 
     def available(self, hass: HomeAssistant) -> bool:
         return bool(_entries(hass))
@@ -222,8 +230,12 @@ class FamilyLinkAdapter:
         entities = _device_entities(hass, device_id)
         entity_ids = [
             entity.entity_id
-            for key in (KEY_TIME_LEFT, KEY_BONUS)
-            if (entity := _find(entities, Platform.SENSOR, key)) is not None
+            for domain, key in (
+                (Platform.SENSOR, KEY_TIME_LEFT),
+                (Platform.SENSOR, KEY_BONUS),
+                (Platform.SWITCH, None),
+            )
+            if (entity := _find(entities, domain, key)) is not None
         ]
         if not entity_ids:
             return
@@ -240,14 +252,19 @@ class FamilyLinkAdapter:
             _LOGGER.debug("Refreshing a tablet failed: %s", type(err).__name__)
 
     async def _async_call(
-        self, hass: HomeAssistant, device_id: str, service: str, data: dict
+        self,
+        hass: HomeAssistant,
+        device_id: str,
+        service: str,
+        data: dict,
+        domain: str = FAMILY_LINK_DOMAIN,
     ) -> None:
         switch = _find(_device_entities(hass, device_id), Platform.SWITCH, None)
         if switch is None:
             raise TabletError(TABLET_REFUSED)
         try:
             await hass.services.async_call(
-                FAMILY_LINK_DOMAIN,
+                domain,
                 service,
                 {ATTR_ENTITY_ID: switch.entity_id, **data},
                 blocking=True,
@@ -283,17 +300,56 @@ class FamilyLinkAdapter:
         )
         # 3. Only *more* time than before proves the new bonus: the old one
         #    still runs, and the check inside add_time_bonus accepts it too.
-        deadline = hass.loop.time() + WAIT_FOR_MORE_TIME
+        return await self._async_wait(
+            hass,
+            device_id,
+            lambda r: r.time_left is not None and r.time_left > before,
+            WAIT_FOR_MORE_TIME,
+            NO_MORE_TIME,
+        )
+
+    async def _async_wait(
+        self,
+        hass: HomeAssistant,
+        device_id: str,
+        done: Callable[[TabletReading], bool],
+        timeout: float,
+        reason: str,
+    ) -> TabletReading:
+        """Fresh values until ``done``; ``TabletError(reason)`` after timeout."""
+        deadline = hass.loop.time() + timeout
         while True:
             await self._async_refresh(hass, device_id)
             reading = self.read(hass, device_id)
-            if reading.time_left is not None and reading.time_left > before:
+            if done(reading):
                 return reading
             remaining = deadline - hass.loop.time()
             if remaining <= 0:
-                raise TabletError(NO_MORE_TIME)
+                raise TabletError(reason)
             await asyncio.sleep(min(POLL_INTERVAL, remaining))
 
     async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
         # Ends every bonus of the day (upstream.md), which is what stop means.
         await self._async_call(hass, device_id, SERVICE_RESET_BONUS, {})
+
+    async def async_set_locked(
+        self, hass: HomeAssistant, device_id: str, locked: bool
+    ) -> TabletReading:
+        await self._async_refresh(hass, device_id)
+        reading = self.read(hass, device_id)
+        # Only the attribute `locked` tells: the switch is off too when the
+        # time is used up or in bedtime (upstream.md), so switching it on
+        # without knowing would unlock a tablet that was never locked.
+        if reading.locked is None:
+            raise TabletError(LOCK_UNKNOWN)
+        if reading.locked is locked:
+            return reading
+        domain, service = SERVICE_LOCK if locked else SERVICE_UNLOCK
+        await self._async_call(hass, device_id, service, {}, domain=domain)
+        return await self._async_wait(
+            hass,
+            device_id,
+            lambda r: r.locked is locked,
+            WAIT_FOR_LOCK,
+            LOCK_NOT_CONFIRMED,
+        )

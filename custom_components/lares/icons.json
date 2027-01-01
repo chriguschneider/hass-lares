@@ -4,6 +4,8 @@
     "take": { "service": "mdi:minus-circle-outline" },
     "pay_out": { "service": "mdi:cash-multiple" },
     "release": { "service": "mdi:timer-plus-outline" },
-    "stop_tablet": { "service": "mdi:timer-off-outline" }
+    "stop_tablet": { "service": "mdi:timer-off-outline" },
+    "lock_tablet": { "service": "mdi:lock-outline" },
+    "unlock_tablet": { "service": "mdi:lock-open-variant-outline" }
   }
 }

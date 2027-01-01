@@ -45,16 +45,18 @@ class TabletReading:
 
 UNKNOWN = TabletReading()
 
-# Why adding time or stopping failed; the same words are the error codes of the
-# page and the translation keys of the actions.
+# Why adding time, stopping or locking failed; the same words are the error
+# codes of the page and the translation keys of the actions.
 TIME_LEFT_UNKNOWN = "time_left_unknown"
 TABLET_REFUSED = "tablet_refused"
 NO_MORE_TIME = "no_more_time"
 TABLET_LOCKED = "tablet_locked"
+LOCK_UNKNOWN = "lock_unknown"
+LOCK_NOT_CONFIRMED = "lock_not_confirmed"
 
 
 class TabletError(Exception):
-    """Adding time or stopping did not work; ``reason`` says why."""
+    """Adding time, stopping or locking did not work; ``reason`` says why."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -84,6 +86,16 @@ class TabletAdapter(Protocol):
 
     async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
         """End all time given; raises ``TabletError`` when refused."""
+
+    async def async_set_locked(
+        self, hass: HomeAssistant, device_id: str, locked: bool
+    ) -> TabletReading:
+        """Lock or unlock; nothing is sent when the tablet already is so.
+
+        Returns only once the tablet reports the new state, with that reading;
+        raises ``TabletError`` otherwise. Never touches time given or the
+        account.
+        """
 
 
 def get_adapter(hass: HomeAssistant) -> TabletAdapter:

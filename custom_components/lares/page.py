@@ -35,6 +35,7 @@ from .actions import (
     ReleaseRefused,
     async_book_use,
     async_release,
+    async_set_tablet_lock,
     async_stop_tablet,
     whole_nuces,
 )
@@ -133,6 +134,8 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_stop_tablet)
+    websocket_api.async_register_command(hass, ws_lock_tablet)
+    websocket_api.async_register_command(hass, ws_unlock_tablet)
 
 
 @callback
@@ -170,6 +173,7 @@ def _tablet_view(reading: TabletReading) -> dict[str, Any]:
         "ends_at": _iso(reading.ends_at),
         "screen_time_today": reading.screen_time_today,
         "bedtime": _iso(reading.next_bedtime),
+        "locked": reading.locked,
     }
 
 
@@ -342,6 +346,8 @@ _REFUSED = {
     "no_more_time": "The tablet showed no more time after 90 seconds",
     "tablet_locked": "The tablet is locked",
     "time_given_not_booked": "The time was given, but the Nuces were not booked",
+    "lock_unknown": "The tablet does not say whether it is locked",
+    "lock_not_confirmed": "The tablet did not report the new state after 90 seconds",
 }
 
 
@@ -402,3 +408,51 @@ async def ws_stop_tablet(
         connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
         return
     connection.send_result(msg["id"])
+
+
+async def _async_set_lock(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    locked: bool,
+) -> None:
+    if (store := _parent_store(hass, connection, msg)) is None:
+        return
+    try:
+        result = await async_set_tablet_lock(
+            hass, store, connection.user.id, msg["child"], locked
+        )
+    except ReleaseRefused as err:
+        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        return
+    # No booking tells open pages about it, so the new state is sent here
+    # rather than with the next minute.
+    if (current := _loaded_store(hass)) is not None:
+        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, current)
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/lock_tablet", vol.Required("child"): str}
+)
+@websocket_api.async_response
+async def ws_lock_tablet(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Lock the child's tablet, for parents only; answers once it is locked."""
+    await _async_set_lock(hass, connection, msg, True)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/unlock_tablet", vol.Required("child"): str}
+)
+@websocket_api.async_response
+async def ws_unlock_tablet(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Unlock the child's tablet, for parents only; answers once it is so."""
+    await _async_set_lock(hass, connection, msg, False)

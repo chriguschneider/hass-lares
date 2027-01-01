@@ -21,6 +21,8 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lares.tablets import (
+    LOCK_NOT_CONFIRMED,
+    LOCK_UNKNOWN,
     NO_MORE_TIME,
     TABLET_LOCKED,
     TABLET_REFUSED,
@@ -362,6 +364,7 @@ class Google:
 def fast(monkeypatch) -> None:
     """90 s of waiting become a fraction of a second."""
     monkeypatch.setattr(family_link, "WAIT_FOR_MORE_TIME", 0.2)
+    monkeypatch.setattr(family_link, "WAIT_FOR_LOCK", 0.2)
     monkeypatch.setattr(family_link, "POLL_INTERVAL", 0.01)
 
 
@@ -584,3 +587,142 @@ async def test_a_tablet_that_is_gone_is_refused(
     with pytest.raises(TabletError) as err:
         await FamilyLinkAdapter().async_stop(hass, "no-such-device")
     assert err.value.reason == TABLET_REFUSED
+
+
+# -- locking ------------------------------------------------------------------
+
+
+@dataclass
+class Switch:
+    """The switch of a tablet, played by the test (docs/upstream.md): off
+    locks, on unlocks, and the attribute ``locked`` says which it is.
+
+    ``confirm`` False reports nothing new; ``refuse`` raises."""
+
+    hass: HomeAssistant
+    entity_id: str
+    confirm: bool = True
+    refuse: bool = False
+    calls: list[tuple[str, dict]] = field(default_factory=list)
+
+    async def turn_off(self, call: ServiceCall) -> None:
+        self._call("turn_off", call, "off", True)
+
+    async def turn_on(self, call: ServiceCall) -> None:
+        self._call("turn_on", call, "on", False)
+
+    def _call(self, service, call, state, locked) -> None:
+        if self.refuse:
+            raise HomeAssistantError("Google said no")
+        self.calls.append((service, dict(call.data)))
+        if self.confirm:
+            self.hass.states.async_set(self.entity_id, state, {"locked": locked})
+
+
+def _lockable(hass, entry, device, state, locked) -> tuple[Google, Switch]:
+    google = _google(hass, entry, device)
+    switch = Switch(hass, _switch(hass, entry, device, state, locked).entity_id)
+    hass.services.async_register("switch", "turn_off", switch.turn_off)
+    hass.services.async_register("switch", "turn_on", switch.turn_on)
+    return google, switch
+
+
+async def test_lock_turns_the_switch_off_and_waits_for_locked(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google, switch = _lockable(hass, family_link_entry, device, "on", False)
+
+    reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, True)
+
+    assert reading.locked is True
+    assert switch.calls == [("turn_off", {"entity_id": switch.entity_id})]
+    # No bonus is touched, and fresh values were asked for the switch too.
+    assert google.bonuses == []
+    assert google.resets == []
+    assert switch.entity_id in google.updates[0]["entity_id"]
+
+
+async def test_unlock_turns_the_switch_on(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google, switch = _lockable(hass, family_link_entry, device, "off", True)
+
+    reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert reading.locked is False
+    assert switch.calls == [("turn_on", {"entity_id": switch.entity_id})]
+    assert google.bonuses == []
+    assert google.resets == []
+
+
+async def test_a_switch_off_without_a_lock_is_not_unlocked(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    # Off because the time is used up or in bedtime (upstream.md): turning it
+    # on would unlock a tablet that was never locked.
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, switch = _lockable(hass, family_link_entry, device, "off", False)
+
+    reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+    assert reading.locked is False
+    assert switch.calls == []
+
+    # And locking it really locks it, although the switch is off already.
+    await FamilyLinkAdapter().async_set_locked(hass, device.id, True)
+    assert switch.calls == [("turn_off", {"entity_id": switch.entity_id})]
+
+
+async def test_locking_a_locked_tablet_sends_nothing(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, switch = _lockable(hass, family_link_entry, device, "off", True)
+
+    reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, True)
+    assert reading.locked is True
+    assert switch.calls == []
+
+
+@pytest.mark.parametrize("locked", [True, False])
+async def test_an_unknown_lock_state_sends_nothing(
+    hass: HomeAssistant, family_link_entry, fast, locked
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, switch = _lockable(hass, family_link_entry, device, "off", None)
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, locked)
+    assert err.value.reason == LOCK_UNKNOWN
+    assert switch.calls == []
+
+
+async def test_a_lock_not_reported_in_time_is_not_confirmed(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google, switch = _lockable(hass, family_link_entry, device, "on", False)
+    switch.confirm = False
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, True)
+    assert err.value.reason == LOCK_NOT_CONFIRMED
+    assert len(switch.calls) == 1
+    assert len(google.updates) > 2  # asked again while waiting
+
+
+async def test_a_refused_lock_is_said(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, switch = _lockable(hass, family_link_entry, device, "on", False)
+    switch.refuse = True
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, True)
+    assert err.value.reason == TABLET_REFUSED
+
+
+def test_waits_90_seconds_for_a_lock() -> None:
+    assert family_link.WAIT_FOR_LOCK == 90
