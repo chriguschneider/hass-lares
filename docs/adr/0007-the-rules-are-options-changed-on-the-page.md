@@ -1,6 +1,6 @@
 # ADR-0007: The rules are options, changed on the page by parents
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2027-01-01
 
 ## Context
@@ -43,7 +43,7 @@ Any other change of the entry reloads it as before.
   back (ADR-0003).
 - A use that is off is refused on the server with `use_off`, for the page and
   the actions. Giving and taking are no uses and stay.
-- **The limit is per child and local day**, counted from the `tablet` bookings
+- **The limit is one value for the household, per child and local day**, counted from the `tablet` bookings
   of that day at their own value. A release beyond it is refused with
   `daily_limit` and the minutes and Nuces that are left, before the tablet gets
   anything. Stopping early gives nothing back (ADR-0003).
