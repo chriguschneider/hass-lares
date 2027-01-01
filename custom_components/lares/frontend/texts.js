@@ -93,7 +93,14 @@ export const TEXTS = {
       notLocked: 'Not locked: {reason}',
       notUnlocked: 'Not unlocked: {reason}',
       lockEndsTime: 'Lock ends the time that is running. It does not come back with Unlock; the Nuces stay booked.',
-      noUse: 'Nothing to use them for: the uses are switched off in the rules.',
+      // What a button says while its command runs.
+      working: {
+        lock: 'Locking',
+        unlock: 'Unlocking',
+        release: 'Releasing',
+        stop: 'Stopping',
+        pay_out: 'Paying out',
+      },
     },
     rules: {
       worthTitle: 'What a Nux is worth',
@@ -116,6 +123,7 @@ export const TEXTS = {
       nucesOf: 'Nuces per day for {name}',
       after30: 'Saving everything: {money} in 30 days',
       save: 'Save',
+      saveWorking: 'Saving',
       saving: 'Saving…',
       saved: 'Saved. It applies to later bookings; balances and past bookings stay as they are.',
       notSaved: 'Not saved: {reason}',
@@ -298,7 +306,13 @@ export const TEXTS = {
       notLocked: 'Nicht gesperrt: {reason}',
       notUnlocked: 'Nicht entsperrt: {reason}',
       lockEndsTime: 'Sperren beendet die laufende Zeit, und Entsperren bringt sie nicht zurück; die Nuces bleiben gebucht.',
-      noUse: 'Nichts einzusetzen: die Verwendungen sind in den Regeln ausgeschaltet.',
+      working: {
+        lock: 'Wird gesperrt',
+        unlock: 'Wird entsperrt',
+        release: 'Wird freigegeben',
+        stop: 'Wird gestoppt',
+        pay_out: 'Wird ausgezahlt',
+      },
     },
     rules: {
       worthTitle: 'Was ein Nux wert ist',
@@ -321,6 +335,7 @@ export const TEXTS = {
       nucesOf: 'Nuces pro Tag für {name}',
       after30: 'Wenn alles gespart wird: {money} in 30 Tagen',
       save: 'Speichern',
+      saveWorking: 'Wird gespeichert',
       saving: 'Speichere…',
       saved: 'Gespeichert. Es gilt für spätere Buchungen; Guthaben und frühere Buchungen bleiben, wie sie sind.',
       notSaved: 'Nicht gespeichert: {reason}',

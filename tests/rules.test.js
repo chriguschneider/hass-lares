@@ -15,7 +15,7 @@ import {
 } from '../custom_components/lares/frontend/page-rules.js';
 import { refusalValues, resultStatus, todayModel } from '../custom_components/lares/frontend/page-today.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
-import { FakeElement, fakeDocument } from './fake-dom.js';
+import { FakeElement, fakeDocument, wordsOf } from './fake-dom.js';
 
 const en = TEXTS.en;
 const de = TEXTS.de;
@@ -153,10 +153,24 @@ describe('today: the rules', () => {
     expect(uses(RULES)).toEqual(['release', 'pay_out']);
     expect(uses({ ...RULES, tablet: false })).toEqual(['pay_out']);
     expect(uses({ ...RULES, pocket_money: false })).toEqual(['release']);
-    const none = todayModel(view({ rules: { ...RULES, tablet: false, pocket_money: false } }), state, en, 'en').panel;
-    expect(none.uses).toEqual([]);
-    expect(none.slider).toBeNull();
-    expect(none.note).toBe(en.today.noUse);
+  });
+
+  it('draws no Use button and no box when both uses are off', () => {
+    // Seen in a browser: Use led to a box with nothing in it but a note.
+    const none = todayModel(view({ rules: { ...RULES, tablet: false, pocket_money: false } }), state, en, 'en');
+    expect(none.panel).toBeNull();
+    expect(none.cards.map((card) => card.controls.use)).toEqual([null, null]);
+    expect(none.cards.map((card) => card.chosen)).toEqual([false, false]);
+    // − and + and Lock stay.
+    expect(none.cards.every((card) => card.controls.take && card.controls.give)).toBe(true);
+    for (const texts of Object.values(TEXTS)) expect(texts.today).not.toHaveProperty('noUse');
+  });
+
+  it('offers Use only to a child that has a use left', () => {
+    // Tablet on, pocket money off: Sam has no tablet, so nothing to use.
+    const model = todayModel(view({ rules: { ...RULES, pocket_money: false } }), { ...state, chosen: 'sam' }, en, 'en');
+    expect(model.cards.map((card) => Boolean(card.controls.use))).toEqual([true, false]);
+    expect(model.panel.child).toBe('alex');
   });
 
   it('uses the worth of a Nux from the server', () => {
@@ -215,7 +229,7 @@ describe('rules: the view', () => {
     rules.update(v, en, 'en');
     return rules;
   };
-  const save = (rules) => [...rules.root.visible()].find((el) => el.tagName === 'BUTTON' && el.textContent === 'Save');
+  const save = (rules) => [...rules.root.visible()].find((el) => el.tagName === 'BUTTON' && wordsOf(el) === 'Save');
 
   it('sends what a parent changed, then shows the stored values again', async () => {
     const rules = mount();
@@ -244,7 +258,7 @@ describe('rules: the view', () => {
         nuces_per_day: { alex: 3, sam: 1 },
       },
     ]);
-    expect(find(rules.root, (el) => el.className === 'answer').textContent).toBe(en.rules.saved);
+    expect(find(rules.root, (el) => el.className === 'answer done').textContent).toBe(en.rules.saved);
     // The server's new view fills the fields.
     rules.update(
       view({ nux: { minutes: 8, money: 0.25, currency: 'EUR' }, rules: { ...RULES, pocket_money: false, tablet_limit: 60 } }),
@@ -253,6 +267,36 @@ describe('rules: the view', () => {
     );
     expect(inputs(rules.root)[0].value).toBe('8');
     expect(save(rules).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('brings the answer of Save into view, also right above the bar with the tabs', async () => {
+    let done;
+    answer = () => new Promise((resolve) => (done = resolve));
+    const rules = mount();
+    type(inputs(rules.root)[0], '7');
+    const button = save(rules);
+    button.click();
+    const line = find(rules.root, (el) => el.getAttribute('role') === 'status');
+    expect(globalThis.document.scrolledTo).toEqual([{ el: line, options: { block: 'nearest' } }]);
+    // The button says what is going on, in place of Save.
+    expect(wordsOf(button)).toBe(en.rules.saveWorking);
+    done({});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(line.textContent).toBe(en.rules.saved);
+    expect(globalThis.document.scrolledTo.at(-1).el).toBe(line);
+    expect(wordsOf(button)).toBe('Save');
+  });
+
+  it('scrolls nothing when Rules is not shown', async () => {
+    const rules = mount();
+    type(inputs(rules.root)[0], '7');
+    const button = save(rules);
+    rules.root.hidden = true;
+    button.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(globalThis.document.scrolledTo).toBeUndefined();
   });
 
   it('keeps what a parent writes when a new view comes in', () => {

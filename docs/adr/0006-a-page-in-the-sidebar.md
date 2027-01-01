@@ -112,6 +112,11 @@ As the owner asked in #48, after a look in a real browser at the pictures
   at the right. A good answer goes away by itself after 4 seconds; an error
   stays until the next press. Its place is kept when it is empty, so nothing
   moves. Every other answer still stands right below its button.
+  Since #58: in a box too narrow for the answer beside the number, it stands
+  on a line of its own below the balance that is always kept free; an error,
+  always too long for beside the number, takes a line below it too. Either
+  way − and + do not move. Today shows as many boxes in a row as fit at
+  about 260 px each.
 - **Activity** has two columns on a wide screen: the bookings by day in two
   thirds, the week and the apps in one; on a narrow screen the week comes
   before the bookings, in the order that is read too.

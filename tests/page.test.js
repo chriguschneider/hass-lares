@@ -55,7 +55,7 @@ import {
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS, fill, textsFor } from '../custom_components/lares/frontend/texts.js';
-import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
+import { FakeElement, fakeClassList, fakeDocument, wordsOf } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const FRONTEND = 'custom_components/lares/frontend';
@@ -532,6 +532,7 @@ describe('today: lock and unlock', () => {
       kind: 'unlock',
       symbol: 'lock-open-variant',
       text: 'Unlock',
+      working: 'Unlocking',
       label: 'Unlock the tablet of Alex',
       note: null,
       disabled: false,
@@ -783,7 +784,8 @@ describe('today: the view in a page', () => {
   };
   const buttons = (today) => [...today.root.visible()].filter((el) => el.tagName === 'BUTTON');
   // What a button says: its words, or its label when it is a symbol only.
-  const words = (el) => [...el.visible()].map((c) => c.textContent).join('');
+  // The words it keeps for the other state take room but are not shown.
+  const words = wordsOf;
   const nameOf = (el) => words(el) || el.getAttribute('aria-label');
   const buttonNamed = (today, text) => buttons(today).find((el) => words(el) === text);
   const isGive = (el) => (el.getAttribute('aria-label') ?? '').startsWith('Give');
@@ -884,7 +886,7 @@ describe('today: the view in a page', () => {
     expect(uses[1].getAttribute('aria-pressed')).toBe('true');
     expect(uses[0].getAttribute('aria-pressed')).toBe('false');
     // Mia has no tablet: no tablet button, no stop.
-    expect(buttons(today).some((el) => el.textContent.startsWith('Tablet'))).toBe(false);
+    expect(buttons(today).some((el) => words(el).startsWith('Tablet'))).toBe(false);
     expect(buttonNamed(today, 'Stop tablet')).toBeUndefined();
   });
 
@@ -896,7 +898,8 @@ describe('today: the view in a page', () => {
     expect(calls).toEqual([{ type: 'lares/lock_tablet', child: 'alex' }]);
     expect(status(today).textContent).toBe('Locking the tablet of Alex. This usually takes 5 to 25 seconds.');
     expect(today.root.getAttribute('aria-busy')).toBe('true');
-    expect(off(buttonNamed(today, 'Lock'))).toBe(true);
+    // The button says what is going on while it runs.
+    expect(off(buttonNamed(today, 'Locking'))).toBe(true);
 
     // The server sends the new view before it answers.
     today.update(parentView([locked(true), mia()]), en, 'en');
@@ -935,7 +938,7 @@ describe('today: the view in a page', () => {
     const panel = panelOf(today);
     const [line] = statuses(panel);
     expect(line.textContent).toContain('Releasing 5 min');
-    const actions = panel.children.findIndex((el) => el.children.includes(buttonNamed(today, 'Tablet: 5 min')));
+    const actions = panel.children.findIndex((el) => el.children.includes(buttonNamed(today, 'Releasing')));
     const visibleAfter = panel.children.slice(actions + 1).filter((el) => !el.hidden);
     expect(visibleAfter).toEqual([line]);
     // Nothing at the end of the page, below every card and the panel.
@@ -1126,7 +1129,7 @@ describe('today: the view in a page', () => {
     for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
       answers = [];
       const today = mount(parentView(), { texts: tx, lang });
-      const startsWith = (text) => buttons(today).find((el) => el.textContent.startsWith(text));
+      const startsWith = (text) => buttons(today).find((el) => words(el).startsWith(text));
       const tablet = startsWith(fill(tx.today.useTablet, { minutes: '' }));
       const money = startsWith(fill(tx.today.usePocketMoney, { money: '' }));
       tablet.click();
@@ -1143,7 +1146,7 @@ describe('today: the view in a page', () => {
       give.click();
       answers[1].resolve({ balance: 11 });
       await settle();
-      buttonNamed(today, money.textContent).click();
+      buttonNamed(today, words(money)).click();
       buttonNamed(today, tx.today.confirmNo).click();
       expect(statuses(cardOf(today, 'Alex')).map((el) => el.textContent)).toEqual([tx.today.given, '']);
     }
@@ -1158,13 +1161,13 @@ describe('today: the view in a page', () => {
       const why = fill(tx.today.tabletNoTimeLeft, { name: 'Alex' });
       const note = [...panel.visible()].find((el) => el.textContent === why);
       expect(note).toBeDefined();
-      const tablet = buttons(today).find((el) => el.textContent.startsWith(fill(tx.today.useTablet, { minutes: '' })));
+      const tablet = buttons(today).find((el) => words(el).startsWith(fill(tx.today.useTablet, { minutes: '' })));
       expect(off(tablet)).toBe(true);
       expect(tablet.getAttribute('aria-describedby')).toBe(note.id);
       tablet.click();
       expect(calls).toEqual([]);
       // Pocket money still works, and is the filled button.
-      const money = buttons(today).find((el) => el.textContent.startsWith(fill(tx.today.usePocketMoney, { money: '' })));
+      const money = buttons(today).find((el) => words(el).startsWith(fill(tx.today.usePocketMoney, { money: '' })));
       expect(off(money)).toBe(false);
       expect(money.className).toBe('button main');
       expect(tablet.className).toBe('button');
@@ -1207,8 +1210,8 @@ describe('today: the view in a page', () => {
 
   it('shows no use buttons without Nuces', () => {
     const today = mount(parentView([alex({ balance: 0, tablet: { ...alex().tablet, ends_at: null } })]));
-    expect(buttons(today).some((el) => el.textContent.startsWith('Pocket money'))).toBe(false);
-    expect(buttons(today).some((el) => el.textContent.startsWith('Tablet:'))).toBe(false);
+    expect(buttons(today).some((el) => words(el).startsWith('Pocket money'))).toBe(false);
+    expect(buttons(today).some((el) => words(el).startsWith('Tablet:'))).toBe(false);
     expect([...panelOf(today).visible()].some((el) => el.textContent === fill(en.today.nothingToUse, { name: 'Alex' }))).toBe(true);
   });
 
@@ -1290,7 +1293,7 @@ describe('today: the view in a page', () => {
       const lock = buttonNamed(today, word);
       const [mark, text] = lock.children;
       expect(mark.children[0].children[0].getAttribute('d')).toBe(SYMBOLS[name]);
-      expect(text.textContent).toBe(word);
+      expect(words(text)).toBe(word);
     }
     // The symbol follows a change of the lock.
     const today = mount(parentView([locked(false)]));
@@ -1306,11 +1309,126 @@ describe('today: the view in a page', () => {
     expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView()), 'Alex');
     expect(card.children.map((el) => el.className)).toEqual([
-      'top', 'amount', 'left', 'lines', 'actions', 'small lock-note', 'answer',
+      'top', 'amount', 'left', 'lines', 'small lock-note', 'actions', 'answer',
     ]);
   });
 
-  it('shows the note of Lock below the buttons only while time runs', () => {
+  it('puts the note of Lock above the buttons, in the free part of the box', () => {
+    // Seen in a browser: the note below moved the buttons of its box up by
+    // 37 px against those beside it.
+    expect(STYLE).toMatch(/\.child > \.lock-note\s*{\s*margin-top:\s*auto;/);
+    expect(STYLE).toMatch(/\.child > \.lock-note:not\(:empty\) \+ \.actions\s*{\s*margin-top:\s*var\(--s2\);/);
+    expect(STYLE).toMatch(/\.child > \.actions\s*{[^}]*flex-wrap:\s*nowrap;/);
+    const today = mount(parentView([locked(false)]));
+    const card = cardOf(today, 'Alex');
+    const note = card.children.findIndex((el) => el.className === 'small lock-note');
+    expect(card.children[note].hidden).toBe(false);
+    expect(card.children[note + 1].children).toContain(buttonNamed(today, 'Lock'));
+  });
+
+  it('keeps a number and its word whole, and the answer on a kept line when the box is narrow', () => {
+    // Seen in a browser with three boxes of about 193 px: "Nuc/es", "1" over
+    // "2", and the answer to − and + letter by letter, moving the buttons.
+    expect(STYLE).toMatch(/\.balance\s*{[^}]*white-space:\s*nowrap;[^}]*overflow-wrap:\s*normal;/);
+    // As many boxes in a row as fit at about 260 px, not always three.
+    expect(STYLE).toMatch(/\.kids\s*{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 260px\), 1fr\)\);/);
+    expect(STYLE).not.toMatch(/\.kids\s*{[^}]*repeat\(3,/);
+    // Too little room beside the number: a line of its own below, always kept.
+    expect(STYLE).toMatch(/\.child\s*{[^}]*container:\s*child \/ inline-size;/);
+    expect(STYLE).toMatch(
+      /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. steps" "answer answer answer";/,
+    );
+    expect(STYLE).toMatch(/\.amount > \.answer\s*{[^}]*min-height:\s*1\.3em;/);
+    // An error is too long for beside the number anywhere.
+    expect(STYLE).toMatch(/\.amount > \.answer\.problem\s*{\s*grid-area:\s*2 \/ 1 \/ 3 \/ -1;/);
+    // The answer is still the one element between balance and − and +.
+    expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+  });
+
+  it('marks an error with a cross and a good answer with a check mark, never by colour alone', async () => {
+    const today = mount(parentView());
+    const answer = amountOf(today, 'Alex').children[1];
+    buttons(today).find(isGive).click();
+    expect(answer.className).toBe('answer');
+    answers[0].resolve({ balance: 11 });
+    await settle();
+    expect(answer.className).toBe('answer done');
+    buttons(today).find(isGive).click();
+    answers[1].reject({ code: 'unauthorized', message: 'x' });
+    await settle();
+    expect(answer.className).toBe('answer problem');
+    // The marks are the symbols of symbols.js, drawn only when there is text.
+    expect(STYLE).toMatch(/\.answer\.problem:not\(:empty\)::before,\s*\.answer\.done:not\(:empty\)::before\s*{/);
+    const [cross, check] = STYLE.match(
+      /\.answer\.problem:not\(:empty\)::before,[^{]*({[^}]*})\s*\.answer\.done:not\(:empty\)::before\s*({[^}]*})/,
+    ).slice(1);
+    expect(cross).toContain(encodeURIComponent(SYMBOLS.close));
+    expect(check).toContain(encodeURIComponent(SYMBOLS.check));
+  });
+
+  it('says on a busy button what is going on, in every language, without changing its width', async () => {
+    expect(en.today.working).toEqual({
+      lock: 'Locking',
+      unlock: 'Unlocking',
+      release: 'Releasing',
+      stop: 'Stopping',
+      pay_out: 'Paying out',
+    });
+    expect(en.rules.saveWorking).toBe('Saving');
+    for (const tx of Object.values(TEXTS)) {
+      expect(Object.keys(tx.today.working).sort()).toEqual(['lock', 'pay_out', 'release', 'stop', 'unlock']);
+      for (const text of [...Object.values(tx.today.working), tx.rules.saveWorking]) expect(text).toBeTruthy();
+    }
+    const today = mount(parentView([locked(false)]));
+    const lock = buttonNamed(today, 'Lock');
+    // Both words are in the button from the start, in the same place, so it
+    // is as wide as the longer one; only the one shown is read out.
+    const [, layers] = lock.children;
+    expect(layers.children.map((el) => el.textContent)).toEqual(['Lock', 'Locking']);
+    expect(layers.children.map((el) => el.getAttribute('aria-hidden'))).toEqual(['false', 'true']);
+    lock.click();
+    expect(words(lock)).toBe('Locking');
+    expect(layers.className).toBe('words running');
+    answers[0].resolve({ locked: false });
+    await settle();
+    expect(words(lock)).toBe('Lock');
+
+    for (const [name, busy, answer] of [
+      ['Tablet: 5 min', 'Releasing', { minutes: 5, ends_at: ENDS, time_left: 30, balance: 9 }],
+      ['Stop tablet', 'Stopping', { stopped: true }],
+    ]) {
+      const el = buttonNamed(today, name);
+      el.click();
+      expect(words(el)).toBe(busy);
+      answers.at(-1).resolve(answer);
+      await settle();
+      expect(words(el)).toBe(name);
+    }
+    const money = buttonNamed(today, 'Pocket money: €0.25');
+    money.click();
+    buttonNamed(today, 'Pay out').click();
+    expect(words(money)).toBe('Paying out');
+
+    // style.js: both layers in one cell, the hidden one keeps its room, and the
+    // busy one has the room of the turning mark that design.js puts before it.
+    expect(STYLE).toMatch(/\.words\s*{\s*display:\s*inline-grid;/);
+    expect(STYLE).toMatch(/\.words > span\s*{\s*grid-area:\s*1 \/ 1;/);
+    expect(STYLE).toMatch(/\.words > \[aria-hidden="true"\]\s*{\s*visibility:\s*hidden;/);
+    expect(STYLE).toMatch(/\.words > \.working\s*{\s*padding-inline-start:\s*calc\(16px \+ 7px\);/);
+    expect(STYLE).toMatch(/\.words\.running\s*{\s*margin-inline-start:\s*calc\(-1 \* calc\(16px \+ 7px\)\);/);
+    expect(DESIGN).toMatch(/\.button \{[^}]*gap: 7px;/);
+    expect(DESIGN).toMatch(/\.button\[data-busy="true"\]::before \{[^}]*width: 16px;/);
+  });
+
+  it('draws no Use button and no box to use Nuces when both uses are off', () => {
+    const today = mount({ ...parentView([locked(false), mia()]), rules: { tablet: false, pocket_money: false } });
+    expect(buttons(today).some((el) => words(el) === 'Use')).toBe(false);
+    expect(panelOf(today)).toBeUndefined();
+    expect(buttons(today).filter(isGive)).toHaveLength(2);
+    expect(buttonNamed(today, 'Lock')).toBeDefined();
+  });
+
+  it('shows the note of Lock only while time runs', () => {
     const locked = (value, ends) =>
       alex({ tablet: { ...alex().tablet, locked: value, ...(ends ? {} : { ends_at: null }) } });
     const today = mount(parentView([locked(false, true)]));

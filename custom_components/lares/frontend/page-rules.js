@@ -21,6 +21,8 @@ import {
   letterOf,
   setOff,
   showAnswer,
+  showWords,
+  wordsIn,
 } from './page-today.js';
 import { fill } from './texts.js';
 
@@ -177,6 +179,7 @@ export function rulesModel(view, state, texts, locale) {
     save: parent
       ? {
           text: r.save,
+          working: r.saveWorking,
           disabled: state.busy || !state.draft || !check.ok,
           busy: state.busy,
         }
@@ -290,6 +293,7 @@ export class RulesView {
 
     this._actions = element('div', 'actions');
     this._save = button('button main', () => this._submit());
+    this._saveWords = wordsIn(this._save);
     this._actions.append(this._save);
     this._answer = element('p', 'answer');
     this._answer.setAttribute('role', 'status');
@@ -337,6 +341,7 @@ export class RulesView {
     const r = this._texts.rules;
     this._state = { ...this._state, busy: true, status: { tone: 'busy', text: r.saving } };
     this._render();
+    this._reveal();
     try {
       await this._callWS(rulesMessage(values));
       // The fields show what the server has again; its new view follows.
@@ -346,6 +351,14 @@ export class RulesView {
       this._state = { ...this._state, busy: false, status: { tone: 'error', text: fill(r.notSaved, { reason }) } };
     }
     this._render();
+    this._reveal();
+  }
+
+  // As on Today: on a phone Save may sit right above the bar with the tabs,
+  // and its answer below it, out of sight.
+  _reveal() {
+    if (this.root.hidden || this._answer.hidden || !this._answer.textContent) return;
+    this._answer.scrollIntoView?.({ block: 'nearest' });
   }
 
   _render() {
@@ -394,7 +407,7 @@ export class RulesView {
     this._renderChildren(model.daily.children, parent);
 
     if (model.save) {
-      this._save.textContent = model.save.text;
+      showWords(this._saveWords, model.save.text, model.save.working, model.save.busy);
       setOff(this._save, model.save.disabled);
       this._save.dataset.busy = String(Boolean(model.save.busy));
       showAnswer(this._answer, model.status);
