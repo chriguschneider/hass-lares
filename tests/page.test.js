@@ -31,6 +31,7 @@ import {
   cardFacts,
   childColor,
   givesNoValues,
+  hasPanel,
   letterOf,
   statusModel,
   clampNuces,
@@ -966,8 +967,12 @@ describe('today: the view in a page', () => {
   });
 
   const amountOf = (today, name) => cardOf(today, name).children.find((el) => el.className === 'amount');
+  // Above the buttons of a card: the note of Lock and the answer of the card.
+  const saidOf = (today, name) => cardOf(today, name).children.find((el) => el.className === 'said');
+  const cardAnswer = (today, name) => saidOf(today, name).children[1];
+  const lockNote = (today, name) => saidOf(today, name).children[0];
 
-  it('answers − and + beside the balance, and lock below the buttons of the card', async () => {
+  it('answers − and + beside the balance, and lock above the buttons of the card', async () => {
     expect(placeOf('give')).toBe('balance');
     expect(placeOf('take')).toBe('balance');
     expect(placeOf('lock')).toBe('card');
@@ -984,13 +989,65 @@ describe('today: the view in a page', () => {
     await settle();
     expect(answer.textContent).toBe('+1 Nux');
     expect(statuses(panelOf(today)).every((el) => !el.textContent)).toBe(true);
-    expect(cardOf(today, 'Mia').children.at(-1).textContent).toBe('');
-    // Lock answers below the buttons, not beside the balance.
+    expect(cardAnswer(today, 'Mia').textContent).toBe('');
+    // Lock answers above the buttons, not beside the balance.
     buttonNamed(today, 'Lock').click();
-    const card = cardOf(today, 'Alex');
-    expect(card.children.at(-1).getAttribute('role')).toBe('status');
-    expect(card.children.at(-1).textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
+    expect(cardAnswer(today, 'Alex').getAttribute('role')).toBe('status');
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
     expect(amountOf(today, 'Alex').children[1].textContent).toBe('');
+  });
+
+  it('puts the answer to Lock above the buttons, in place of the note, and lets a good one go (#62)', async () => {
+    // Seen in a browser: below the buttons the answer lifted them 26 px above
+    // those of the boxes beside it, 44 px while waiting.
+    vi.useFakeTimers();
+    const today = mount(parentView([locked(false), mia()]));
+    const card = cardOf(today, 'Alex');
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'left', 'lines', 'said', 'actions']);
+    expect(saidOf(today, 'Alex').children.map((el) => el.className)).toEqual(['small lock-note', 'answer']);
+    expect(lockNote(today, 'Alex').hidden).toBe(false);
+    buttonNamed(today, 'Lock').click();
+    // The answer takes the place of the note; the buttons stay below both.
+    expect(lockNote(today, 'Alex').hidden).toBe(true);
+    expect(buttonNamed(today, 'Locking').getAttribute('aria-describedby')).toBeNull();
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
+    answers[0].resolve({ locked: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.lockedDone, { name: 'Alex' }));
+    expect(cardAnswer(today, 'Alex').className).toBe('answer done');
+    // A good answer goes after 4 s, as the one to − and +; the note comes back.
+    await vi.advanceTimersByTimeAsync(ANSWER_FOR);
+    expect(cardAnswer(today, 'Alex').textContent).toBe('');
+    expect(lockNote(today, 'Alex').hidden).toBe(false);
+    // An error stays.
+    buttonNamed(today, 'Lock').click();
+    answers[1].reject({ code: 'lock_not_confirmed', message: 'x' });
+    await vi.advanceTimersByTimeAsync(ANSWER_FOR * 3);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(`Not locked: ${en.errors.lock_not_confirmed}`);
+    expect(fadesAway({ place: 'card', tone: 'ok' })).toBe(true);
+    expect(fadesAway({ place: 'card', tone: 'error' })).toBe(false);
+    expect(fadesAway({ place: 'panel', tone: 'ok' })).toBe(false);
+    // In the free part of the box, right above the buttons.
+    expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
+    expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*0;/);
+  });
+
+  it('puts an error after − or + where the answer to Lock stands, not below the balance (#62)', async () => {
+    // Seen in a browser: the error below the balance made the box 41 px
+    // higher and moved Use.
+    const today = mount(parentView());
+    buttons(today).find(isGive).click();
+    answers[0].reject({ code: 'unauthorized', message: 'x' });
+    await settle();
+    expect(amountOf(today, 'Alex').children[1].textContent).toBe('');
+    expect(cardAnswer(today, 'Alex').textContent).toBe(`Not booked: ${en.errors.unauthorized}`);
+    expect(cardAnswer(today, 'Alex').className).toBe('answer problem');
+    // The amount keeps no line for it.
+    expect(STYLE).not.toMatch(/\.amount > \.answer\.problem/);
+    // The next press answers beside the balance again.
+    buttons(today).find(isGive).click();
+    expect(amountOf(today, 'Alex').children[1].textContent).toBe('Booking…');
+    expect(cardAnswer(today, 'Alex').textContent).toBe('');
   });
 
   it('lets the answer to − and + go away after 4 seconds, but not an error or a release', async () => {
@@ -1015,11 +1072,11 @@ describe('today: the view in a page', () => {
       expect.stringMatching(/\.rules >$/),
     ]);
 
-    // An error stays until the next press.
+    // An error stays until the next press, above the buttons (#62).
     buttons(today).find(isGive).click();
     answers[1].reject({ code: 'unauthorized', message: 'x' });
     await vi.advanceTimersByTimeAsync(ANSWER_FOR * 3);
-    expect(answer().textContent).toBe(`Not booked: ${en.errors.unauthorized}`);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(`Not booked: ${en.errors.unauthorized}`);
     buttons(today).find(isGive).click();
     expect(answer().textContent).toBe('Booking…');
 
@@ -1329,24 +1386,37 @@ describe('today: the view in a page', () => {
   it('makes the boxes of a row equally high, with the buttons at the bottom', () => {
     expect(STYLE).toMatch(/\.kids\s*{[^}]*align-items:\s*stretch;/);
     expect(STYLE).toMatch(/\.child\s*{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
-    expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*auto;/);
+    // What stands above the buttons takes the free part; the buttons are last.
+    expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView()), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual([
-      'top', 'amount', 'left', 'lines', 'small lock-note', 'actions', 'answer',
-    ]);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'left', 'lines', 'said', 'actions']);
   });
 
   it('puts the note of Lock above the buttons, in the free part of the box', () => {
     // Seen in a browser: the note below moved the buttons of its box up by
     // 37 px against those beside it.
-    expect(STYLE).toMatch(/\.child > \.lock-note\s*{\s*margin-top:\s*auto;/);
-    expect(STYLE).toMatch(/\.child > \.lock-note:not\(:empty\) \+ \.actions\s*{\s*margin-top:\s*var\(--s2\);/);
-    expect(STYLE).toMatch(/\.child > \.actions\s*{[^}]*flex-wrap:\s*nowrap;/);
+    expect(STYLE).toMatch(/\.said > \.lock-note,\s*\.said > \.answer:not\(:empty\)\s*{\s*margin:\s*0 0 var\(--s2\);/);
     const today = mount(parentView([locked(false)]));
     const card = cardOf(today, 'Alex');
-    const note = card.children.findIndex((el) => el.className === 'small lock-note');
-    expect(card.children[note].hidden).toBe(false);
-    expect(card.children[note + 1].children).toContain(buttonNamed(today, 'Lock'));
+    const said = card.children.findIndex((el) => el.className === 'said');
+    expect(lockNote(today, 'Alex').hidden).toBe(false);
+    expect(card.children[said + 1].children).toContain(buttonNamed(today, 'Lock'));
+  });
+
+  it('lets the buttons of a box wrap onto two lines, never a word inside a button (#62)', () => {
+    // Seen in a browser: "Einset/zen" at 320, 900, 1100 and 1200 px.
+    expect(STYLE).toMatch(/\.child > \.actions\s*{[^}]*flex-wrap:\s*wrap;/);
+    expect(STYLE).not.toMatch(/flex-wrap:\s*nowrap/);
+    const button = STYLE.match(/\n\.actions \.button\s*{([^}]*)}/)[1];
+    expect(button).toMatch(/overflow-wrap:\s*normal;/);
+    expect(button).toMatch(/word-break:\s*normal;/);
+    // No narrower than its longest word: the row wraps instead.
+    expect(button).not.toMatch(/min-width/);
+    expect(DESIGN).toMatch(/\.actions \{ display: flex; flex-wrap: wrap;/);
+    // Breaking anywhere is only for what people typed: names, and the names of apps.
+    const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
+    expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.child-row > h3']);
+    expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });
 
   it('keeps a number and its word whole, and the answer on a kept line when the box is narrow', () => {
@@ -1362,8 +1432,6 @@ describe('today: the view in a page', () => {
       /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. steps" "answer answer answer";/,
     );
     expect(STYLE).toMatch(/\.amount > \.answer\s*{[^}]*min-height:\s*1\.3em;/);
-    // An error is too long for beside the number anywhere.
-    expect(STYLE).toMatch(/\.amount > \.answer\.problem\s*{\s*grid-area:\s*2 \/ 1 \/ 3 \/ -1;/);
     // The answer is still the one element between balance and − and +.
     expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
   });
@@ -1379,7 +1447,8 @@ describe('today: the view in a page', () => {
     buttons(today).find(isGive).click();
     answers[1].reject({ code: 'unauthorized', message: 'x' });
     await settle();
-    expect(answer.className).toBe('answer problem');
+    // The error stands above the buttons (#62).
+    expect(cardAnswer(today, 'Alex').className).toBe('answer problem');
     // The marks are the symbols of symbols.js, drawn only when there is text.
     expect(STYLE).toMatch(/\.answer\.problem:not\(:empty\)::before,\s*\.answer\.done:not\(:empty\)::before\s*{/);
     const [cross, check] = STYLE.match(
@@ -1389,7 +1458,7 @@ describe('today: the view in a page', () => {
     expect(check).toContain(encodeURIComponent(SYMBOLS.check));
   });
 
-  it('says on a busy button what is going on, in every language, without changing its width', async () => {
+  it('says on a busy button what is going on, in every language, as wide as what it says now', async () => {
     expect(en.today.working).toEqual({
       lock: 'Locking',
       unlock: 'Unlocking',
@@ -1404,8 +1473,8 @@ describe('today: the view in a page', () => {
     }
     const today = mount(parentView([locked(false)]));
     const lock = buttonNamed(today, 'Lock');
-    // Both words are in the button from the start, in the same place, so it
-    // is as wide as the longer one; only the one shown is read out.
+    // Both words are in the button from the start; only the one shown takes
+    // room and is read out.
     const [, layers] = lock.children;
     expect(layers.children.map((el) => el.textContent)).toEqual(['Lock', 'Locking']);
     expect(layers.children.map((el) => el.getAttribute('aria-hidden'))).toEqual(['false', 'true']);
@@ -1432,31 +1501,51 @@ describe('today: the view in a page', () => {
     buttonNamed(today, 'Pay out').click();
     expect(words(money)).toBe('Paying out');
 
-    // style.js: both layers in one cell, the hidden one keeps its room, and the
-    // busy one has the room of the turning mark that design.js puts before it.
-    expect(STYLE).toMatch(/\.words\s*{\s*display:\s*inline-grid;/);
-    expect(STYLE).toMatch(/\.words > span\s*{\s*grid-area:\s*1 \/ 1;/);
-    expect(STYLE).toMatch(/\.words > \[aria-hidden="true"\]\s*{\s*visibility:\s*hidden;/);
-    expect(STYLE).toMatch(/\.words > \.working\s*{\s*padding-inline-start:\s*calc\(16px \+ 7px\);/);
-    expect(STYLE).toMatch(/\.words\.running\s*{\s*margin-inline-start:\s*calc\(-1 \* calc\(16px \+ 7px\)\);/);
-    expect(DESIGN).toMatch(/\.button \{[^}]*gap: 7px;/);
-    expect(DESIGN).toMatch(/\.button\[data-busy="true"\]::before \{[^}]*width: 16px;/);
   });
 
-  it('draws no Use button and no box to use Nuces when both uses are off', () => {
-    const today = mount({ ...parentView([locked(false), mia()]), rules: { tablet: false, pocket_money: false } });
+  it('reserves no room for the busy words (#62)', () => {
+    // Seen in a browser: 29 to 38 px of air between the lock and its word,
+    // and Lock 176 px wide. The hidden words take no room at all.
+    expect(STYLE).toMatch(/\.words > \[aria-hidden="true"\]\s*{\s*display:\s*none;/);
+    expect(STYLE).not.toMatch(/visibility:\s*hidden/);
+    expect(STYLE).not.toMatch(/\.words > \.working|\.words\.running|inline-grid|padding-inline-start/);
+    // Symbol and word on one line, at the same height.
+    expect(STYLE).toMatch(/\.button \.what\s*{\s*flex:\s*none;\s*align-items:\s*center;/);
+    expect(DESIGN).toMatch(/\.button \{ display: inline-flex; align-items: center;/);
+  });
+
+  it('draws no Use button and no box to use Nuces when both uses are off and no time runs', () => {
+    const still = alex({ tablet: { ...alex().tablet, locked: false, ends_at: null } });
+    const today = mount({ ...parentView([still, mia()]), rules: { tablet: false, pocket_money: false } });
     expect(buttons(today).some((el) => words(el) === 'Use')).toBe(false);
     expect(panelOf(today)).toBeUndefined();
     expect(buttons(today).filter(isGive)).toHaveLength(2);
     expect(buttonNamed(today, 'Lock')).toBeDefined();
   });
 
+  it('keeps Stop within reach when both uses are off and time runs (#62)', () => {
+    const today = mount({ ...parentView([locked(false), mia()]), rules: { tablet: false, pocket_money: false } });
+    const panel = panelOf(today);
+    expect(panel).toBeDefined();
+    // The box shows only Stop: no slider, no uses.
+    const shown = [...panel.visible()].filter((el) => el.tagName === 'BUTTON');
+    expect(shown.map(words)).toEqual(['Stop tablet']);
+    expect([...panel.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
+    // Only the child with running time leads there; Mia has nothing to use.
+    expect(buttons(today).filter((el) => words(el) === 'Use').map((el) => el.getAttribute('aria-label'))).toEqual([
+      fill(en.today.useLabel, { name: 'Alex' }),
+    ]);
+    buttonNamed(today, 'Stop tablet').click();
+    expect(calls.at(-1)).toEqual({ type: 'lares/stop_tablet', child: 'alex' });
+    expect(hasPanel(locked(false), { tablet: false, pocket_money: false })).toBe(true);
+    expect(hasPanel(mia(), { tablet: false, pocket_money: false })).toBe(false);
+  });
+
   it('shows the note of Lock only while time runs', () => {
     const locked = (value, ends) =>
       alex({ tablet: { ...alex().tablet, locked: value, ...(ends ? {} : { ends_at: null }) } });
     const today = mount(parentView([locked(false, true)]));
-    const card = cardOf(today, 'Alex');
-    const note = card.children.find((el) => el.className === 'small lock-note');
+    const note = lockNote(today, 'Alex');
     expect(note.hidden).toBe(false);
     expect(note.textContent).toBe(en.today.lockEndsTime);
     expect(buttonNamed(today, 'Lock').getAttribute('aria-describedby')).toBe(note.id);

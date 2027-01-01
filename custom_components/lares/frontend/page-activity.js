@@ -77,12 +77,15 @@ export function formatDateTime(iso, locale) {
   return new Intl.DateTimeFormat(l.language, timeOptions(l, { dateStyle: 'medium', timeStyle: 'short' })).format(date);
 }
 
-function formatDay(iso, locale) {
+/** Day and month of a plain date; the year only when it is not this one. */
+export function formatDay(iso, locale, now = new Date()) {
   // A plain date: read as local, so the day does not move with the time zone.
   const [y, m, d] = String(iso).split('-').map(Number);
   const date = new Date(y, (m || 1) - 1, d || 1);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(asLocale(locale).language, { dateStyle: 'medium' }).format(date);
+  const options = { day: 'numeric', month: 'short' };
+  if (y !== now.getFullYear()) options.year = 'numeric';
+  return new Intl.DateTimeFormat(asLocale(locale).language, options).format(date);
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -326,9 +329,10 @@ export function activityModel(view, state, texts, locale, now = new Date()) {
     rows,
     empty: rows.length ? null : { text: a.noBookings, action: { text: a.toToday, tab: 'today' } },
     more: state.more ? a.more : null,
-    weekTitle: fill(a.week, {
-      from: formatDay(state.week.start, locale),
-      to: formatDay(state.week.end, locale),
+    weekTitle: a.weekTitle,
+    weekDays: fill(a.weekDays, {
+      from: formatDay(state.week.start, locale, now),
+      to: formatDay(state.week.end, locale, now),
     }),
     week: state.week.children.map((entry) => weekRow(entry, children, texts)),
     appsTitle: a.appsTitle,
@@ -450,7 +454,6 @@ export class ActivityView {
     this._state = { ...INITIAL_STATE, filter: this._memory.activity?.filter ?? ALL_CHILDREN };
     this._requests = 0;
     this._appsRequests = 0;
-    this._narrow = false;
 
     this.root = element('div', 'view activity');
     this._placeholder = new Placeholder(['bookings', 'week', 'week', 'week']);
@@ -473,8 +476,9 @@ export class ActivityView {
     this._side = element('div', 'side');
     this._week = element('section', 'box week');
     this._weekTitle = element('h2');
+    this._weekDays = element('p', 'small week-days');
     this._weekList = element('div', 'week-list');
-    this._week.append(this._weekTitle, this._weekList);
+    this._week.append(this._weekTitle, this._weekDays, this._weekList);
 
     this._apps = element('section', 'box apps');
     this._appsTitle = element('h2');
@@ -483,22 +487,22 @@ export class ActivityView {
     this._apps.append(this._appsTitle, this._appsError.el, this._appsList);
     this._side.append(this._week, this._apps);
 
-    this.root.append(this._placeholder.el, this._empty.el, this._chips, this._bookings, this._side);
+    // The week before the bookings, in the order that is read: below about
+    // 760 px of page there is one column and the week comes first; above,
+    // style.js puts the bookings at the left. The width of the page decides,
+    // not whether Home Assistant calls the screen narrow.
+    this.root.append(this._placeholder.el, this._empty.el, this._chips, this._side, this._bookings);
     container.append(this.root);
   }
 
-  /**
-   * Called with every new view from the server and when the tab changes;
-   * ``extra``: ``narrow`` as Home Assistant says it.
-   */
-  update(view, texts, locale, active, firstDay, extra = {}) {
+  /** Called with every new view from the server and when the tab changes. */
+  update(view, texts, locale, active, firstDay) {
     const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._firstDay = firstDay;
     this._active = active;
-    this._narrow = Boolean(extra.narrow);
     this._render();
     // Loaded only while the tab is open, and again after every change of the
     // view: a booking made on Today, or by a parent elsewhere, shows up.
@@ -579,7 +583,6 @@ export class ActivityView {
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
     this._empty.show(model.empty && !model.rows ? model.empty : null);
     this._renderChips(model.filter);
-    this._placeSide();
 
     // textContent, never innerHTML: names are not trusted markup.
     const ready = Boolean(model.rows);
@@ -596,6 +599,7 @@ export class ActivityView {
     this._week.hidden = !ready;
     if (ready) {
       this._weekTitle.textContent = model.weekTitle;
+      this._weekDays.textContent = model.weekDays;
       this._weekList.replaceChildren(...model.week.map((row) => this._weekGroup(row)));
     }
     // Only with a tablet to ask; a family without one sees no box.
@@ -606,17 +610,6 @@ export class ActivityView {
       this._appsError.show(apps.error);
       this._renderApps(apps.rows);
     }
-  }
-
-  // On a wide screen the week stands beside the bookings (style.js); on a
-  // narrow one it comes before them, in the order that is read too.
-  // Moved only when its place changes, so the focus stays otherwise.
-  _placeSide() {
-    const order = [...this.root.children];
-    const side = order.indexOf(this._side);
-    const bookings = order.indexOf(this._bookings);
-    if (this._narrow && side > bookings) this.root.insertBefore(this._side, this._bookings);
-    else if (!this._narrow && side < bookings) this.root.insertBefore(this._side, null);
   }
 
   // Single chips, the chosen one filled; built anew only when they change,

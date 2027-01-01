@@ -155,6 +155,32 @@ As the owner asked in #59, after the pictures `lares-today.png`,
 - The table above stays true; *Activity* shows the week and the apps, and
   *Setup* who may book and where the data comes from.
 
+## Amendment 2027-01-01: words that break and buttons that jump
+
+As asked in #62, after measuring in a real browser in both languages:
+
+- **The answer to Lock and Unlock** no longer stands right below the
+  buttons of the box: it stands above them, in the free part of the box,
+  and takes the place of the note of Lock while it is shown. A good answer
+  goes away after 4 seconds, as the one to − and + does; an error stays
+  until the next press. **An error after − or +** stands in the same place,
+  not on a line below the balance; the good answer to − and + stays beside
+  the balance. Where this ADR says *Every other answer still stands right
+  below its button*, that is now true of the box to use Nuces and of Rules.
+- **Buttons** are as wide as what they say now; no room is kept for the
+  words of a busy button. A word on a button never breaks inside; the
+  buttons of a box wrap onto a second line instead. Only names may break
+  anywhere. *Save* of Rules is as wide as its word, at the left.
+- **Activity** has two columns only with about 760 px of page, asked of the
+  page (a container query), not of the window: below that, beside an open
+  sidebar too, one column with the week first. The week comes before the
+  bookings in the page at every width. In the week the bar of a child has a
+  line of its own below the name and the Nuces, and the days are a small
+  line below the title, with a year only when it is not this one.
+- **With both uses off** the box to use Nuces is there while time runs on
+  the tablet of the child, with *Stop tablet* only; without running time
+  there is none.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.

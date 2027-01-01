@@ -15,10 +15,12 @@ import {
   dayTitle,
   firstDayOf,
   formatDateTime,
+  formatDay,
   useText,
   weekMessage,
   weekRow,
 } from '../custom_components/lares/frontend/page-activity.js';
+import { DESIGN } from '../custom_components/lares/frontend/design.js';
 import { childColor, formatClock } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
@@ -299,7 +301,23 @@ describe('activity: the week', () => {
     expect(sam.value).toBe('0 Nuces');
     expect(sam.share).toBe(0);
     expect(sam.detail).toBe('Received 1 Nux · Nothing spent yet');
-    expect(model.weekTitle).toContain('2027');
+  });
+
+  it('has the days as a small line below the title, the year only when it is not this one (#62)', () => {
+    const now = new Date(2027, 0, 6, 9, 0);
+    const model = activityModel(VIEW, loaded(), en, 'en', now);
+    expect(model.weekTitle).toBe('This week');
+    expect(model.weekDays).toBe('Jan 4 to Jan 10');
+    expect(activityModel(VIEW, loaded(), de, 'de', now).weekDays).toBe('4. Jan. bis 10. Jan.');
+    // A week across the new year: the year of the other day is written.
+    expect(formatDay('2026-12-28', 'en', now)).toBe('Dec 28, 2026');
+    expect(formatDay('2027-01-03', 'en', now)).toBe('Jan 3');
+    expect(formatDay('2027-01-03', 'en', new Date(2028, 0, 1))).toBe('Jan 3, 2027');
+    for (const tx of Object.values(TEXTS)) {
+      expect(tx.activity.weekTitle).toBeTruthy();
+      expect(tx.activity.weekDays).toMatch(/\{from\}.*\{to\}/);
+      expect(tx.activity).not.toHaveProperty('week');
+    }
   });
 
   it('says what was taken away, and fills the bar when more went than came', () => {
@@ -459,7 +477,7 @@ describe('activity: the view in a page', () => {
     delete globalThis.document;
   });
 
-  const mount = (memory = {}, narrow = false) => {
+  const mount = (memory = {}) => {
     const container = new FakeElement('div');
     const view = new ActivityView(
       container,
@@ -469,7 +487,7 @@ describe('activity: the view in a page', () => {
       },
       { memory, icon: '/icon.svg', navigate: () => {} },
     );
-    view.update(VIEW, en, 'en', true, 1, { narrow });
+    view.update(VIEW, en, 'en', true, 1);
     return view;
   };
   const answer = (type) => answers.find((a) => a.msg.type === type);
@@ -487,22 +505,30 @@ describe('activity: the view in a page', () => {
   it('puts the chips over the full width, the bookings in two thirds and the week in one', async () => {
     const view = mount();
     await load(view);
-    expect(order(view)).toEqual(['chips', 'box bookings', 'side']);
     const side = view.root.children.find((el) => el.className === 'side');
     expect(side.children.map((el) => el.className)).toEqual(['box week', 'box apps']);
-    expect(STYLE).toMatch(/\.activity\s*{\s*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 1fr\);/);
+    expect(STYLE).toMatch(/\.activity\s*{\s*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 1fr\);\s*grid-auto-flow:\s*row dense;/);
     expect(STYLE).toMatch(/\.activity > :not\(\.bookings\):not\(\.side\)\s*{\s*grid-column:\s*1 \/ -1;/);
+    // The bookings at the left, though the week comes first in the page.
+    expect(STYLE).toMatch(/\.activity > \.bookings\s*{\s*grid-column:\s*1;/);
+    expect(STYLE).toMatch(/\.activity > \.side\s*{\s*grid-column:\s*2;/);
     expect(STYLE).toMatch(/\.narrow \.activity\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
   });
 
-  it('puts the week before the bookings on a narrow screen, and back on a wide one', async () => {
-    const view = mount({}, true);
+  it('has one column with the week first below about 760 px of page, not of the window (#62)', async () => {
+    // Seen with the sidebar open, a page of about 640 px: the names stood
+    // letter by letter in a column 5 to 14 px wide.
+    const view = mount();
     await load(view);
+    // The week always comes first, in the order that is read too.
     expect(order(view)).toEqual(['chips', 'side', 'box bookings']);
-    view.update(VIEW, en, 'en', true, 1, { narrow: false });
-    expect(order(view)).toEqual(['chips', 'box bookings', 'side']);
-    view.update(VIEW, en, 'en', true, 1, { narrow: true });
-    expect(order(view)).toEqual(['chips', 'side', 'box bookings']);
+    // The width of the page, a container of design.js, decides.
+    expect(DESIGN).toMatch(/\.frame \{[^}]*container: page \/ inline-size;/);
+    const query = STYLE.match(/@container page \(max-width: (\d+)px\)\s*{([\s\S]*?)\n}/);
+    expect(Number(query[1])).toBe(759);
+    expect(query[2]).toMatch(/\.activity\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+    expect(query[2]).toMatch(/\.activity > \.bookings,\s*\.activity > \.side\s*{\s*grid-column:\s*1 \/ -1;/);
+    expect(STYLE).not.toMatch(/@media[^{]*width/);
   });
 
   it('groups the bookings by day, each row with the letter of the child', async () => {
@@ -554,7 +580,12 @@ describe('activity: the view in a page', () => {
   it('draws the week as a row per child: letter, name, a bar in its colour and the Nuces spent', async () => {
     const view = mount();
     await load(view);
-    const group = shown(view).find((el) => el.className === 'box week').children[1].children[0];
+    const box = shown(view).find((el) => el.className === 'box week');
+    const [title, days, list] = box.children;
+    expect(title.textContent).toBe('This week');
+    expect(days.className).toBe('small week-days');
+    expect(days.textContent).toBe(activityModel(VIEW, loaded(), en, 'en').weekDays);
+    const group = list.children[0];
     const [mark, name, bar, value, detail] = group.children;
     expect(group.className).toBe('week-child');
     expect(mark.className).toBe('person');
@@ -568,6 +599,14 @@ describe('activity: the view in a page', () => {
     expect(value.children.map((el) => el.textContent)).toEqual(['3 Nuces', '3 Nuces spent']);
     expect(detail.textContent).toBe('Received 5 Nuces · Tablet 2 Nuces · Pocket money 1 Nux');
     expect(STYLE).toMatch(/\.week-child > \.small\s*{\s*grid-column:\s*2 \/ -1;/);
+  });
+
+  it('gives the bar of the week a line of its own, below the name and the Nuces (#62)', () => {
+    // Name at the left, Nuces at the right, nothing between them that takes
+    // the width of the name.
+    expect(STYLE).toMatch(/\.week-child\s*{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/);
+    expect(STYLE).toMatch(/\.week-child > \.bar\s*{\s*grid-row:\s*2;\s*grid-column:\s*2 \/ -1;/);
+    expect(STYLE).not.toMatch(/\.week-child\s*{[^}]*minmax\(40px/);
   });
 
   it('shows the five most used apps with a bar, the others after Show all, the allowed ones closed', async () => {

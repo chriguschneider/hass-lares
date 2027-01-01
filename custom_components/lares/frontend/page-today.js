@@ -344,7 +344,7 @@ export function statusModel(children, needs, texts, locale, since) {
 }
 
 // The answer shows where the button was pressed: − and + beside the balance,
-// lock and unlock below the buttons of the card, the rest in the panel.
+// lock and unlock above the buttons of the card, the rest in the panel.
 const BALANCE_COMMANDS = ['take', 'give'];
 const CARD_COMMANDS = ['lock', 'unlock'];
 export function placeOf(kind) {
@@ -352,13 +352,13 @@ export function placeOf(kind) {
   return CARD_COMMANDS.includes(kind) ? 'card' : 'panel';
 }
 
-// How long a good answer beside the balance stays; the balance itself has
-// changed already. Errors stay until the next press.
+// How long a good answer of a card stays; the balance or the lock shows it
+// already. Errors stay until the next press.
 export const ANSWER_FOR = 4000;
 
 /** Whether an answer goes away by itself after ANSWER_FOR. */
 export function fadesAway(status) {
-  return status?.place === 'balance' && status.tone === 'ok';
+  return (status?.place === 'balance' || status?.place === 'card') && status.tone === 'ok';
 }
 
 /** The state once an answer went away, unless a newer one took its place. */
@@ -395,12 +395,20 @@ export const INITIAL_STATE = Object.freeze({
 const isBusy = (state, childId) => Boolean(state.busy?.[childId]);
 
 /**
- * Whether the rules leave a child something to use Nuces for. Without one
- * there is no Use button and no box for that child, rather than a button
- * that only leads to a note.
+ * Whether the rules leave a child something to use Nuces for. Without one,
+ * and without time to stop (hasPanel), there is no Use button and no box for
+ * that child, rather than a button that only leads to a note.
  */
 export function hasUse(child, rules = {}) {
   return (Boolean(child?.tablet) && rules.tablet !== false) || rules.pocket_money !== false;
+}
+
+/**
+ * Whether a child gets the box to use Nuces: with a use, or while time runs
+ * on its tablet, so that Stop stays within reach with both uses off.
+ */
+export function hasPanel(child, rules = {}) {
+  return hasUse(child, rules) || timeRunning(child);
 }
 
 function statusAt(state, childId, place) {
@@ -425,13 +433,17 @@ export function todayModel(view, state, texts, locale, since = null) {
   const parent = view.parent === true;
   const needs = parent ? needsModel(children, texts, view.connection_problem === true) : [];
   const rules = view.rules ?? {};
-  const usable = children.filter((c) => hasUse(c, rules));
+  const usable = children.filter((c) => hasPanel(c, rules));
   const chosen = parent ? (usable.find((c) => c.id === state.chosen) ?? usable[0] ?? null) : null;
   const cards = children.map((child) => {
     const lock = lockKind(child);
     const busy = isBusy(state, child.id);
     const facts = cardFacts(child, texts, locale);
     const fact = (key) => facts.find((f) => f.key === key) ?? null;
+    // An error after − or + is too long for beside the balance: it stands
+    // where the answer to Lock does, above the buttons.
+    const atBalance = statusAt(state, child.id, 'balance');
+    const balanceError = atBalance?.tone === 'error' ? atBalance : null;
     return {
       id: child.id,
       name: child.name,
@@ -472,8 +484,8 @@ export function todayModel(view, state, texts, locale, since = null) {
               : null,
           }
         : null,
-      answer: parent ? statusAt(state, child.id, 'balance') : null,
-      status: parent ? statusAt(state, child.id, 'card') : null,
+      answer: parent && !balanceError ? atBalance : null,
+      status: parent ? (balanceError ?? statusAt(state, child.id, 'card')) : null,
     };
   });
   return {
@@ -549,7 +561,7 @@ function panelModel(child, nux, rules, state, texts, locale) {
             fill: sliderFill(nuces, 1, max),
             disabled: busy,
           },
-    // A child without any use has no box at all (hasUse).
+    // A child without any use and without time to stop has no box (hasPanel).
     note:
       max < 1
         ? fill(t.nothingToUse, { name: child.name })
@@ -802,8 +814,8 @@ export function showAnswer(el, status) {
 
 /**
  * The words of a button, and in the same place what it says while its
- * command runs. Both take room (style.js), so the button keeps its width and
- * the row does not jump; only the one shown is read out.
+ * command runs. Only the one shown takes room (style.js), so the button is as
+ * wide as what it says now; only that one is read out.
  */
 export function wordsIn(el) {
   const words = element('span', 'words');
@@ -1059,7 +1071,9 @@ export class TodayView {
   _reveal(kind, childId) {
     if (this.root.hidden) return;
     const card = this._cards.get(childId);
-    const el = { balance: card?.answer, card: card?.status, panel: this._panelStatus }[placeOf(kind)];
+    // An error after − or + stands with the answer to Lock (todayModel).
+    const balance = card?.answer.textContent ? card.answer : card?.status;
+    const el = { balance, card: card?.status, panel: this._panelStatus }[placeOf(kind)];
     if (el && !el.hidden && el.textContent) el.scrollIntoView?.({ block: 'nearest' });
   }
 
@@ -1264,7 +1278,8 @@ export class TodayView {
       if (this._sliderRow.hidden) this._panel.focus();
       else this._slider.focus();
     });
-    // Right below the buttons of the card, as in the panel.
+    // The answer to Lock and Unlock, and an error after − or +: above the
+    // buttons, in place of the note of Lock.
     const status = answerLine();
     const card = {
       el, person, name, locked, lockedText, amount, answer, steps, take, give, number, unit,
@@ -1279,11 +1294,14 @@ export class TodayView {
     card.lockWords = wordsIn(card.lock);
     controls.append(use, card.lock);
     // Above the buttons, in the free part of the box: the buttons stay level
-    // with those of the boxes beside it (style.js).
+    // with those of the boxes beside it (style.js). An answer takes the place
+    // of the note.
     card.lockNote = element('p', 'small lock-note');
     card.lockNote.id = `lock-note-${id}`;
     card.lockNote.hidden = true;
-    el.append(top, amount, left, lines, card.lockNote, controls, status);
+    const said = element('div', 'said');
+    said.append(card.lockNote, status);
+    el.append(top, amount, left, lines, said, controls);
     return card;
   }
 
@@ -1325,7 +1343,7 @@ export class TodayView {
     card.steps.hidden = !model.controls;
     card.answer.hidden = !model.controls;
     card.controls.hidden = !model.controls;
-    const note = model.controls?.lock?.note ?? null;
+    const note = model.status?.text ? null : (model.controls?.lock?.note ?? null);
     card.lockNote.hidden = !note;
     card.lockNote.textContent = note ?? '';
     if (note) card.lock.setAttribute('aria-describedby', card.lockNote.id);
