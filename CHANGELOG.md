@@ -16,6 +16,12 @@ release notes.
   note instead of all children. To see the children there, use the balance
   sensors on a dashboard, or add the user as a parent or child in Lares (an
   administrator finds a button to the settings on the page). Requires restart.
+- On Today, Nuces are spent right in the card of each child: every card has
+  its own slider with a button per use, and *Stop tablet* sits beside *Lock*
+  at the bottom of the card. You no longer choose a child with *Use* first;
+  each slider keeps its number until a booking. Without Nuces the buttons stay
+  in place, switched off. The box *This week* is gone from Today; the week is
+  still on Activity. Requires restart.
 
 ## [v0.1.0-beta.1] — 2027-01-01
 

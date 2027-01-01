@@ -20,6 +20,7 @@ import {
   staleSince,
   tabFromPath,
 } from '../custom_components/lares/frontend/lares-page.js';
+import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
 import {
   ANSWER_FOR,
   FAMILY_LINK_PATH,
@@ -31,7 +32,6 @@ import {
   cardFacts,
   childColor,
   givesNoValues,
-  hasPanel,
   letterOf,
   statusModel,
   clampNuces,
@@ -53,7 +53,6 @@ import {
   summaryText,
   runningText,
   cardBar,
-  weekBox,
   todayModel,
 } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
@@ -257,14 +256,14 @@ describe('texts', () => {
 });
 
 describe('the design of the family', () => {
-  // design.css of repo-standard at 8cbc018, as the owner approved it. A new
+  // design.css of repo-standard at d6f1e4f, as the owner approved it. A new
   // version is copied in whole, with this hash and the first line changed.
-  const DESIGN_SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
+  const DESIGN_SHA256 = '0f658d67703c0c0adaccc1c08bbc823070eab2b23b48fe2e4fa8d816f54837bc';
 
   it('goes in unchanged', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(DESIGN_SHA256);
     expect(read(`${FRONTEND}/design.js`).split('\n')[0]).toMatch(
-      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit 8cbc018/,
+      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit d6f1e4f/,
     );
   });
 
@@ -439,6 +438,9 @@ const alex = (over = {}) => ({
 });
 const mia = (over = {}) => ({ id: 'mia', name: 'Mia', balance: 4, color: 2, ...over });
 const parentView = (children = [alex(), mia()]) => ({ parent: true, children, nux: NUX });
+// What the card of a child has to spend Nuces: the slider and the uses.
+const spendOf = (model, id = 'alex') => model.cards.find((card) => card.id === id).spend;
+const controlsOf = (model, id = 'alex') => model.cards.find((card) => card.id === id).controls;
 
 describe('today: texts and numbers', () => {
   it('fills in values as text and leaves unknown keys', () => {
@@ -480,27 +482,59 @@ describe('today: the slider', () => {
     expect(clampNuces(0, 10)).toBe(1);
     expect(clampNuces(3, 10)).toBe(3);
     expect(clampNuces(3, 0)).toBe(0);
-    const panel = todayModel(parentView(), { ...INITIAL_STATE, nuces: 99 }, en, 'en').panel;
-    expect(panel.slider).toMatchObject({ min: 1, max: 10, value: 10 });
+    const spend = spendOf(todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 99 } }, en, 'en'));
+    expect(spend.slider).toMatchObject({ min: 1, max: 10, value: 10 });
+    // Each child has its own number; one not moved yet starts at 1.
+    const model = todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, en, 'en');
+    expect(spendOf(model, 'alex').slider.value).toBe(3);
+    expect(spendOf(model, 'mia').slider.value).toBe(1);
   });
 
-  it('leaves the uses out with nothing there, and says why', () => {
-    const panel = todayModel(parentView([alex({ balance: 0 })]), INITIAL_STATE, en, 'en').panel;
-    expect(panel.slider).toBeNull();
-    // No dead "Pocket money: €0.00": the reason is enough.
-    expect(panel.uses).toEqual([]);
-    expect(panel.note).toContain('Alex');
-    expect(panel.note).toBe(fill(en.today.nothingToUse, { name: 'Alex' }));
+  it('keeps the buttons without Nuces, off, at the worth of 1 Nux, and says why', () => {
+    for (const balance of [0, -3]) {
+      const spend = spendOf(todayModel(parentView([alex({ balance })]), INITIAL_STATE, en, 'en'));
+      // The slider is off and says 0 Nuces.
+      expect(spend.slider).toMatchObject({ value: 0, valueText: '0 Nuces', disabled: true });
+      // The buttons stay, so all cards keep their shape.
+      expect(spend.uses.map((u) => [u.text, u.disabled, u.explained, u.main])).toEqual([
+        ['Tablet: 5 min', true, true, false],
+        ['Pocket money: €0.25', true, true, false],
+      ]);
+      expect(spend.note).toBe(fill(en.today.nothingToUse, { name: 'Alex' }));
+    }
+    // No Nuces wins over a time left that is unknown: it covers every button.
+    const unknown = alex({ balance: 0, tablet: { ...alex().tablet, time_left: null } });
+    expect(spendOf(todayModel(parentView([unknown]), INITIAL_STATE, en, 'en')).note).toBe(
+      fill(en.today.nothingToUse, { name: 'Alex' }),
+    );
     // Stopping needs no Nuces.
-    expect(panel.stop).not.toBeNull();
+    expect(controlsOf(todayModel(parentView([alex({ balance: 0 })]), INITIAL_STATE, en, 'en')).stop).not.toBeNull();
+  });
+
+  it('fills the first use that can be had, and none when none can', () => {
+    const main = (child, rules) =>
+      spendOf(todayModel({ ...parentView([child]), rules }, INITIAL_STATE, en, 'en')).uses.filter((u) => u.main).map((u) => u.use);
+    expect(main(alex())).toEqual(['release']);
+    expect(main(alex({ tablet: { ...alex().tablet, time_left: null } }))).toEqual(['pay_out']);
+    expect(main(alex(), { tablet: false })).toEqual(['pay_out']);
+    expect(main(alex({ balance: 0 }))).toEqual([]);
+    expect(main(alex({ tablet: { ...alex().tablet, time_left: null } }), { pocket_money: false })).toEqual([]);
+  });
+
+  it('names the child on the slider and on every button', () => {
+    const model = todayModel(parentView(), INITIAL_STATE, en, 'en');
+    expect(spendOf(model).slider.name).toBe('Nuces to use for Alex');
+    expect(spendOf(model).uses.map((u) => u.label)).toEqual(['Tablet time for Alex: 5 min', 'Pocket money for Alex: €0.25']);
+    expect(spendOf(model, 'mia').uses.map((u) => u.label)).toEqual(['Pocket money for Mia: €0.25']);
+    expect(controlsOf(model).stop.label).toBe('Stop the tablet of Alex');
   });
 
   it('says what the number is worth for each use', () => {
-    const panel = todayModel(parentView(), { ...INITIAL_STATE, nuces: 3 }, en, 'en').panel;
-    expect(panel.uses.map((u) => u.use)).toEqual(['release', 'pay_out']);
-    expect(panel.uses[0].text).toBe('Tablet: 15 min');
-    expect(panel.uses[1].text).toBe('Pocket money: €0.75');
-    const de = todayModel(parentView(), { ...INITIAL_STATE, nuces: 3 }, TEXTS.de, 'de').panel;
+    const spend = spendOf(todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, en, 'en'));
+    expect(spend.uses.map((u) => u.use)).toEqual(['release', 'pay_out']);
+    expect(spend.uses[0].text).toBe('Tablet: 15 min');
+    expect(spend.uses[1].text).toBe('Pocket money: €0.75');
+    const de = spendOf(todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, TEXTS.de, 'de'));
     expect(de.uses[1].text).toMatch(/^Sackgeld: 0,75\s€$/);
   });
 });
@@ -509,9 +543,9 @@ describe('today: without a tablet', () => {
   it('leaves out its values and its button instead of showing them empty', () => {
     const facts = cardFacts(mia(), en, 'en');
     expect(facts.map((f) => f.key)).toEqual(['balance']);
-    const panel = todayModel(parentView(), { ...INITIAL_STATE, chosen: 'mia' }, en, 'en').panel;
-    expect(panel.uses.map((u) => u.use)).toEqual(['pay_out']);
-    expect(panel.stop).toBeNull();
+    const model = todayModel(parentView(), INITIAL_STATE, en, 'en');
+    expect(spendOf(model, 'mia').uses.map((u) => u.use)).toEqual(['pay_out']);
+    expect(controlsOf(model, 'mia').stop).toBeNull();
   });
 
   it('shows time left, until when, screen time and bedtime with a tablet', () => {
@@ -547,9 +581,9 @@ describe('today: without a tablet', () => {
   });
 
   it('offers Stop tablet only while time is running', () => {
-    expect(todayModel(parentView(), INITIAL_STATE, en, 'en').panel.stop).not.toBeNull();
+    expect(controlsOf(todayModel(parentView(), INITIAL_STATE, en, 'en')).stop).not.toBeNull();
     const idle = parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]);
-    expect(todayModel(idle, INITIAL_STATE, en, 'en').panel.stop).toBeNull();
+    expect(controlsOf(todayModel(idle, INITIAL_STATE, en, 'en')).stop).toBeNull();
   });
 
   it('counts minutes of the daily limit as time left, not as running', () => {
@@ -558,7 +592,7 @@ describe('today: without a tablet', () => {
     const limit = alex({ tablet: { ...alex().tablet, time_left: 25, ends_at: null } });
     expect(timeRunning(limit)).toBe(false);
     expect(cardFacts(limit, en, 'en')[1].value).toBe('25 min left of the daily limit');
-    expect(todayModel(parentView([limit]), INITIAL_STATE, en, 'en').panel.stop).toBeNull();
+    expect(controlsOf(todayModel(parentView([limit]), INITIAL_STATE, en, 'en')).stop).toBeNull();
     expect(summaryText([limit], en, 'en')).toBe('No tablet time is running.');
     expect(timeRunning(alex())).toBe(true);
   });
@@ -743,7 +777,7 @@ describe('today: only parents get controls', () => {
   it('gives a child or anybody else cards without controls', () => {
     for (const parent of [false, undefined]) {
       const model = todayModel({ parent, children: [alex()], nux: NUX }, INITIAL_STATE, en, 'en');
-      expect(model.panel).toBeNull();
+      expect(model.cards[0].spend).toBeNull();
       expect(model.cards[0].controls).toBeNull();
       expect(model.cards[0].facts.length).toBe(4);
     }
@@ -763,7 +797,7 @@ describe('today: only parents get controls', () => {
 describe('today: results', () => {
   it('tells the result of a release, or the reason', () => {
     const ok = resultStatus('release', alex(), { result: { minutes: 15, ends_at: null, time_left: 40 } }, en, 'en');
-    expect(ok).toEqual({ tone: 'ok', text: 'Released 15 min for Alex. 40 min left.', place: 'panel' });
+    expect(ok).toEqual({ tone: 'ok', text: 'Released 15 min for Alex. 40 min left.', place: 'use' });
     const failed = resultStatus('release', alex(), { error: { code: 'tablet_locked' } }, en, 'en');
     expect(failed.tone).toBe('error');
     // In words, not in colour only.
@@ -805,13 +839,13 @@ describe('today: the formats of the user', () => {
     expect(formatMoney(1234.5, 'EUR', { language: 'en', number_format: 'decimal_comma' })).toMatch(/^1\.234,50\s€$/);
     expect(formatMoney(1234.5, 'EUR', { language: 'en', number_format: 'none' })).toBe('€1234.50');
     expect(formatMoney(0.75, 'EUR', { language: 'en', number_format: 'language' })).toBe('€0.75');
-    const panel = todayModel(
-      parentView(),
-      { ...INITIAL_STATE, nuces: 3 },
-      TEXTS.de,
-      { language: 'de', number_format: 'comma_decimal' },
-    ).panel;
-    expect(panel.uses[1].text).toBe('Sackgeld: €0.75');
+    const spend = spendOf(
+      todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, TEXTS.de, {
+        language: 'de',
+        number_format: 'comma_decimal',
+      }),
+    );
+    expect(spend.uses[1].text).toBe('Sackgeld: €0.75');
   });
 
   it('writes times as set in Home Assistant', () => {
@@ -848,60 +882,60 @@ describe('today: the view in a page', () => {
   });
 
   let led;
-  const mount = (view, { memory = {}, narrow = false, since = null, texts = en, lang = 'en' } = {}) => {
+  const send = (msg) => {
+    calls.push(msg);
+    return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+  };
+  const mount = (view, { memory = {}, since = null, texts = en, lang = 'en' } = {}) => {
     const container = new FakeElement('section');
-    const today = new TodayView(
-      container,
-      (msg) => {
-        calls.push(msg);
-        return new Promise((resolve, reject) => answers.push({ resolve, reject }));
-      },
-      { memory, navigate: (action) => led.push(action), icon: '/icon.svg' },
-    );
-    today.update(view, texts, lang, { narrow, since });
+    const today = new TodayView(container, send, { memory, navigate: (action) => led.push(action), icon: '/icon.svg' });
+    today.update(view, texts, lang, { since });
     return today;
   };
-  const buttons = (today) => [...today.root.visible()].filter((el) => el.tagName === 'BUTTON');
+  const buttons = (root) => [...(root.root ?? root).visible()].filter((el) => el.tagName === 'BUTTON');
   // What a button says: its words, or its label when it is a symbol only.
   // The words it keeps for the other state take room but are not shown.
   const words = wordsOf;
   const nameOf = (el) => words(el) || el.getAttribute('aria-label');
-  const buttonNamed = (today, text) => buttons(today).find((el) => words(el) === text);
+  const buttonNamed = (root, text) => buttons(root).find((el) => words(el) === text);
   const isGive = (el) => (el.getAttribute('aria-label') ?? '').startsWith('Give');
   const isTake = (el) => (el.getAttribute('aria-label') ?? '').startsWith('Take');
   const statuses = (root) => [...root.visible()].filter((el) => el.getAttribute('role') === 'status');
   // The one status line that says something.
   const status = (today) => statuses(today.root).find((el) => el.textContent) ?? { textContent: '', dataset: {} };
-  const panelOf = (today) =>
-    [...today.root.visible()].find((el) => el.tagName === 'SECTION' && el.className.includes('use'));
   const cardOf = (today, name) =>
     [...today.root.visible()].find(
       (el) => el.tagName === 'ARTICLE' && [...el.visible()].some((c) => c.tagName === 'H3' && c.textContent === name),
     );
+  // The part of a card to spend Nuces: slider, note, uses, question, answer.
+  const spendIn = (today, name) => cardOf(today, name).children.find((el) => el.className === 'spend');
+  const useAnswer = (today, name) => spendIn(today, name).children.at(-1);
   const texts = (el) => [...el.visible()].map((c) => c.textContent).filter(Boolean);
   const off = (el) => el.getAttribute('aria-disabled') === 'true';
-  const slider = (today) => [...today.root.visible()].find((el) => el.tagName === 'INPUT');
-  const slide = (today, value) => {
-    const input = slider(today);
+  const sliderOf = (today, name) => [...cardOf(today, name).visible()].find((el) => el.tagName === 'INPUT');
+  const slide = (today, name, value) => {
+    const input = sliderOf(today, name);
     input.value = String(value);
     for (const listener of input.listeners.input) listener();
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const sam = (over = {}) => alex({ id: 'sam', name: 'Sam', color: 1, ...over });
 
   it('shows a release under way until the server answers, then the result', async () => {
     const today = mount(parentView());
-    buttonNamed(today, 'Tablet: 5 min').click();
+    buttonNamed(cardOf(today, 'Alex'), 'Tablet: 5 min').click();
     expect(calls).toEqual([{ type: 'lares/release', child: 'alex', nuces: 1 }]);
     expect(status(today).textContent).toContain('Releasing 5 min');
     expect(today.root.getAttribute('aria-busy')).toBe('true');
     // Everything that changes something for Alex is off while it runs;
     // Mia is not held up (ADR-0005: one release per child).
     expect(buttons(today).filter((el) => !off(el)).map(nameOf)).toEqual([
-      'Use',
       'Take 1 Nux from Mia',
       'Give Mia 1 Nux',
-      'Use',
+      'Pocket money: €0.25',
     ]);
+    expect(sliderOf(today, 'Alex').disabled).toBe(true);
+    expect(sliderOf(today, 'Mia').disabled).toBe(false);
 
     answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
     await settle();
@@ -920,53 +954,100 @@ describe('today: the view in a page', () => {
     expect(status(today).className).toBe('answer problem');
   });
 
-  it('marks the chosen child with .box.chosen of design.js', () => {
+  it('has no box to choose a child, no Use button and no week any more', () => {
     const today = mount(parentView());
-    expect(cardOf(today, 'Alex').className).toBe('box child chosen');
-    expect(cardOf(today, 'Mia').className).toBe('box child');
-    buttons(today).filter((el) => words(el) === 'Use')[1].click();
-    expect(cardOf(today, 'Alex').className).toBe('box child');
-    expect(cardOf(today, 'Mia').className).toBe('box child chosen');
+    expect(today.root.children.filter((el) => !el.hidden).map((el) => el.className)).toEqual(['status ok', 'kids']);
+    expect(buttons(today).some((el) => words(el) === 'Use')).toBe(false);
+    expect([...today.root.visible()].some((el) => el.tagName === 'SECTION' || el.className.includes('chosen'))).toBe(false);
+    for (const tx of Object.values(TEXTS)) {
+      for (const key of ['use', 'useLabel', 'useFor', 'weekTitle', 'weekReceived', 'weekTablet', 'weekPocketMoney', 'weekFailed']) {
+        expect(tx.today, key).not.toHaveProperty(key);
+      }
+    }
+    expect(INITIAL_STATE).not.toHaveProperty('chosen');
+    expect(INITIAL_STATE).not.toHaveProperty('week');
+    expect(STYLE).not.toMatch(/\.bottom|\.kids > \.use|\.use \.actions/);
   });
 
-  it('asks once before it pays out', async () => {
+  it('sends no lares/week from Today; Activity still asks for its week', () => {
     const today = mount(parentView());
-    buttonNamed(today, 'Pocket money: €0.25').click();
+    today.update(parentView(), en, 'en', {});
+    today.update({ ...parentView(), parent: false }, en, 'en', {});
+    expect(calls.map((msg) => msg.type)).not.toContain('lares/week');
+    const activity = new ActivityView(new FakeElement('div'), send, { memory: {}, navigate: () => {} });
+    activity.update(parentView(), en, 'en', true, 1);
+    expect(calls).toContainEqual({ type: 'lares/week', first_day: 1 });
+  });
+
+  it('asks once before it pays out, in the card', async () => {
+    const today = mount(parentView());
+    const alexCard = cardOf(today, 'Alex');
+    const money = buttonNamed(alexCard, 'Pocket money: €0.25');
+    money.click();
     expect(calls).toEqual([]);
-    const yes = buttonNamed(today, 'Pay out');
+    const yes = buttonNamed(alexCard, 'Pay out');
     expect(globalThis.document.activeElement).toBe(yes);
-    // The question stands in place of the buttons.
-    expect(buttonNamed(today, 'Pocket money: €0.25')).toBeUndefined();
+    expect(texts(alexCard)).toContain('Hand €0.25 to Alex and book 1 Nux?');
+    // The question stands in place of the two buttons; Mia keeps hers.
+    expect(buttonNamed(alexCard, 'Pocket money: €0.25')).toBeUndefined();
+    expect(buttonNamed(alexCard, 'Tablet: 5 min')).toBeUndefined();
+    expect(buttonNamed(cardOf(today, 'Mia'), 'Pocket money: €0.25')).toBeDefined();
+    // While it is open, Pay out is the one filled button of the card.
+    expect(buttons(alexCard).filter((el) => el.className.includes('main')).map(words)).toEqual(['Pay out']);
     yes.click();
     expect(calls).toEqual([{ type: 'lares/book', child: 'alex', use: 'pay_out', nuces: 1 }]);
+    // The focus goes back to where it came from.
+    expect(globalThis.document.activeElement).toBe(money);
     answers[0].resolve({ nuces: 1, balance: 9, money: 0.25, value: 0.25 });
     await settle();
-    expect(status(today).textContent).toBe('Paid out €0.25 to Alex. Alex has 9 Nuces left.');
+    expect(useAnswer(today, 'Alex').textContent).toBe('Paid out €0.25 to Alex. Alex has 9 Nuces left.');
     expect(buttonNamed(today, 'Pay out')).toBeUndefined();
   });
 
-  it('cancels a pay out without booking', () => {
+  it('cancels a pay out without booking, and the focus goes back', () => {
     const today = mount(parentView());
-    buttonNamed(today, 'Pocket money: €0.25').click();
+    const money = buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.25');
+    money.click();
     buttonNamed(today, 'Cancel').click();
     expect(calls).toEqual([]);
     expect(buttonNamed(today, 'Pay out')).toBeUndefined();
+    expect(globalThis.document.activeElement).toBe(money);
+    expect(money.hidden).toBe(false);
   });
 
-  it('gives and takes one Nux from a card, and Use picks the child', () => {
+  it('asks one question at a time: a second one closes the first', () => {
+    const today = mount(parentView());
+    buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.25').click();
+    slide(today, 'Mia', 3);
+    buttonNamed(cardOf(today, 'Mia'), 'Pocket money: €0.75').click();
+    expect(buttons(today).filter((el) => words(el) === 'Pay out')).toHaveLength(1);
+    expect(buttonNamed(cardOf(today, 'Alex'), 'Pay out')).toBeUndefined();
+    expect(buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.25')).toBeDefined();
+    const yes = buttonNamed(cardOf(today, 'Mia'), 'Pay out');
+    expect(globalThis.document.activeElement).toBe(yes);
+    yes.click();
+    expect(calls).toEqual([{ type: 'lares/book', child: 'mia', use: 'pay_out', nuces: 3 }]);
+  });
+
+  it('closes the question of a child when its slider moves, not that of another', () => {
+    const today = mount(parentView());
+    buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.25').click();
+    slide(today, 'Mia', 2);
+    expect(buttonNamed(cardOf(today, 'Alex'), 'Pay out')).toBeDefined();
+    slide(today, 'Alex', 2);
+    expect(buttonNamed(today, 'Pay out')).toBeUndefined();
+  });
+
+  it('gives and takes one Nux from a card', () => {
     const today = mount(parentView());
     const [, mias] = buttons(today).filter((el) => isGive(el));
     mias.click();
     expect(calls).toEqual([{ type: 'lares/book', child: 'mia', use: 'give', nuces: 1 }]);
     answers[0].resolve({ balance: 5 });
-
-    const uses = buttons(today).filter((el) => el.textContent === 'Use');
-    uses[1].click();
-    expect(uses[1].getAttribute('aria-pressed')).toBe('true');
-    expect(uses[0].getAttribute('aria-pressed')).toBe('false');
     // Mia has no tablet: no tablet button, no stop.
-    expect(buttons(today).some((el) => words(el).startsWith('Tablet'))).toBe(false);
-    expect(buttonNamed(today, 'Stop tablet')).toBeUndefined();
+    const card = cardOf(today, 'Mia');
+    expect(buttons(card).some((el) => words(el).startsWith('Tablet'))).toBe(false);
+    expect(buttonNamed(card, 'Stop tablet')).toBeUndefined();
   });
 
   const locked = (value) => alex({ tablet: { ...alex().tablet, locked: value } });
@@ -1005,23 +1086,40 @@ describe('today: the view in a page', () => {
     expect(buttonNamed(today, 'Unlock')).toBeUndefined();
   });
 
-  it('shows no control at all to anybody but a parent', () => {
-    const today = mount({ parent: false, children: [locked(true)], nux: NUX });
-    expect(buttons(today)).toEqual([]);
-    expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
+  it('gives a child, and a view without parent, no slider, no button and no note', () => {
+    // Notes that a parent would see: no Nuces, no known time left, Lock.
+    const empty = alex({ balance: 0, tablet: { ...alex().tablet, time_left: null, locked: false } });
+    const unknown = sam({ tablet: { ...alex().tablet, time_left: null, locked: false } });
+    const notes = [
+      fill(en.today.nothingToUse, { name: 'Alex' }),
+      fill(en.today.tabletNoTimeLeft, { name: 'Sam' }),
+      en.today.lockEndsTime,
+    ];
+    for (const view of [
+      { parent: false, children: [empty, unknown], nux: NUX },
+      { children: [empty, unknown], nux: NUX },
+    ]) {
+      const today = mount(view);
+      expect(buttons(today)).toEqual([]);
+      expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
+      for (const note of notes) expect(texts(today.root)).not.toContain(note);
+      // The card itself stays, with its balance and its time.
+      expect(texts(cardOf(today, 'Alex'))).toContain('unknown');
+    }
   });
 
-  it('answers in the panel right below the buttons, not somewhere out of sight', () => {
+  it('answers a release right below the use buttons of its card, not somewhere out of sight', () => {
     const today = mount(parentView());
     buttonNamed(today, 'Tablet: 5 min').click();
-    const panel = panelOf(today);
-    const [line] = statuses(panel);
+    const spend = spendIn(today, 'Alex');
+    const [line] = statuses(spend);
     expect(line.textContent).toContain('Releasing 5 min');
-    const actions = panel.children.findIndex((el) => el.children.includes(buttonNamed(today, 'Releasing')));
-    const visibleAfter = panel.children.slice(actions + 1).filter((el) => !el.hidden);
+    const actions = spend.children.findIndex((el) => el.children.includes(buttonNamed(today, 'Releasing')));
+    const visibleAfter = spend.children.slice(actions + 1).filter((el) => !el.hidden);
     expect(visibleAfter).toEqual([line]);
-    // Nothing at the end of the page, below every card and the panel.
+    // Nothing at the end of the page or of the card.
     expect(today.root.children.some((el) => el.getAttribute('role') === 'status')).toBe(false);
+    expect(useAnswer(today, 'Mia').textContent).toBe('');
   });
 
   const amountOf = (today, name) => cardOf(today, name).children.find((el) => el.className === 'amount');
@@ -1029,30 +1127,59 @@ describe('today: the view in a page', () => {
   const saidOf = (today, name) => cardOf(today, name).children.find((el) => el.className === 'said');
   const cardAnswer = (today, name) => saidOf(today, name).children[1];
   const lockNote = (today, name) => saidOf(today, name).children[0];
+  const bottomOf = (today, name) => cardOf(today, name).children.at(-1);
 
-  it('answers − and + beside the balance, and lock above the buttons of the card', async () => {
+  it('answers − and + beside the balance, a use below the uses, Stop and Lock above the bottom buttons', async () => {
     expect(placeOf('give')).toBe('balance');
     expect(placeOf('take')).toBe('balance');
     expect(placeOf('lock')).toBe('card');
-    expect(placeOf('release')).toBe('panel');
+    expect(placeOf('stop')).toBe('card');
+    expect(placeOf('release')).toBe('use');
+    expect(placeOf('pay_out')).toBe('use');
     const today = mount(parentView([locked(false), mia()]));
     buttons(today).filter((el) => isGive(el))[1].click();
     const amount = amountOf(today, 'Mia');
     // Balance, answer, − and +: the answer between them, beside the balance.
-    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
     const answer = amount.children[1];
     expect(answer.getAttribute('role')).toBe('status');
     expect(answer.textContent).toBe('Booking…');
     answers[0].resolve({ balance: 5 });
     await settle();
     expect(answer.textContent).toBe('+1 Nux');
-    expect(statuses(panelOf(today)).every((el) => !el.textContent)).toBe(true);
+    expect(useAnswer(today, 'Mia').textContent).toBe('');
     expect(cardAnswer(today, 'Mia').textContent).toBe('');
     // Lock answers above the buttons, not beside the balance.
     buttonNamed(today, 'Lock').click();
     expect(cardAnswer(today, 'Alex').getAttribute('role')).toBe('status');
     expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
     expect(amountOf(today, 'Alex').children[1].textContent).toBe('');
+    expect(useAnswer(today, 'Alex').textContent).toBe('');
+  });
+
+  it('puts Stop with Lock at the bottom of the card, and its answer stays until the next press', async () => {
+    vi.useFakeTimers();
+    const today = mount(parentView([locked(false), mia()]));
+    const bottom = bottomOf(today, 'Alex');
+    expect(bottom.className).toBe('actions');
+    expect(buttons(bottom).map(words)).toEqual(['Stop tablet', 'Lock']);
+    expect(buttonNamed(bottom, 'Stop tablet').getAttribute('aria-label')).toBe('Stop the tablet of Alex');
+    buttonNamed(bottom, 'Stop tablet').click();
+    expect(calls).toEqual([{ type: 'lares/stop_tablet', child: 'alex' }]);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.stopping, { name: 'Alex' }));
+    // The answer takes the place of the note of Lock.
+    expect(lockNote(today, 'Alex').hidden).toBe(true);
+    answers[0].resolve({ stopped: true });
+    await vi.advanceTimersByTimeAsync(ANSWER_FOR * 3);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.stopped, { name: 'Alex' }));
+    expect(useAnswer(today, 'Alex').textContent).toBe('');
+    expect(fadesAway({ tone: 'ok', place: 'card' }, 'stop')).toBe(false);
+    expect(fadesAway({ tone: 'ok', place: 'card' }, 'lock')).toBe(true);
+    // The next press takes its place.
+    buttons(today).find(isGive).click();
+    expect(cardAnswer(today, 'Alex').textContent).toBe('');
+    // Mia has no tablet: no buttons at the bottom at all.
+    expect(bottomOf(today, 'Mia').hidden).toBe(true);
   });
 
   it('puts the answer to Lock above the buttons, in place of the note, and lets a good one go (#62)', async () => {
@@ -1061,7 +1188,7 @@ describe('today: the view in a page', () => {
     vi.useFakeTimers();
     const today = mount(parentView([locked(false), mia()]));
     const card = cardOf(today, 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'left', 'lines', 'said', 'actions']);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'left', 'lines', 'said', 'actions']);
     expect(saidOf(today, 'Alex').children.map((el) => el.className)).toEqual(['small lock-note', 'answer']);
     expect(lockNote(today, 'Alex').hidden).toBe(false);
     buttonNamed(today, 'Lock').click();
@@ -1084,7 +1211,7 @@ describe('today: the view in a page', () => {
     expect(cardAnswer(today, 'Alex').textContent).toBe(`Not locked: ${en.errors.lock_not_confirmed}`);
     expect(fadesAway({ place: 'card', tone: 'ok' })).toBe(true);
     expect(fadesAway({ place: 'card', tone: 'error' })).toBe(false);
-    expect(fadesAway({ place: 'panel', tone: 'ok' })).toBe(false);
+    expect(fadesAway({ place: 'use', tone: 'ok' })).toBe(false);
     // In the free part of the box, right above the buttons.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
     expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*0;/);
@@ -1092,7 +1219,7 @@ describe('today: the view in a page', () => {
 
   it('puts an error after − or + where the answer to Lock stands, not below the balance (#62)', async () => {
     // Seen in a browser: the error below the balance made the box 41 px
-    // higher and moved Use.
+    // higher and moved the buttons.
     const today = mount(parentView());
     buttons(today).find(isGive).click();
     answers[0].reject({ code: 'unauthorized', message: 'x' });
@@ -1136,13 +1263,13 @@ describe('today: the view in a page', () => {
     buttons(today).find(isGive).click();
     expect(answer().textContent).toBe('Booking…');
 
-    // A release keeps its answer where it is.
+    // A release keeps its answer where it is, below the uses of the card.
     answers[2].resolve({ balance: 10 });
     await vi.advanceTimersByTimeAsync(0);
     buttonNamed(today, 'Tablet: 5 min').click();
     answers[3].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
     await vi.advanceTimersByTimeAsync(ANSWER_FOR * 3);
-    expect(statuses(panelOf(today))[0].textContent).toBe('Released 5 min for Alex. 30 min left.');
+    expect(useAnswer(today, 'Alex').textContent).toBe('Released 5 min for Alex. 30 min left.');
   });
 
   it('keeps the answers beside the balance short enough for one line at 320 px', () => {
@@ -1158,7 +1285,7 @@ describe('today: the view in a page', () => {
     const newer = { tone: 'busy', text: 'Booking…', place: 'balance' };
     expect(fadesAway(first)).toBe(true);
     expect(fadesAway({ ...first, tone: 'error' })).toBe(false);
-    expect(fadesAway({ ...first, place: 'panel' })).toBe(false);
+    expect(fadesAway({ ...first, place: 'use' })).toBe(false);
     const state = { ...INITIAL_STATE, status: { alex: newer } };
     expect(fadedState(state, 'alex', first)).toBe(state);
     expect(fadedState({ ...INITIAL_STATE, status: { alex: first } }, 'alex', first).status).toEqual({});
@@ -1183,10 +1310,9 @@ describe('today: the view in a page', () => {
     expect(calls.length).toBe(2);
   });
 
-  it('lets another child be booked while a release waits', async () => {
-    const sam = alex({ id: 'sam', name: 'Sam', color: 1 });
-    const today = mount(parentView([alex(), sam]));
-    buttonNamed(today, 'Tablet: 5 min').click();
+  it('lets another child be booked while a release waits, each answer in its own card', async () => {
+    const today = mount(parentView([alex(), sam()]));
+    buttonNamed(cardOf(today, 'Alex'), 'Tablet: 5 min').click();
     const [, samsTake] = buttons(today).filter((el) => isTake(el));
     const [, samsGive] = buttons(today).filter((el) => isGive(el));
     samsTake.click();
@@ -1199,61 +1325,109 @@ describe('today: the view in a page', () => {
     ]);
     answers[2].resolve({ balance: 10 });
     await settle();
-    // Use of Sam works too: its tablet button is free while Alex waits.
-    buttons(today).filter((el) => el.textContent === 'Use')[1].click();
-    buttonNamed(today, 'Tablet: 5 min').click();
+    // The tablet button of Sam is free while Alex waits.
+    buttonNamed(cardOf(today, 'Sam'), 'Tablet: 5 min').click();
     expect(calls[3]).toEqual({ type: 'lares/release', child: 'sam', nuces: 1 });
     // Alex stays busy until the answer.
     const [alexGive] = buttons(today).filter((el) => isGive(el));
     alexGive.click();
     expect(calls.length).toBe(4);
+    answers[3].resolve({ minutes: 5, ends_at: null, time_left: 40, balance: 9 });
+    await settle();
+    expect(useAnswer(today, 'Sam').textContent).toBe('Released 5 min for Sam. 40 min left.');
+    expect(useAnswer(today, 'Alex').textContent).toContain('Releasing 5 min');
+    answers[0].reject({ code: 'no_more_time', message: 'x' });
+    await settle();
+    expect(useAnswer(today, 'Alex').textContent).toBe(`Not released: ${en.errors.no_more_time}`);
+    expect(useAnswer(today, 'Sam').textContent).toBe('Released 5 min for Sam. 40 min left.');
   });
 
-  it('puts the slider back to 1 when another child is chosen', () => {
-    const today = mount(parentView([alex(), alex({ id: 'sam', name: 'Sam' })]));
-    slide(today, 5);
-    expect(slider(today).value).toBe('5');
-    const uses = buttons(today).filter((el) => el.textContent === 'Use');
-    uses[0].click(); // the same child keeps it
-    expect(slider(today).value).toBe('5');
-    uses[1].click();
-    expect(slider(today).value).toBe('1');
-    expect(buttonNamed(today, 'Tablet: 5 min')).toBeDefined();
+  it('gives each child a slider of its own, kept through a new view and a rebuilt page', () => {
+    const memory = {};
+    const view = () => parentView([alex(), sam()]);
+    const today = mount(view(), { memory });
+    slide(today, 'Alex', 5);
+    expect(sliderOf(today, 'Alex').value).toBe('5');
+    expect(sliderOf(today, 'Sam').value).toBe('1');
+    slide(today, 'Sam', 3);
+    expect(sliderOf(today, 'Alex').value).toBe('5');
+    expect(sliderOf(today, 'Sam').value).toBe('3');
+    // Each slider has an id, a label and a name of its own.
+    expect(sliderOf(today, 'Alex').id).not.toBe(sliderOf(today, 'Sam').id);
+    expect(sliderOf(today, 'Sam').getAttribute('aria-label')).toBe('Nuces to use for Sam');
+    expect(texts(cardOf(today, 'Sam'))).toContain('3 Nuces');
+    // The view every minute.
+    today.update(view(), en, 'en');
+    expect([sliderOf(today, 'Alex').value, sliderOf(today, 'Sam').value]).toEqual(['5', '3']);
+    // Home Assistant builds the page again.
+    const again = mount(view(), { memory });
+    expect([sliderOf(again, 'Alex').value, sliderOf(again, 'Sam').value]).toEqual(['5', '3']);
+    expect(buttonNamed(cardOf(again, 'Alex'), 'Tablet: 25 min')).toBeDefined();
+    expect(buttonNamed(cardOf(again, 'Sam'), 'Tablet: 15 min')).toBeDefined();
   });
 
-  it('puts the slider back to 1 after a booking', async () => {
-    const today = mount(parentView());
-    slide(today, 4);
-    buttonNamed(today, 'Tablet: 20 min').click();
+  it('sends every button for its own child with the number of its own slider', async () => {
+    const today = mount(parentView([alex(), sam()]));
+    slide(today, 'Alex', 4);
+    slide(today, 'Sam', 2);
+    buttonNamed(cardOf(today, 'Sam'), 'Tablet: 10 min').click();
+    buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €1.00').click();
+    buttonNamed(cardOf(today, 'Alex'), 'Pay out').click();
+    expect(calls).toEqual([
+      { type: 'lares/release', child: 'sam', nuces: 2 },
+      { type: 'lares/book', child: 'alex', use: 'pay_out', nuces: 4 },
+    ]);
+    answers[0].resolve({ minutes: 10, ends_at: ENDS, time_left: 35, balance: 8 });
+    answers[1].resolve({ nuces: 4, balance: 6, money: 1, value: 0.25 });
+    await settle();
+    buttonNamed(cardOf(today, 'Sam'), 'Stop tablet').click();
+    buttons(cardOf(today, 'Alex')).find(isTake).click();
+    buttons(cardOf(today, 'Sam')).find(isGive).click();
+    expect(calls.slice(2)).toEqual([
+      { type: 'lares/stop_tablet', child: 'sam' },
+      { type: 'lares/book', child: 'alex', use: 'take', nuces: 1 },
+    ]);
+    // Sam is busy with the stop: its + takes no click meanwhile.
+    expect(calls).toHaveLength(4);
+  });
+
+  it('puts only the slider that was used back to 1 after a booking', async () => {
+    const today = mount(parentView([alex(), sam()]));
+    slide(today, 'Alex', 4);
+    slide(today, 'Sam', 3);
+    buttonNamed(cardOf(today, 'Alex'), 'Tablet: 20 min').click();
     answers[0].resolve({ minutes: 20, ends_at: null, time_left: 45, balance: 6 });
     await settle();
-    expect(slider(today).value).toBe('1');
-    slide(today, 2);
-    buttonNamed(today, 'Pocket money: €0.50').click();
-    buttonNamed(today, 'Pay out').click();
+    expect(sliderOf(today, 'Alex').value).toBe('1');
+    expect(sliderOf(today, 'Sam').value).toBe('3');
+    slide(today, 'Alex', 2);
+    buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.50').click();
+    buttonNamed(cardOf(today, 'Alex'), 'Pay out').click();
     answers[1].resolve({ nuces: 2, balance: 4, money: 0.5, value: 0.25 });
     await settle();
-    expect(slider(today).value).toBe('1');
+    expect(sliderOf(today, 'Alex').value).toBe('1');
+    expect(sliderOf(today, 'Sam').value).toBe('3');
   });
 
   it('keeps the slider after a failed booking', async () => {
     const today = mount(parentView());
-    slide(today, 4);
+    slide(today, 'Alex', 4);
     buttonNamed(today, 'Tablet: 20 min').click();
     answers[0].reject({ code: 'no_more_time', message: 'x' });
     await settle();
-    expect(slider(today).value).toBe('4');
+    expect(sliderOf(today, 'Alex').value).toBe('4');
   });
 
   it('shows no old error under the question before paying out', async () => {
     const today = mount(parentView());
-    buttonNamed(today, 'Tablet: 5 min').click();
+    const card = cardOf(today, 'Alex');
+    buttonNamed(card, 'Tablet: 5 min').click();
     answers[0].reject({ code: 'no_more_time', message: 'x' });
     await settle();
     expect(status(today).dataset.tone).toBe('error');
-    buttonNamed(today, 'Pocket money: €0.25').click();
-    expect(buttonNamed(today, 'Pay out')).toBeDefined();
-    expect(statuses(panelOf(today)).map((el) => el.textContent)).toEqual(['']);
+    buttonNamed(card, 'Pocket money: €0.25').click();
+    expect(buttonNamed(card, 'Pay out')).toBeDefined();
+    expect(statuses(spendIn(today, 'Alex')).map((el) => el.textContent)).toEqual(['']);
   });
 
   it('brings no old answer back after Cancel, in both languages', async () => {
@@ -1262,7 +1436,8 @@ describe('today: the view in a page', () => {
     for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
       answers = [];
       const today = mount(parentView(), { texts: tx, lang });
-      const startsWith = (text) => buttons(today).find((el) => words(el).startsWith(text));
+      const card = cardOf(today, 'Alex');
+      const startsWith = (text) => buttons(card).find((el) => words(el).startsWith(text));
       const tablet = startsWith(fill(tx.today.useTablet, { minutes: '' }));
       const money = startsWith(fill(tx.today.usePocketMoney, { money: '' }));
       tablet.click();
@@ -1270,18 +1445,18 @@ describe('today: the view in a page', () => {
       await settle();
       expect(status(today).dataset.tone).toBe('error');
       money.click();
-      buttonNamed(today, tx.today.confirmNo).click();
-      expect(statuses(panelOf(today)).map((el) => el.textContent)).toEqual(['']);
-      // The answer of a card is not the panel's, and stays.
+      buttonNamed(card, tx.today.confirmNo).click();
+      expect(statuses(spendIn(today, 'Alex')).map((el) => el.textContent)).toEqual(['']);
+      // The answer beside the balance is not the one of the uses, and stays.
       const give = buttons(today).find(
         (el) => el.getAttribute('aria-label') === fill(tx.today.giveLabel, { name: 'Alex' }),
       );
       give.click();
       answers[1].resolve({ balance: 11 });
       await settle();
-      buttonNamed(today, words(money)).click();
-      buttonNamed(today, tx.today.confirmNo).click();
-      expect(statuses(cardOf(today, 'Alex')).map((el) => el.textContent)).toEqual([tx.today.given, '']);
+      buttonNamed(card, words(money)).click();
+      buttonNamed(card, tx.today.confirmNo).click();
+      expect(statuses(cardOf(today, 'Alex')).map((el) => el.textContent)).toEqual([tx.today.given, '', '']);
     }
   });
 
@@ -1290,18 +1465,19 @@ describe('today: the view in a page', () => {
     const blank = { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null };
     for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
       const today = mount(parentView([alex({ tablet: blank })]), { texts: tx, lang });
-      const panel = panelOf(today);
+      const spend = spendIn(today, 'Alex');
       const why = fill(tx.today.tabletNoTimeLeft, { name: 'Alex' });
-      const note = [...panel.visible()].find((el) => el.textContent === why);
+      const note = [...spend.visible()].find((el) => el.textContent === why);
       expect(note).toBeDefined();
-      const tablet = buttons(today).find((el) => words(el).startsWith(fill(tx.today.useTablet, { minutes: '' })));
+      const tablet = buttons(spend).find((el) => words(el).startsWith(fill(tx.today.useTablet, { minutes: '' })));
       expect(off(tablet)).toBe(true);
       expect(tablet.getAttribute('aria-describedby')).toBe(note.id);
       tablet.click();
       expect(calls).toEqual([]);
       // Pocket money still works, and is the filled button.
-      const money = buttons(today).find((el) => words(el).startsWith(fill(tx.today.usePocketMoney, { money: '' })));
+      const money = buttons(spend).find((el) => words(el).startsWith(fill(tx.today.usePocketMoney, { money: '' })));
       expect(off(money)).toBe(false);
+      expect(money.getAttribute('aria-describedby')).toBe('');
       expect(money.className).toBe('button main');
       expect(tablet.className).toBe('button');
       // Needs you names the tablet, and says the same as the note.
@@ -1315,13 +1491,13 @@ describe('today: the view in a page', () => {
     const tablet = buttonNamed(today, 'Tablet: 5 min');
     expect(off(tablet)).toBe(false);
     expect(tablet.getAttribute('aria-describedby')).toBe('');
-    expect([...panelOf(today).visible()].some((el) => el.textContent === fill(en.today.tabletNoTimeLeft, { name: 'Alex' }))).toBe(false);
+    expect(texts(spendIn(today, 'Alex'))).not.toContain(fill(en.today.tabletNoTimeLeft, { name: 'Alex' }));
   });
 
   it('scrolls the answer line into view after pressing, also right above the bar', async () => {
-    const today = mount(parentView(), { narrow: true });
+    const today = mount(parentView());
     buttonNamed(today, 'Tablet: 5 min').click();
-    const [line] = statuses(panelOf(today));
+    const line = useAnswer(today, 'Alex');
     expect(globalThis.document.scrolledTo).toEqual([{ el: line, options: { block: 'nearest' } }]);
     answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
     await settle();
@@ -1341,11 +1517,31 @@ describe('today: the view in a page', () => {
     expect(globalThis.document.scrolledTo).toBeUndefined();
   });
 
-  it('shows no use buttons without Nuces', () => {
-    const today = mount(parentView([alex({ balance: 0, tablet: { ...alex().tablet, ends_at: null } })]));
-    expect(buttons(today).some((el) => words(el).startsWith('Pocket money'))).toBe(false);
-    expect(buttons(today).some((el) => words(el).startsWith('Tablet:'))).toBe(false);
-    expect([...panelOf(today).visible()].some((el) => el.textContent === fill(en.today.nothingToUse, { name: 'Alex' }))).toBe(true);
+  it('keeps the buttons without Nuces, off, with the note as their description', () => {
+    for (const balance of [0, -2]) {
+      const today = mount(parentView([alex({ balance, tablet: { ...alex().tablet, time_left: null } }), mia()]));
+      const spend = spendIn(today, 'Alex');
+      const slider = sliderOf(today, 'Alex');
+      expect(slider.disabled).toBe(true);
+      expect(slider.getAttribute('aria-valuetext')).toBe('0 Nuces');
+      expect(texts(spend)).toContain('0 Nuces');
+      const why = fill(en.today.nothingToUse, { name: 'Alex' });
+      const note = [...spend.visible()].find((el) => el.textContent === why);
+      expect(note).toBeDefined();
+      // The note about the unknown time gives way to it.
+      expect(texts(spend)).not.toContain(fill(en.today.tabletNoTimeLeft, { name: 'Alex' }));
+      const uses = buttons(spend);
+      expect(uses.map(words)).toEqual(['Tablet: 5 min', 'Pocket money: €0.25']);
+      expect(uses.every(off)).toBe(true);
+      expect(uses.map((el) => el.getAttribute('aria-describedby'))).toEqual([note.id, note.id]);
+      // No filled button where nothing can be had.
+      expect(uses.map((el) => el.className)).toEqual(['button', 'button']);
+      uses.forEach((el) => el.click());
+      expect(calls).toEqual([]);
+      // Mia keeps her own slider and her filled button.
+      expect(sliderOf(today, 'Mia').disabled).toBe(false);
+      expect(buttonNamed(cardOf(today, 'Mia'), 'Pocket money: €0.25').className).toBe('button main');
+    }
   });
 
   it('says that the booking is not known when the connection is lost during a release', async () => {
@@ -1358,25 +1554,23 @@ describe('today: the view in a page', () => {
     expect(status(today).textContent).not.toContain(en.errors.other);
   });
 
-  it('puts the status field first, then Needs you, then the children, then the slider', () => {
-    const quiet = alex({ id: 'sam', name: 'Sam', tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null } });
+  it('puts the status field first, then Needs you, then the children', () => {
+    const quiet = sam({ tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null } });
     const today = mount(parentView([alex(), quiet]));
     const shown = today.root.children.filter((el) => !el.hidden).map((el) => el.className);
-    expect(shown).toEqual(['status notice', 'box needs', 'kids', 'bottom']);
-    const bottom = today.root.children.find((el) => el.className === 'bottom');
-    expect(bottom.children.filter((el) => !el.hidden).map((el) => el.className)).toEqual(['box use']);
+    expect(shown).toEqual(['status notice', 'box needs', 'kids']);
     expect(texts(today.root.children.find((el) => el.className === 'box needs'))).toContain(en.today.noValues.replace('{name}', 'Sam'));
     expect(today.needsCount).toBe(1);
   });
 
-  it('shows a box per child: letter, name, the balance at the left, − and + together at the right', () => {
+  it('shows a box per child: letter, name, the balance, the slider and the uses, the time, the buttons', () => {
     const today = mount(parentView());
     const card = cardOf(today, 'Alex');
     const shown = [...card.visible()];
     expect(shown.find((el) => el.className === 'person').textContent).toBe('A');
     expect(shown.find((el) => el.className === 'person').style['--person']).toBe(childColor(0));
     const amount = shown.find((el) => el.className === 'amount');
-    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
     const [balance, , steps] = amount.children;
     expect(balance.children.map((el) => el.textContent)).toEqual(['10', 'Nuces']);
     expect(shown.filter((el) => el.className === 'number').map((el) => el.textContent)).toEqual(['10']);
@@ -1384,15 +1578,26 @@ describe('today: the view in a page', () => {
     expect(steps.children.map((el) => el.getAttribute('aria-label'))).toEqual(['Take 1 Nux from Alex', 'Give Alex 1 Nux']);
     expect(steps.children.map((el) => el.textContent)).toEqual(['', '']);
     expect(steps.children.map((el) => el.children[0].children[0].getAttribute('d'))).toEqual([SYMBOLS.minus, SYMBOLS.plus]);
-    expect(STYLE).toMatch(/\.steps \.symbol\s*{\s*width:\s*24px;\s*height:\s*24px;/);
+    expect(STYLE).toMatch(/\.plus-minus \.symbol\s*{\s*width:\s*24px;\s*height:\s*24px;/);
     expect(STYLE).toMatch(/\.amount\s*{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/);
     expect(Object.values(TEXTS).every((tx) => !('take' in tx.today) && !('give' in tx.today))).toBe(true);
+    // Below the balance: the slider with its number, then a button per use.
+    const spend = spendIn(today, 'Alex');
+    const slider = spend.children[0];
+    expect(slider.className).toBe('slider');
+    expect(slider.children.map((el) => el.tagName)).toEqual(['LABEL', 'INPUT', 'OUTPUT']);
+    expect(slider.children[2].textContent).toBe('1 Nux');
+    expect(buttons(spend).map(words)).toEqual(['Tablet: 5 min', 'Pocket money: €0.25']);
+    expect(buttons(spend).map((el) => el.getAttribute('aria-label'))).toEqual([
+      'Tablet time for Alex: 5 min',
+      'Pocket money for Alex: €0.25',
+    ]);
     // Screen time and bedtime as small lines.
     expect(texts(card)).toContain('Screen time today: 1 h 5 min');
     expect(texts(card)).toContain('Bedtime: unknown');
-    // Use is the main button, the one filled button of the box.
+    // The first use that can be had is the one filled button of the box.
     const main = shown.filter((el) => el.tagName === 'BUTTON' && el.className.includes('main'));
-    expect(main.map((el) => el.textContent)).toEqual(['Use']);
+    expect(main.map(words)).toEqual(['Tablet: 5 min']);
   });
 
   it('writes the line of the time after the symbol of a tablet, the bar empty while no release runs', () => {
@@ -1439,13 +1644,14 @@ describe('today: the view in a page', () => {
     );
   });
 
-  it('makes the boxes of a row equally high, with the buttons at the bottom', () => {
+  it('makes the boxes of a row equally high, with the buttons last and free space above them', () => {
     expect(STYLE).toMatch(/\.kids\s*{[^}]*align-items:\s*stretch;/);
     expect(STYLE).toMatch(/\.child\s*{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
     // What stands above the buttons takes the free part; the buttons are last.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
-    const card = cardOf(mount(parentView()), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'left', 'lines', 'said', 'actions']);
+    const card = cardOf(mount(parentView([locked(false)])), 'Alex');
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'left', 'lines', 'said', 'actions']);
+    expect(card.children.at(-1).children.map(words)).toEqual(['Stop tablet', 'Lock']);
   });
 
   it('puts the note of Lock above the buttons, in the free part of the box', () => {
@@ -1469,10 +1675,19 @@ describe('today: the view in a page', () => {
     // No narrower than its longest word: the row wraps instead.
     expect(button).not.toMatch(/min-width/);
     expect(DESIGN).toMatch(/\.actions \{ display: flex; flex-wrap: wrap;/);
+    // The row of the uses is an .actions row too, so it wraps the same way.
+    expect(spendIn(mount(parentView()), 'Alex').children[2].className).toBe('actions');
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
     expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.child-row > h3']);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
+  });
+
+  it('gives the slider the room its number leaves, and every button of a card the width of its words', () => {
+    expect(STYLE).toMatch(/\.slider\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;/);
+    expect(STYLE).toMatch(/\.slider \.value\s*{\s*white-space:\s*nowrap;/);
+    expect(STYLE).toMatch(/\.rules > \.actions \.button,\n\.child \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
+    expect(STYLE).toMatch(/\.spend\s*{[^}]*min-width:\s*0;/);
   });
 
   it('keeps a number and its word whole, and the answer on a kept line when the box is narrow', () => {
@@ -1485,13 +1700,13 @@ describe('today: the view in a page', () => {
     // Too little room beside the number: a line of its own below, always kept.
     expect(STYLE).toMatch(/\.child\s*{[^}]*container:\s*child \/ inline-size;/);
     expect(STYLE).toMatch(
-      /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. steps" "answer answer answer";/,
+      /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. plus-minus" "answer answer answer";/,
     );
     expect(STYLE).toMatch(/\.amount > \.answer\s*{[^}]*min-height:\s*1\.3em;/);
     // An empty answer is out of the flow: the line below the balance is a row of the grid.
-    expect(STYLE).toMatch(/grid-template-areas:\s*"balance \. steps" "answer answer answer";\s*grid-template-rows:\s*auto 1\.3em;/);
+    expect(STYLE).toMatch(/grid-template-areas:\s*"balance \. plus-minus" "answer answer answer";\s*grid-template-rows:\s*auto 1\.3em;/);
     // The answer is still the one element between balance and − and +.
-    expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
   });
 
   it('marks an error with a cross and a good answer with a check mark, never by colour alone', async () => {
@@ -1558,7 +1773,6 @@ describe('today: the view in a page', () => {
     money.click();
     buttonNamed(today, 'Pay out').click();
     expect(words(money)).toBe('Paying out');
-
   });
 
   it('reserves no room for the busy words (#62)', () => {
@@ -1572,31 +1786,29 @@ describe('today: the view in a page', () => {
     expect(DESIGN).toMatch(/\.button \{ display: inline-flex; align-items: center;/);
   });
 
-  it('draws no Use button and no box to use Nuces when both uses are off and no time runs', () => {
-    const still = alex({ tablet: { ...alex().tablet, locked: false, ends_at: null } });
+  it('draws no slider, no use button and no note when both uses are off', () => {
+    const still = alex({ balance: 0, tablet: { ...alex().tablet, locked: false, ends_at: null } });
     const today = mount({ ...parentView([still, mia()]), rules: { tablet: false, pocket_money: false } });
-    expect(buttons(today).some((el) => words(el) === 'Use')).toBe(false);
-    expect(panelOf(today)).toBeUndefined();
+    expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
+    expect(buttons(today).some((el) => /^(Tablet|Pocket money)/.test(words(el)))).toBe(false);
+    expect(texts(today.root)).not.toContain(fill(en.today.nothingToUse, { name: 'Alex' }));
+    // Mia has no tablet: with pocket money off she has no use left either.
+    expect(spendIn(mount({ ...parentView([mia()]), rules: { pocket_money: false } }), 'Mia').hidden).toBe(true);
+    expect(spendIn(today, 'Alex').hidden).toBe(true);
     expect(buttons(today).filter(isGive)).toHaveLength(2);
     expect(buttonNamed(today, 'Lock')).toBeDefined();
   });
 
   it('keeps Stop within reach when both uses are off and time runs (#62)', () => {
     const today = mount({ ...parentView([locked(false), mia()]), rules: { tablet: false, pocket_money: false } });
-    const panel = panelOf(today);
-    expect(panel).toBeDefined();
-    // The box shows only Stop: no slider, no uses.
-    const shown = [...panel.visible()].filter((el) => el.tagName === 'BUTTON');
-    expect(shown.map(words)).toEqual(['Stop tablet']);
-    expect([...panel.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
-    // Only the child with running time leads there; Mia has nothing to use.
-    expect(buttons(today).filter((el) => words(el) === 'Use').map((el) => el.getAttribute('aria-label'))).toEqual([
-      fill(en.today.useLabel, { name: 'Alex' }),
+    expect(buttons(cardOf(today, 'Alex')).map(nameOf)).toEqual([
+      'Take 1 Nux from Alex',
+      'Give Alex 1 Nux',
+      'Stop tablet',
+      'Lock',
     ]);
     buttonNamed(today, 'Stop tablet').click();
     expect(calls.at(-1)).toEqual({ type: 'lares/stop_tablet', child: 'alex' });
-    expect(hasPanel(locked(false), { tablet: false, pocket_money: false })).toBe(true);
-    expect(hasPanel(mia(), { tablet: false, pocket_money: false })).toBe(false);
   });
 
   it('shows the note of Lock only while time runs', () => {
@@ -1610,66 +1822,6 @@ describe('today: the view in a page', () => {
     today.update(parentView([locked(false, false)]), en, 'en');
     expect(note.hidden).toBe(true);
     expect(buttonNamed(today, 'Lock').getAttribute('aria-describedby')).toBeNull();
-  });
-
-  it('keeps the box to use Nuces narrow on a wide screen, and the buttons as wide as their words', () => {
-    expect(STYLE).toMatch(/:not\(\.narrow\) > \.frame \.bottom > \.use\s*{\s*max-width:\s*560px;/);
-    expect(STYLE).toMatch(/\.use \.actions \.button,\n\.child > \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
-  });
-
-  it('shows This week for all children together, beside the use box and below it on a narrow screen', async () => {
-    const week = {
-      start: '2026-12-28',
-      end: '2027-01-03',
-      children: [
-        { child: 'alex', received: 7, taken: 1, spent: 3, paid_out: 0 },
-        { child: 'mia', received: 5, taken: 0, spent: 0, paid_out: 1 },
-      ],
-    };
-    const container = new FakeElement('section');
-    const today = new TodayView(container, (msg) => {
-      calls.push(msg);
-      return new Promise((resolve, reject) => answers.push({ resolve, reject }));
-    });
-    // Asked only while the tab is shown, with the first day of the user.
-    today.update(parentView(), en, 'en', { active: false, firstDay: 7 });
-    expect(calls).toEqual([]);
-    today.update(parentView(), en, 'en', { active: true, firstDay: 7 });
-    expect(calls).toEqual([{ type: 'lares/week', first_day: 7 }]);
-    const box = today.root.children.at(-1).children.find((el) => el.className === 'box week');
-    expect(box.hidden).toBe(true);
-    answers[0].resolve(week);
-    await settle();
-    expect(box.hidden).toBe(false);
-    const rows = [...box.visible()].filter((el) => el.className === 'row');
-    expect(rows.map((row) => row.children.map((el) => el.textContent))).toEqual([
-      ['Received', '12 Nuces'],
-      ['For the tablet', '3 Nuces'],
-      ['As pocket money', '1 Nux'],
-    ]);
-    expect(texts(box)[0]).toBe('This week');
-    // Beside the use box while both fit, below each other on a narrow screen.
-    expect(STYLE).toMatch(/\.bottom\s*{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/);
-    expect(STYLE).toMatch(/\.narrow \.bottom\s*{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
-    // German, and a failure says so.
-    expect(weekBox(week, TEXTS.de).rows.map((r) => [r.label, r.value])).toEqual([
-      ['Erhalten', '12 Nuces'],
-      ['Fürs Tablet', '3 Nuces'],
-      ['Als Sackgeld', '1 Nux'],
-    ]);
-    expect(weekBox(week, TEXTS.de).title).toBe('Diese Woche');
-    expect(weekBox(null, en)).toEqual({ title: 'This week', rows: [], failed: en.today.weekFailed });
-    expect(weekBox(undefined, en)).toBeNull();
-  });
-
-  it('shows the week also to somebody who is no parent, without the use box', async () => {
-    const container = new FakeElement('section');
-    const today = new TodayView(container, () => Promise.resolve({ children: [{ child: 'alex', received: 2, spent: 0, paid_out: 0 }] }));
-    today.update({ ...parentView(), parent: false }, en, 'en', { active: true });
-    await settle();
-    const bottom = today.root.children.at(-1);
-    expect(bottom.hidden).toBe(false);
-    expect(bottom.children.filter((el) => !el.hidden).map((el) => el.className)).toEqual(['box week']);
   });
 
   it('draws an empty bar for a tablet without running time, and none without a tablet', () => {
@@ -1697,9 +1849,12 @@ describe('today: the view in a page', () => {
     expect(sliderFill(4, 1, 7)).toBe(50);
     expect(sliderFill(1, 1, 1)).toBe(100);
     const today = mount(parentView());
-    slide(today, 4);
-    expect(slider(today).style['--filled']).toBe(`${sliderFill(4, 1, 10)}%`);
-    expect(slider(today).style['--fill']).toBeUndefined();
+    slide(today, 'Alex', 4);
+    expect(sliderOf(today, 'Alex').style['--filled']).toBe(`${sliderFill(4, 1, 10)}%`);
+    expect(sliderOf(today, 'Alex').style['--fill']).toBeUndefined();
+    // An empty slider is not drawn full.
+    const empty = mount(parentView([alex({ balance: 0 })]));
+    expect(sliderOf(empty, 'Alex').style['--filled']).toBe('0%');
   });
 
   it('draws a bar only when the length of the running release is known', () => {
@@ -1729,32 +1884,10 @@ describe('today: the view in a page', () => {
     const release = buttonNamed(today, 'Tablet: 5 min');
     release.click();
     expect(release.dataset.busy).toBe('true');
-    expect(buttonNamed(today, 'Pocket money: €0.25').dataset.busy).toBe('false');
+    expect(buttonNamed(cardOf(today, 'Alex'), 'Pocket money: €0.25').dataset.busy).toBe('false');
     answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
     await settle();
     expect(release.dataset.busy).toBe('false');
-  });
-
-  it('puts the slider below the children on a wide screen, below the chosen child on a narrow one', () => {
-    const wide = mount(parentView());
-    const bottom = wide.root.children.at(-1);
-    expect(bottom.className).toBe('bottom');
-    expect(bottom.children[0]).toBe(panelOf(wide));
-    const narrow = mount(parentView(), { narrow: true });
-    const kids = narrow.root.children.find((el) => el.className === 'kids');
-    expect(kids.children.map((el) => el.dataset.child ?? 'use')).toEqual(['alex', 'use', 'mia']);
-    buttons(narrow).filter((el) => el.textContent === 'Use')[1].click();
-    expect(kids.children.map((el) => el.dataset.child ?? 'use')).toEqual(['alex', 'mia', 'use']);
-  });
-
-  it('keeps the chosen child and the slider when the page is built again', () => {
-    const memory = {};
-    const first = mount(parentView([alex(), alex({ id: 'sam', name: 'Sam' })]), { memory });
-    buttons(first).filter((el) => el.textContent === 'Use')[1].click();
-    slide(first, 3);
-    const again = mount(parentView([alex(), alex({ id: 'sam', name: 'Sam' })]), { memory });
-    expect(panelOf(again).children[0].textContent).toBe('Use for Sam');
-    expect(slider(again).value).toBe('3');
   });
 
   it('shows nothing for the first second while loading, then grey shapes', () => {

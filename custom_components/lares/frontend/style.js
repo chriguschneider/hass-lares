@@ -60,9 +60,6 @@ export const STYLE = `
   gap: var(--s3);
   align-items: stretch;
 }
-.kids > .use {
-  grid-column: 1 / -1;
-}
 .narrow .kids {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -75,10 +72,10 @@ export const STYLE = `
 .child > .lines {
   margin-bottom: 12px;
 }
-/* The note of Lock, or in its place the answer to Lock and Unlock or an
-   error after − and +, takes its room from the free part of the box, right
-   above the buttons, so they stay level with those of the boxes beside it.
-   The buttons may wrap onto a second line rather than break a word. */
+/* The note of Lock, or in its place the answer to Stop, Lock and Unlock or
+   an error after − and +, takes its room from the free part of the box,
+   right above the buttons, so they stay level with those of the boxes beside
+   it. The buttons may wrap onto a second line rather than break a word. */
 .child > .said {
   margin-top: auto;
 }
@@ -118,7 +115,7 @@ export const STYLE = `
 .amount {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "balance answer steps";
+  grid-template-areas: "balance answer plus-minus";
   align-items: center;
   gap: var(--s2);
   margin: var(--s2) 0;
@@ -139,8 +136,8 @@ export const STYLE = `
   line-height: 1.3;
   overflow-wrap: break-word;
 }
-.steps {
-  grid-area: steps;
+.plus-minus {
+  grid-area: plus-minus;
   display: flex;
   gap: var(--s2);
 }
@@ -148,11 +145,11 @@ export const STYLE = `
    65 px of answer, − and +) keeps a line below them free for it. */
 @container child (max-width: 259px) {
   .amount {
-    grid-template-areas: "balance . steps" "answer answer answer";
+    grid-template-areas: "balance . plus-minus" "answer answer answer";
     grid-template-rows: auto 1.3em;
   }
 }
-.steps .symbol {
+.plus-minus .symbol {
   width: 24px;
   height: 24px;
 }
@@ -180,52 +177,40 @@ export const STYLE = `
   display: grid;
   gap: 2px;
 }
+/* In the card, below the balance: the slider with its number, its note, a
+   button per use or the question about pocket money, and their answer. The
+   slider takes the room its number leaves. */
+.spend {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.spend > .actions,
+.spend > .answer {
+  margin-top: 0;
+}
 .slider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--s1) 12px;
   align-items: center;
-  margin-top: var(--s2);
 }
 .slider label {
   grid-column: 1 / -1;
   font-weight: 600;
 }
-/* Below the children the box to use Nuces and This week, beside each other
-   while both fit and one below the other when not; on a narrow screen
-   always below each other. */
-.bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--s3);
-  min-width: 0;
+.slider .value {
+  white-space: nowrap;
 }
-.bottom > .use {
-  flex: 2 1 300px;
-}
-.bottom > .week {
-  flex: 1 1 240px;
-}
-.narrow .bottom {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-/* On a wide screen the box to use Nuces is no wider than it needs, and the
-   buttons of every box, and Save of Rules, are as wide as their words. */
-:not(.narrow) > .frame .bottom > .use {
-  max-width: 560px;
-}
+/* The buttons of every box, and Save of Rules, are as wide as their words. */
 .rules > .actions .button,
-.use .actions .button,
-.child > .actions .button {
+.child .actions .button {
   flex: 0 1 auto;
 }
 .confirm {
   display: grid;
   gap: var(--s2);
-  margin-top: 12px;
 }
 .confirm p {
   font-weight: 600;
