@@ -80,6 +80,7 @@ LOCK_NOT_CONFIRMED = "lock_not_confirmed"
 # it back; these say why an unlock did not happen or did not stay.
 LIMIT_UNKNOWN = "limit_unknown"
 UNLOCK_IN_BEDTIME = "unlock_in_bedtime"
+BEDTIME_UNKNOWN = "bedtime_unknown"
 LIMIT_NOT_SET = "limit_not_set"
 MAYBE_OPEN = "maybe_open"
 

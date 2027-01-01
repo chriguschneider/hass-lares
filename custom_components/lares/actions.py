@@ -9,6 +9,8 @@ child, not an administrator who is no parent, not a call without a user.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import voluptuous as vol
@@ -22,9 +24,10 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_FAMILY_CHANGED
 from .ledger import (
     KIND_GIVEN,
     KIND_POCKET_MONEY,
@@ -60,13 +63,21 @@ NOT_BOOKED = "time_given_not_booked"
 STORE_WAIT = 10.0
 STORE_POLL = 0.5
 
-# Children with a release under way, for this Home Assistant run: not in the
-# store, because an entry reload must not forget one that still waits.
+# Children with a release waiting or under way, for this Home Assistant run:
+# not in the store, because an entry reload must not forget one that still
+# waits.
 _RELEASES_RUNNING = f"{DOMAIN}_releases_running"
+# One lock per tablet for release, stop, lock and unlock, in hass.data for the
+# same reason: a release during an unlock would still read the tablet as
+# locked false and send a bonus that opens it (docs/upstream.md).
+_TABLET_TURNS = f"{DOMAIN}_tablet_turns"
 
 
 USE_OFF = "use_off"
 DAILY_LIMIT = "daily_limit"
+# The store or the child was gone when the turn came; nothing was sent.
+NOT_LOADED = "not_loaded"
+NO_CHILD = "no_child"
 
 
 class ReleaseRefused(Exception):
@@ -186,11 +197,76 @@ def _check_limit(store: LaresStore, child_id: str, minutes: int) -> None:
         )
 
 
+def _check_release(store: LaresStore, child_id: str, nuces: int) -> tuple[int, int]:
+    """Refuse a release the rules or the balance do not allow now; else the
+    value of a Nux, which the booking keeps, and the minutes to give."""
+    if not store.rules.tablet:
+        raise ReleaseRefused(USE_OFF)
+    # Checked before the tablet gets anything, and booked again afterwards.
+    if store.ledger.balance(child_id) < nuces:
+        raise NotEnoughNuces(f"{nuces} needed")
+    value = store.rules.minutes
+    minutes = nuces * value
+    _check_limit(store, child_id, minutes)
+    return value, minutes
+
+
 def _tablet_of(store: LaresStore, child_id: str) -> str:
     tablet = store.family.children[child_id].tablet
     if tablet is None:
         raise ReleaseRefused(NO_TABLET)
     return tablet
+
+
+@callback
+def _announce(hass: HomeAssistant) -> None:
+    """Send the view to open pages now. A tablet changes without a booking,
+    so no store listener does it, and the next minute would show old values."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if entries:
+        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, entries[0].runtime_data)
+
+
+@asynccontextmanager
+async def _tablet_turn(
+    hass: HomeAssistant, user: str, child_id: str, tablet: str, permission: str
+) -> AsyncIterator[tuple[LaresStore, str]]:
+    """Wait for the turn of the tablet; then the store and the tablet as they
+    are now, checked again, because the wait can take minutes.
+
+    Only one of release, stop, lock and unlock talks to a tablet at a time.
+    A cancelled wait gives the turn back. Open pages are told afterwards in
+    every case, as the tablet may have changed even when something failed.
+    """
+    turns: dict[str, asyncio.Lock] = hass.data.setdefault(_TABLET_TURNS, {})
+    try:
+        while True:
+            lock = turns.setdefault(tablet, asyncio.Lock())
+            await lock.acquire()
+            try:
+                # The store loaded now, after a reload during the wait.
+                store = await _current_store(hass)
+                if store is None:
+                    raise ReleaseRefused(NOT_LOADED)
+                if not store.family.is_parent(user):
+                    raise Unauthorized(permission=permission)
+                if child_id not in store.family.children:
+                    raise ReleaseRefused(NO_CHILD)
+                current = _tablet_of(store, child_id)
+            except BaseException:
+                lock.release()
+                raise
+            if current == tablet:
+                break
+            # The child was given another tablet meanwhile: wait for that one.
+            lock.release()
+            tablet = current
+        try:
+            yield store, tablet
+        finally:
+            lock.release()
+    finally:
+        _announce(hass)
 
 
 async def async_release(
@@ -199,9 +275,10 @@ async def async_release(
     """Nuces as tablet time, in the order of ADR-0005; shared with the page.
 
     The time first, then the booking: nothing is booked unless the tablet
-    reports more time than before. One release per child at a time; another
-    child is not held up. Raises ``Unauthorized`` for anybody but a parent,
-    ``NotEnoughNuces`` and ``ReleaseRefused``.
+    reports more time than before. One release per child at a time, and it
+    waits for whatever else happens on the tablet; another child is not held
+    up. Raises ``Unauthorized`` for anybody but a parent, ``NotEnoughNuces``
+    and ``ReleaseRefused``.
     """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_RELEASE)
@@ -210,35 +287,39 @@ async def async_release(
     tablet = _tablet_of(store, child_id)
     running: set[str] = hass.data.setdefault(_RELEASES_RUNNING, set())
     if child_id in running:
+        # A double tap never books twice, also while the first one waits.
         raise ReleaseRefused(RELEASE_RUNNING)
-    # Checked before the tablet gets anything, and booked again below.
-    if store.ledger.balance(child_id) < nuces:
-        raise NotEnoughNuces(f"{nuces} needed")
-    # The value when the parent asked; the booking keeps it.
-    value = store.rules.minutes
-    minutes = nuces * value
-    _check_limit(store, child_id, minutes)
+    # Cheap checks to answer at once; all of them count again once it is the
+    # tablet's turn.
+    _check_release(store, child_id, nuces)
 
     running.add(child_id)
     try:
-        try:
-            reading = await get_adapter(hass).async_add_time(hass, tablet, minutes)
-        except TabletError as err:
-            raise ReleaseRefused(err.reason) from err
-        # Not the store from before the wait: a reload may have replaced it,
-        # and a booking in the old one would be overwritten by the new one.
-        store = await _current_store(hass)
-        if store is None or child_id not in store.family.children:
-            raise ReleaseRefused(NOT_BOOKED)
-        try:
-            await store.async_book(
-                child_id, -nuces, KIND_TABLET, user=user, value=value
-            )
-        except NotEnoughNuces as err:
-            # Paid out or spent while Google was busy. The time stays: what
-            # happens on a tablet never changes the account afterwards, and
-            # the mistake is in favour of the child (ADR-0003, ADR-0005).
-            raise ReleaseRefused(NOT_BOOKED) from err
+        async with _tablet_turn(hass, user, child_id, tablet, SERVICE_RELEASE) as (
+            store,
+            tablet,
+        ):
+            # The rules and the balance now, before the tablet gets anything.
+            value, minutes = _check_release(store, child_id, nuces)
+            try:
+                reading = await get_adapter(hass).async_add_time(hass, tablet, minutes)
+            except TabletError as err:
+                raise ReleaseRefused(err.reason) from err
+            # Not the store from before the wait: a reload may have replaced
+            # it, and a booking in the old one would be overwritten by the new.
+            store = await _current_store(hass)
+            if store is None or child_id not in store.family.children:
+                raise ReleaseRefused(NOT_BOOKED)
+            try:
+                await store.async_book(
+                    child_id, -nuces, KIND_TABLET, user=user, value=value
+                )
+            except NotEnoughNuces as err:
+                # Paid out or spent while Google was busy. The time stays:
+                # what happens on a tablet never changes the account
+                # afterwards, and the mistake is in favour of the child
+                # (ADR-0003, ADR-0005).
+                raise ReleaseRefused(NOT_BOOKED) from err
     finally:
         running.discard(child_id)
     return {
@@ -261,10 +342,14 @@ async def async_stop_tablet(
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_STOP_TABLET)
     tablet = _tablet_of(store, child_id)
-    try:
-        stopped = await get_adapter(hass).async_stop(hass, tablet)
-    except TabletError as err:
-        raise ReleaseRefused(err.reason) from err
+    async with _tablet_turn(hass, user, child_id, tablet, SERVICE_STOP_TABLET) as (
+        _store,
+        tablet,
+    ):
+        try:
+            stopped = await get_adapter(hass).async_stop(hass, tablet)
+        except TabletError as err:
+            raise ReleaseRefused(err.reason) from err
     return {"stopped": stopped}
 
 
@@ -284,10 +369,16 @@ async def async_set_tablet_lock(
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=service)
     tablet = _tablet_of(store, child_id)
-    try:
-        reading = await get_adapter(hass).async_set_locked(hass, tablet, locked)
-    except TabletError as err:
-        raise ReleaseRefused(err.reason) from err
+    # Waits for the turn and is not refused: afterwards the adapter reads the
+    # lock state fresh, so an unlock after an unlock finds the tablet open.
+    async with _tablet_turn(hass, user, child_id, tablet, service) as (
+        _store,
+        tablet,
+    ):
+        try:
+            reading = await get_adapter(hass).async_set_locked(hass, tablet, locked)
+        except TabletError as err:
+            raise ReleaseRefused(err.reason) from err
     return {"locked": reading.locked}
 
 

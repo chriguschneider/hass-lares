@@ -44,7 +44,13 @@ from .actions import (
     async_stop_tablet,
     whole_nuces,
 )
-from .const import CONF_NUCES_PER_DAY, DOMAIN, MAX_MINUTES, MIN_NUX_MINUTES
+from .const import (
+    CONF_NUCES_PER_DAY,
+    DOMAIN,
+    MAX_MINUTES,
+    MIN_NUX_MINUTES,
+    SIGNAL_FAMILY_CHANGED,
+)
 from .ledger import (
     KIND_DAILY,
     KIND_GIVEN,
@@ -59,9 +65,6 @@ from .tablets import App, AppsReading, TabletReading, get_adapter
 
 _LOGGER = logging.getLogger(__name__)
 
-# Sent with the store after every change and after setup, with None when the
-# entry is unloaded.
-SIGNAL_FAMILY_CHANGED = f"{DOMAIN}_family_changed"
 ERR_NOT_LOADED = "not_loaded"
 ERR_NOT_ENOUGH_NUCES = "not_enough_nuces"
 
@@ -776,6 +779,9 @@ _REFUSED = {
     "lock_not_confirmed": "The tablet did not report the new state after 90 seconds",
     "limit_unknown": "The tablet does not say what today's daily limit is",
     "unlock_in_bedtime": "It is bedtime on the tablet",
+    "bedtime_unknown": "The tablet does not say whether it is bedtime",
+    "not_loaded": "Lares is not loaded",
+    "no_child": "This child is not there any more",
     "limit_not_set": "The daily limit could not be set again; locked again",
     "maybe_open": "The daily limit could not be set again and locking again failed",
     "use_off": "This use is switched off in the rules",
@@ -837,9 +843,7 @@ async def ws_release(
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
         return
-    finally:
-        # Also after a failure: the tablet may show more time all the same.
-        _announce(hass)
+    # Open pages were told by async_release, also after a failure.
     connection.send_result(msg["id"], result)
 
 
@@ -860,16 +864,7 @@ async def ws_stop_tablet(
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
         return
-    _announce(hass)
     connection.send_result(msg["id"], result)
-
-
-@callback
-def _announce(hass: HomeAssistant) -> None:
-    """Send the view to open pages now. A tablet changes without a booking,
-    so no store listener does it, and the next minute would show old values."""
-    if (current := _loaded_store(hass)) is not None:
-        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, current)
 
 
 async def _async_set_lock(
@@ -887,7 +882,6 @@ async def _async_set_lock(
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
         return
-    _announce(hass)
     connection.send_result(msg["id"], result)
 
 

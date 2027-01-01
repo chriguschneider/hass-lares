@@ -228,6 +228,9 @@
     "unlock_in_bedtime": {
       "message": "It is bedtime on the tablet, so it was not unlocked. It can be unlocked after bedtime."
     },
+    "bedtime_unknown": {
+      "message": "The tablet does not say whether it is bedtime. Nothing was changed. Try again in a moment."
+    },
     "limit_not_set": {
       "message": "The daily limit could not be set again after the unlock, so the tablet was locked again. It stayed locked."
     },
