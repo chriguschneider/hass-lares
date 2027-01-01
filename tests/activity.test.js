@@ -7,6 +7,8 @@ import {
   bookingsMessage,
   byText,
   firstDayOf,
+  formatDateTime,
+  useText,
   weekMessage,
   weekRow,
 } from '../custom_components/lares/frontend/page-activity.js';
@@ -250,5 +252,27 @@ describe('activity: no data', () => {
   it('has nothing to edit or delete', () => {
     const model = activityModel(VIEW, loaded(), en, 'en');
     expect(JSON.stringify(model)).not.toMatch(/edit|delete|remove/i);
+  });
+});
+
+describe('activity: the formats of the user', () => {
+  // 17:30 where the test runs, so the hour does not depend on the time zone.
+  const evening = new Date(2027, 0, 5, 17, 30).toISOString();
+
+  it('writes times as set in Home Assistant, as Today does', () => {
+    expect(formatDateTime(evening, { language: 'en-US', time_format: '24' })).toContain('17:30');
+    expect(formatDateTime(evening, { language: 'de', time_format: '12' })).toMatch(/05:30\s?(PM|nachm\.)/);
+    expect(formatDateTime(evening, 'de')).toContain('17:30');
+    const row = bookingRow({ ...tablet, time: evening }, CHILDREN, VIEW.nux, en, { language: 'en-US', time_format: '24' });
+    expect(row.time).toContain('17:30');
+  });
+
+  it('writes money as set in Home Assistant, as Today does', () => {
+    const paid = { ...tablet, kind: 'pocket_money', value: 0.25, lines: [{ child: 'alex', amount: -3 }] };
+    expect(useText(paid, VIEW.nux, en, { language: 'en', number_format: 'decimal_comma' })).toMatch(
+      /^Pocket money, 0,75\s€$/,
+    );
+    const model = activityModel(VIEW, loaded({ bookings: [paid] }), de, { language: 'de', number_format: 'comma_decimal' });
+    expect(model.rows[0].use).toBe('Taschengeld, €0.75');
   });
 });

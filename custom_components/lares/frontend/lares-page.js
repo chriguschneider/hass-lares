@@ -52,6 +52,18 @@ export function languageOf(hass) {
   return hass?.locale?.language ?? hass?.language ?? 'en';
 }
 
+/**
+ * The settings for numbers and times of the signed-in user, as Home
+ * Assistant reports them (hass.locale), with the language of languageOf.
+ */
+export function localeOf(hass) {
+  return {
+    language: languageOf(hass),
+    number_format: hass?.locale?.number_format,
+    time_format: hass?.locale?.time_format,
+  };
+}
+
 // The way the frontend of Home Assistant navigates: change the address,
 // then tell the app, which hands the page a new `route`.
 function navigate(path, replace) {
@@ -67,9 +79,12 @@ export class LaresPage extends Base {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
     this._subscribe();
-    const language = languageOf(hass);
-    if (language !== this._language) {
-      this._language = language;
+    const locale = localeOf(hass);
+    const key = JSON.stringify(locale);
+    if (key !== this._localeKey) {
+      this._localeKey = key;
+      this._locale = locale;
+      this._language = locale.language;
       this._update();
     }
   }
@@ -219,12 +234,12 @@ export class LaresPage extends Base {
     this._empty.textContent = texts.empty;
     this._empty.hidden = tab === 'today' || tab === 'activity';
     this._today.root.hidden = tab !== 'today';
-    this._today.update(this._view, texts, this._language);
+    this._today.update(this._view, texts, this._locale ?? this._language);
     this._activity.root.hidden = tab !== 'activity';
     this._activity.update(
       this._view,
       texts,
-      this._language,
+      this._locale ?? this._language,
       tab === 'activity',
       firstDayOf(this._hass, this._language),
     );

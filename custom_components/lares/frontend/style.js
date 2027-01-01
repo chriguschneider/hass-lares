@@ -172,7 +172,8 @@ dd {
   background: var(--primary-color);
   color: var(--text-primary-color);
 }
-.actions button:disabled {
+.actions button:disabled,
+.actions button[aria-disabled='true'] {
   border-color: var(--disabled-color, var(--divider-color));
   background: none;
   color: var(--disabled-text-color, var(--secondary-text-color));
