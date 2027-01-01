@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from .access import Family
 from .actions import (
     SERVICE_GIVE,
     SERVICE_PAY_OUT,
@@ -42,7 +44,7 @@ from .actions import (
     async_stop_tablet,
     whole_nuces,
 )
-from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
+from .const import CONF_NUCES_PER_DAY, DOMAIN, MAX_MINUTES, MIN_NUX_MINUTES
 from .ledger import (
     KIND_DAILY,
     KIND_GIVEN,
@@ -51,6 +53,7 @@ from .ledger import (
     KIND_TAKEN,
     NotEnoughNuces,
 )
+from .rules import Rules
 from .store import LaresStore
 from .tablets import App, AppsReading, TabletReading, get_adapter
 
@@ -162,6 +165,7 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_week)
     websocket_api.async_register_command(hass, ws_apps)
     websocket_api.async_register_command(hass, ws_book)
+    websocket_api.async_register_command(hass, ws_rules)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_stop_tablet)
     websocket_api.async_register_command(hass, ws_lock_tablet)
@@ -217,6 +221,7 @@ async def async_family_view(
     itself in the same colour as its parents see it.
     """
     family = store.family
+    rules = store.rules
     colours = {child_id: index for index, child_id in enumerate(family.children)}
     parent = family.is_parent(user_id)
     adapter = get_adapter(hass)
@@ -227,6 +232,7 @@ async def async_family_view(
             "name": child.name,
             "balance": store.ledger.balance(child.child_id),
             "color": colours[child.child_id],
+            "nuces_per_day": child.nuces_per_day,
         }
         # Only with a tablet: the page leaves its values out, not empty.
         if child.tablet is not None:
@@ -236,9 +242,14 @@ async def async_family_view(
         "parent": parent,
         "children": children,
         "nux": {
-            "minutes": NUX_TABLET_MINUTES,
-            "money": NUX_MONEY_VALUE,
+            "minutes": rules.minutes,
+            "money": rules.money,
             "currency": hass.config.currency,
+        },
+        "rules": {
+            "tablet": rules.tablet,
+            "pocket_money": rules.pocket_money,
+            "tablet_limit": rules.tablet_limit,
         },
     }
     if parent:
@@ -347,7 +358,95 @@ async def ws_book(
             f"{max(store.ledger.balance(child_id), 0)} there",
         )
         return
+    except ReleaseRefused as err:
+        _send_refused(connection, msg, err)
+        return
     connection.send_result(msg["id"], result)
+
+
+# -- the rules --------------------------------------------------------------
+
+
+def _money(value: Any) -> float:
+    """Money a Nux is worth: more than 0, in cents."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise vol.Invalid("money must be a number")
+    money = round(float(value), 2)
+    if money < 0.01:
+        raise vol.Invalid("money must be at least 0.01")
+    return money
+
+
+def _whole(low: int, high: int | None = None) -> vol.All:
+    """A whole number in a range; 3.0 from a number field is fine, 2.5 is not."""
+
+    def check(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise vol.Invalid("must be a whole number")
+        if value != int(value):
+            raise vol.Invalid("must be a whole number")
+        return int(value)
+
+    return vol.All(check, vol.Range(min=low, max=high))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/rules",
+        vol.Optional("minutes"): _whole(MIN_NUX_MINUTES, MAX_MINUTES),
+        vol.Optional("money"): _money,
+        vol.Optional("tablet"): bool,
+        vol.Optional("pocket_money"): bool,
+        # None is no limit.
+        vol.Optional("tablet_limit"): vol.Any(None, _whole(1, MAX_MINUTES)),
+        vol.Optional("nuces_per_day"): {str: _whole(0)},
+    }
+)
+@websocket_api.async_response
+async def ws_rules(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Change the rules and the Nuces per day, for parents only (ADR-0004).
+
+    Balances and bookings stay as they are; a new value applies to later
+    bookings, new Nuces per day from the next midnight (ADR-0003).
+    """
+    store = _loaded_store(hass)
+    # Before anything else; without a loaded entry nobody is a parent.
+    if store is None or not store.family.is_parent(connection.user.id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can do this"
+        )
+        return
+    nuces_per_day: dict[str, int] = msg.get("nuces_per_day", {})
+    if any(child_id not in store.family.children for child_id in nuces_per_day):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
+        return
+    entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    rules = store.rules
+    changed = Rules(
+        minutes=msg.get("minutes", rules.minutes),
+        money=msg.get("money", rules.money),
+        tablet=msg.get("tablet", rules.tablet),
+        pocket_money=msg.get("pocket_money", rules.pocket_money),
+        tablet_limit=msg.get("tablet_limit", rules.tablet_limit),
+    )
+    if changed != rules:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **changed.to_options()}
+        )
+    for child_id, nuces in nuces_per_day.items():
+        subentry = entry.subentries[child_id]
+        if subentry.data.get(CONF_NUCES_PER_DAY) != nuces:
+            hass.config_entries.async_update_subentry(
+                entry, subentry, data={**subentry.data, CONF_NUCES_PER_DAY: nuces}
+            )
+    # At once, not only when the update listener runs: the next booking of
+    # this parent must already see the new value.
+    store.async_set_rules(Family.from_entry(entry), Rules.from_entry(entry))
+    connection.send_result(msg["id"], asdict(store.rules))
 
 
 # -- the bookings -----------------------------------------------------------
@@ -607,7 +706,27 @@ _REFUSED = {
     "time_given_not_booked": "The time was given, but the Nuces were not booked",
     "lock_unknown": "The tablet does not say whether it is locked",
     "lock_not_confirmed": "The tablet did not report the new state after 90 seconds",
+    "use_off": "This use is switched off in the rules",
+    "daily_limit": "Only {minutes_left} minutes of tablet time are left today",
 }
+
+
+def _send_refused(
+    connection: websocket_api.ActiveConnection, msg: dict, err: ReleaseRefused
+) -> None:
+    """The reason as the code; its numbers, if any, for the text of the page."""
+    message = _REFUSED[err.reason].format(**(err.placeholders or {}))
+    if err.placeholders is None:
+        connection.send_error(msg["id"], err.reason, message)
+        return
+    connection.send_error(
+        msg["id"],
+        err.reason,
+        message,
+        translation_key=err.reason,
+        translation_domain=DOMAIN,
+        translation_placeholders=err.placeholders,
+    )
 
 
 @websocket_api.websocket_command(
@@ -644,7 +763,7 @@ async def ws_release(
         )
         return
     except ReleaseRefused as err:
-        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        _send_refused(connection, msg, err)
         return
     finally:
         # Also after a failure: the tablet may show more time all the same.
@@ -669,7 +788,7 @@ async def ws_stop_tablet(
             hass, store, connection.user.id, msg["child"]
         )
     except ReleaseRefused as err:
-        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        _send_refused(connection, msg, err)
         return
     _announce(hass)
     connection.send_result(msg["id"], result)
@@ -696,7 +815,7 @@ async def _async_set_lock(
             hass, store, connection.user.id, msg["child"], locked
         )
     except ReleaseRefused as err:
-        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        _send_refused(connection, msg, err)
         return
     _announce(hass)
     connection.send_result(msg["id"], result)

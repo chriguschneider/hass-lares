@@ -136,7 +136,7 @@
     },
     "release": {
       "name": "Release tablet time",
-      "description": "A parent spends Nuces as time on the child's tablet, 5 minutes for a Nux. The time is added first; the Nuces are booked only once the tablet shows more time left than before. Returns the time left and when it ends.",
+      "description": "A parent spends Nuces as time on the child's tablet, at the minutes a Nux is worth now (5 unless the rules say otherwise). The time is added first; the Nuces are booked only once the tablet shows more time left than before. Returns the time left and when it ends.",
       "fields": {
         "device_id": {
           "name": "Child",
@@ -215,6 +215,12 @@
     },
     "lock_not_confirmed": {
       "message": "The tablet did not report the new state after 90 seconds. It is not confirmed; it may still change."
+    },
+    "use_off": {
+      "message": "This use is switched off in the rules. Nothing was booked."
+    },
+    "daily_limit": {
+      "message": "Only {minutes_left} minutes of tablet time are left today, {nuces_left} Nuces. Nothing was given and nothing booked."
     }
   }
 }

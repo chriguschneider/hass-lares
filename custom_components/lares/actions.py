@@ -22,8 +22,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
+from .const import DOMAIN
 from .ledger import (
     KIND_GIVEN,
     KIND_POCKET_MONEY,
@@ -64,12 +65,18 @@ STORE_POLL = 0.5
 _RELEASES_RUNNING = f"{DOMAIN}_releases_running"
 
 
-class ReleaseRefused(Exception):
-    """A release or a stop did not happen (or not completely); see ``reason``."""
+USE_OFF = "use_off"
+DAILY_LIMIT = "daily_limit"
 
-    def __init__(self, reason: str) -> None:
+
+class ReleaseRefused(Exception):
+    """A use, a release or a stop did not happen (or not completely); see
+    ``reason``, and ``placeholders`` for the numbers its text names."""
+
+    def __init__(self, reason: str, placeholders: dict[str, str] | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.placeholders = placeholders
 
 
 def whole_nuces(value: Any) -> int:
@@ -129,27 +136,54 @@ async def async_book_use(
     """Give, take or pay out for a parent; shared by the actions and the page.
 
     Checks the user again, so no caller can forget it. Raises ``Unauthorized``
-    for anybody but a parent and ``NotEnoughNuces`` for a pay out the balance
-    does not cover.
+    for anybody but a parent, ``ReleaseRefused`` for a pay out while pocket
+    money is off and ``NotEnoughNuces`` for one the balance does not cover.
     """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=use)
+    # The value now; the booking keeps it, whatever the rules say later.
+    money = store.rules.money
     if use == SERVICE_GIVE:
         await store.async_book(child_id, nuces, KIND_GIVEN, user=user)
     elif use == SERVICE_TAKE:
         await store.async_book(child_id, -nuces, KIND_TAKEN, user=user)
     else:
+        if not store.rules.pocket_money:
+            raise ReleaseRefused(USE_OFF)
         await store.async_book(
-            child_id, -nuces, KIND_POCKET_MONEY, user=user, value=NUX_MONEY_VALUE
+            child_id, -nuces, KIND_POCKET_MONEY, user=user, value=money
         )
     result: dict[str, Any] = {
         "nuces": nuces,
         "balance": store.ledger.balance(child_id),
     }
     if use == SERVICE_PAY_OUT:
-        result["money"] = round(nuces * NUX_MONEY_VALUE, 2)
-        result["value"] = NUX_MONEY_VALUE
+        result["money"] = round(nuces * money, 2)
+        result["value"] = money
     return result
+
+
+def _check_limit(store: LaresStore, child_id: str, minutes: int) -> None:
+    """Refuse a release beyond the limit of the day, saying what is left.
+
+    Counts what was released by the bookings of the local day, so a stopped
+    tablet gives nothing back (ADR-0003).
+    """
+    limit = store.rules.tablet_limit
+    if limit is None:
+        return
+    released = store.ledger.tablet_minutes(
+        child_id, dt_util.now().date(), dt_util.get_default_time_zone()
+    )
+    left = max(int(limit - released), 0)
+    if minutes > left:
+        raise ReleaseRefused(
+            DAILY_LIMIT,
+            {
+                "minutes_left": str(left),
+                "nuces_left": str(left // store.rules.minutes),
+            },
+        )
 
 
 def _tablet_of(store: LaresStore, child_id: str) -> str:
@@ -171,6 +205,8 @@ async def async_release(
     """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_RELEASE)
+    if not store.rules.tablet:
+        raise ReleaseRefused(USE_OFF)
     tablet = _tablet_of(store, child_id)
     running: set[str] = hass.data.setdefault(_RELEASES_RUNNING, set())
     if child_id in running:
@@ -178,10 +214,13 @@ async def async_release(
     # Checked before the tablet gets anything, and booked again below.
     if store.ledger.balance(child_id) < nuces:
         raise NotEnoughNuces(f"{nuces} needed")
+    # The value when the parent asked; the booking keeps it.
+    value = store.rules.minutes
+    minutes = nuces * value
+    _check_limit(store, child_id, minutes)
 
     running.add(child_id)
     try:
-        minutes = nuces * NUX_TABLET_MINUTES
         try:
             reading = await get_adapter(hass).async_add_time(hass, tablet, minutes)
         except TabletError as err:
@@ -193,7 +232,7 @@ async def async_release(
             raise ReleaseRefused(NOT_BOOKED)
         try:
             await store.async_book(
-                child_id, -nuces, KIND_TABLET, user=user, value=NUX_TABLET_MINUTES
+                child_id, -nuces, KIND_TABLET, user=user, value=value
             )
         except NotEnoughNuces as err:
             # Paid out or spent while Google was busy. The time stays: what
@@ -297,7 +336,9 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
 
 def _refused(err: ReleaseRefused) -> ServiceValidationError:
     return ServiceValidationError(
-        translation_domain=DOMAIN, translation_key=err.reason
+        translation_domain=DOMAIN,
+        translation_key=err.reason,
+        translation_placeholders=err.placeholders,
     )
 
 

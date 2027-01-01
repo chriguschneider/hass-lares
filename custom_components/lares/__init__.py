@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
 
 from .access import Family
 from .actions import async_setup_actions
-from .const import CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE
+from .const import (
+    CONF_NUCES_PER_DAY,
+    CONF_SHOW_PAGE,
+    DEFAULT_SHOW_PAGE,
+    RULE_OPTIONS,
+)
 from .page import (
     async_announce_store,
     async_register_page,
     async_setup_commands,
     async_unregister_page,
 )
+from .rules import Rules
 from .store import LaresConfigEntry, LaresStore
 
 # Sensors only: a number, button, switch or select would let every signed-in
@@ -41,10 +49,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
 
     # A child added, changed or removed reloads the entry (update listener),
     # so the store always works with the family as it is now.
-    store = LaresStore(hass, Family.from_entry(entry))
+    store = LaresStore(hass, Family.from_entry(entry), Rules.from_entry(entry))
     await store.async_load()
     entry.async_on_unload(store.async_unload)
     entry.runtime_data = store
+
+    setup = _setup_key(entry)
+
+    async def _async_update_listener(
+        hass: HomeAssistant, entry: LaresConfigEntry
+    ) -> None:
+        # The rules and the Nuces per day change on the page, and an open
+        # page must not lose its view for that: they are taken in place.
+        # Anything else reloads the entry, so changed options take effect.
+        if _setup_key(entry) == setup:
+            entry.runtime_data.async_set_rules(
+                Family.from_entry(entry), Rules.from_entry(entry)
+            )
+            return
+        await hass.config_entries.async_reload(entry.entry_id)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -63,6 +86,15 @@ async def async_remove_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> No
     await LaresStore(hass, Family.from_entry(entry)).async_remove()
 
 
-async def _async_update_listener(hass: HomeAssistant, entry: LaresConfigEntry) -> None:
-    """Reload the entry so changed options take effect."""
-    await hass.config_entries.async_reload(entry.entry_id)
+def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Everything of the entry that the rules do not cover."""
+    options = {k: v for k, v in entry.options.items() if k not in RULE_OPTIONS}
+    children = {
+        subentry_id: (
+            subentry.subentry_type,
+            subentry.title,
+            {k: v for k, v in subentry.data.items() if k != CONF_NUCES_PER_DAY},
+        )
+        for subentry_id, subentry in entry.subentries.items()
+    }
+    return options, children
