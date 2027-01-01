@@ -157,6 +157,26 @@
           "description": "Das Gerät des Kindes."
         }
       }
+    },
+    "lock_tablet": {
+      "name": "Tablet sperren",
+      "description": "Ein Elternteil sperrt das Tablet des Kindes. Ist es schon gesperrt, geschieht nichts. Endet, sobald das Tablet gesperrt meldet; das Konto und die freigegebene Zeit bleiben, wie sie sind.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        }
+      }
+    },
+    "unlock_tablet": {
+      "name": "Tablet entsperren",
+      "description": "Ein Elternteil entsperrt das Tablet des Kindes. Ist es nicht gesperrt, geschieht nichts. Endet, sobald das Tablet entsperrt meldet; das Konto und die freigegebene Zeit bleiben, wie sie sind.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        }
+      }
     }
   },
   "exceptions": {
@@ -189,6 +209,12 @@
     },
     "time_given_not_booked": {
       "message": "Die Zeit wurde freigegeben, aber das Konto hat die Nuces nicht mehr, darum wurde nichts gebucht."
+    },
+    "lock_unknown": {
+      "message": "Das Tablet sagt nicht, ob es gesperrt ist. Nichts wurde geändert."
+    },
+    "lock_not_confirmed": {
+      "message": "Das Tablet meldete nach 90 Sekunden den neuen Zustand nicht. Er ist nicht bestätigt; er kann sich noch ändern."
     }
   }
 }

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from homeassistant.core import HomeAssistant
 
 from custom_components.lares.tablets import (
+    LOCK_UNKNOWN,
     UNKNOWN,
     Tablet,
     TabletError,
@@ -35,6 +36,7 @@ class FakeTablets:
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
     added: list[tuple[str, int]] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
+    locks: list[tuple[str, bool]] = field(default_factory=list)
 
     def add(
         self, device_id: str, name: str, reading: TabletReading = UNKNOWN
@@ -73,3 +75,17 @@ class FakeTablets:
             raise TabletError(self.fail)
         self.stopped.append(device_id)
         self.readings[device_id] = replace(self.read(hass, device_id), time_left=0)
+
+    async def async_set_locked(
+        self, hass: HomeAssistant, device_id: str, locked: bool
+    ) -> TabletReading:
+        if self.fail is not None:
+            raise TabletError(self.fail)
+        reading = self.read(hass, device_id)
+        if reading.locked is None:
+            raise TabletError(LOCK_UNKNOWN)
+        if reading.locked is not locked:
+            self.locks.append((device_id, locked))
+            reading = replace(reading, locked=locked)
+            self.readings[device_id] = reading
+        return reading

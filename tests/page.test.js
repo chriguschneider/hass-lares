@@ -19,6 +19,7 @@ import {
   clampNuces,
   errorText,
   formatMinutes,
+  lockKind,
   resultStatus,
   sliderMax,
   summaryText,
@@ -208,7 +209,7 @@ describe('today: texts and numbers', () => {
     const codes = [
       'not_loaded', 'unauthorized', 'not_found', 'not_enough_nuces', 'no_tablet',
       'release_running', 'time_left_unknown', 'tablet_refused', 'tablet_locked',
-      'no_more_time', 'time_given_not_booked',
+      'no_more_time', 'time_given_not_booked', 'lock_unknown', 'lock_not_confirmed',
     ];
     for (const texts of Object.values(TEXTS)) {
       for (const code of codes) expect(errorText(code, texts)).not.toBe(texts.errors.other);
@@ -272,6 +273,50 @@ describe('today: without a tablet', () => {
     expect(todayModel(parentView(), INITIAL_STATE, en, 'en').panel.stop).not.toBeNull();
     const idle = parentView([alex({ tablet: { ...alex().tablet, time_left: 0 } })]);
     expect(todayModel(idle, INITIAL_STATE, en, 'en').panel.stop).toBeNull();
+  });
+});
+
+describe('today: lock and unlock', () => {
+  const withLock = (locked, time_left = 25) => alex({ tablet: { ...alex().tablet, time_left, locked } });
+
+  it('follows the real lock, not whether time is left', () => {
+    expect(lockKind(withLock(false))).toBe('lock');
+    // Used up or in bedtime, but not locked: still Lock.
+    expect(lockKind(withLock(false, 0))).toBe('lock');
+    expect(lockKind(withLock(true))).toBe('unlock');
+    expect(lockKind(withLock(true, 0))).toBe('unlock');
+  });
+
+  it('offers no button while the state is unknown or without a tablet', () => {
+    expect(lockKind(withLock(null))).toBeNull();
+    expect(lockKind(alex())).toBeNull();
+    expect(lockKind(mia())).toBeNull();
+    const model = todayModel(parentView([withLock(null), mia()]), INITIAL_STATE, en, 'en');
+    expect(model.cards.map((card) => card.controls.lock)).toEqual([null, null]);
+  });
+
+  it('is for parents only', () => {
+    const model = todayModel({ parent: false, children: [withLock(false)], nux: NUX }, INITIAL_STATE, en, 'en');
+    expect(model.cards[0].controls).toBeNull();
+  });
+
+  it('names the child for screen readers', () => {
+    const card = todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en').cards[0];
+    expect(card.controls.lock).toEqual({
+      kind: 'unlock',
+      text: 'Unlock',
+      label: 'Unlock the tablet of Alex',
+      disabled: false,
+    });
+  });
+
+  it('says the result, or that it is not confirmed', () => {
+    expect(resultStatus('lock', alex(), { result: { locked: true } }, en, 'en')).toEqual({
+      tone: 'ok',
+      text: 'The tablet of Alex is locked.',
+    });
+    const late = resultStatus('unlock', alex(), { error: { code: 'lock_not_confirmed' } }, en, 'en');
+    expect(late).toEqual({ tone: 'error', text: `Not unlocked: ${en.errors.lock_not_confirmed}` });
   });
 });
 
@@ -464,8 +509,43 @@ describe('today: the view in a page', () => {
     expect(buttonNamed(today, 'Stop tablet')).toBeUndefined();
   });
 
+  const locked = (value) => alex({ tablet: { ...alex().tablet, locked: value } });
+
+  it('shows a lock under way until the tablet reports it, then the new button', async () => {
+    const today = mount(parentView([locked(false), mia()]));
+    buttonNamed(today, 'Lock').click();
+    expect(calls).toEqual([{ type: 'lares/lock_tablet', child: 'alex' }]);
+    expect(status(today).textContent).toBe('Locking the tablet of Alex. This usually takes 5 to 25 seconds.');
+    expect(today.root.getAttribute('aria-busy')).toBe('true');
+    expect(buttonNamed(today, 'Lock').disabled).toBe(true);
+
+    // The server sends the new view before it answers.
+    today.update(parentView([locked(true), mia()]), en, 'en');
+    answers[0].resolve({ locked: true });
+    await settle();
+    expect(status(today).textContent).toBe('The tablet of Alex is locked.');
+    expect(buttonNamed(today, 'Lock')).toBeUndefined();
+    buttonNamed(today, 'Unlock').click();
+    expect(calls[1]).toEqual({ type: 'lares/unlock_tablet', child: 'alex' });
+  });
+
+  it('says after 90 s that a lock is not confirmed', async () => {
+    const today = mount(parentView([locked(false)]));
+    buttonNamed(today, 'Lock').click();
+    answers[0].reject({ code: 'lock_not_confirmed', message: 'x' });
+    await settle();
+    expect(status(today).textContent).toBe(`Not locked: ${en.errors.lock_not_confirmed}`);
+    expect(status(today).dataset.tone).toBe('error');
+  });
+
+  it('offers no lock button while the lock state is unknown', () => {
+    const today = mount(parentView([locked(null)]));
+    expect(buttonNamed(today, 'Lock')).toBeUndefined();
+    expect(buttonNamed(today, 'Unlock')).toBeUndefined();
+  });
+
   it('shows no control at all to anybody but a parent', () => {
-    const today = mount({ parent: false, children: [alex()], nux: NUX });
+    const today = mount({ parent: false, children: [locked(true)], nux: NUX });
     expect(buttons(today)).toEqual([]);
     expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
   });

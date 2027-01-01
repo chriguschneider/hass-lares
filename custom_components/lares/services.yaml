@@ -65,3 +65,17 @@ stop_tablet:
       selector:
         device:
           integration: lares
+lock_tablet:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lares
+unlock_tablet:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lares

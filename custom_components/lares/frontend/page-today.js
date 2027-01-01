@@ -88,6 +88,18 @@ export function timeRunning(child) {
   return (child?.tablet?.time_left ?? 0) > 0;
 }
 
+/**
+ * The lock button of a card: 'lock', 'unlock', or null without a tablet or
+ * while the lock state is unknown. Only the lock the server reports counts,
+ * never whether time is left.
+ */
+export function lockKind(child) {
+  const locked = child?.tablet?.locked;
+  if (locked === true) return 'unlock';
+  if (locked === false) return 'lock';
+  return null;
+}
+
 export function errorText(code, texts) {
   return Object.hasOwn(texts.errors, code) ? texts.errors[code] : texts.errors.other;
 }
@@ -152,20 +164,31 @@ export function todayModel(view, state, texts, language) {
   const parent = view.parent === true;
   const busy = Boolean(state.busy);
   const chosen = parent ? (children.find((c) => c.id === state.chosen) ?? children[0]) : null;
-  const cards = children.map((child) => ({
-    id: child.id,
-    name: child.name,
-    color: childColor(child.color),
-    facts: cardFacts(child, texts, language),
-    chosen: child === chosen,
-    controls: parent
-      ? {
-          take: { text: t.take, label: fill(t.takeLabel, { name: child.name }), disabled: busy },
-          give: { text: t.give, label: fill(t.giveLabel, { name: child.name }), disabled: busy },
-          use: { text: t.use, label: fill(t.useLabel, { name: child.name }) },
-        }
-      : null,
-  }));
+  const cards = children.map((child) => {
+    const lock = lockKind(child);
+    return {
+      id: child.id,
+      name: child.name,
+      color: childColor(child.color),
+      facts: cardFacts(child, texts, language),
+      chosen: child === chosen,
+      controls: parent
+        ? {
+            take: { text: t.take, label: fill(t.takeLabel, { name: child.name }), disabled: busy },
+            give: { text: t.give, label: fill(t.giveLabel, { name: child.name }), disabled: busy },
+            use: { text: t.use, label: fill(t.useLabel, { name: child.name }) },
+            lock: lock
+              ? {
+                  kind: lock,
+                  text: t[lock],
+                  label: fill(t[`${lock}Label`], { name: child.name }),
+                  disabled: busy,
+                }
+              : null,
+          }
+        : null,
+    };
+  });
   return {
     summary: summaryText(children, texts, language),
     cards,
@@ -229,7 +252,9 @@ export function resultStatus(kind, child, detail, texts, language, nux = {}) {
   const name = child.name;
   if (detail.error) {
     const reason = errorText(detail.error.code, texts);
-    const template = { release: t.notReleased, stop: t.notStopped }[kind] ?? t.notBooked;
+    const template =
+      { release: t.notReleased, stop: t.notStopped, lock: t.notLocked, unlock: t.notUnlocked }[kind] ??
+      t.notBooked;
     return { tone: 'error', text: fill(template, { reason }) };
   }
   const result = detail.result ?? {};
@@ -255,6 +280,10 @@ export function resultStatus(kind, child, detail, texts, language, nux = {}) {
       };
     case 'stop':
       return { tone: 'ok', text: fill(t.stopped, { name }) };
+    case 'lock':
+      return { tone: 'ok', text: fill(t.lockedDone, { name }) };
+    case 'unlock':
+      return { tone: 'ok', text: fill(t.unlockedDone, { name }) };
     default:
       return { tone: 'ok', text: fill(t.booked, { name, balance: nucesText(result.balance, texts) }) };
   }
@@ -277,6 +306,12 @@ export function busyStatus(kind, child, nuces, texts, language, nux = {}) {
       };
     case 'stop':
       return { tone: 'busy', text: fill(t.stopping, { name }) };
+    // The server answers once the tablet reports the new state, or says
+    // after 90 s that it is not confirmed; until then it is under way.
+    case 'lock':
+      return { tone: 'busy', text: fill(t.locking, { name }) };
+    case 'unlock':
+      return { tone: 'busy', text: fill(t.unlocking, { name }) };
     default:
       return { tone: 'busy', text: fill(t.booking, { name }) };
   }
@@ -289,6 +324,10 @@ export function commandMessage(kind, childId, nuces) {
       return { type: 'lares/release', child: childId, nuces };
     case 'stop':
       return { type: 'lares/stop_tablet', child: childId };
+    case 'lock':
+      return { type: 'lares/lock_tablet', child: childId };
+    case 'unlock':
+      return { type: 'lares/unlock_tablet', child: childId };
     default:
       return { type: 'lares/book', child: childId, use: kind, nuces };
   }
@@ -481,9 +520,14 @@ export class TodayView {
       if (this._sliderRow.hidden) this._panel.focus();
       else this._slider.focus();
     });
-    controls.append(take, give, use);
+    const card = { li, dot, name, facts, controls, take, give, use, lockKind: null };
+    // Sends what the button said when it was drawn: lock or unlock, no toggle.
+    card.lock = button('', () => {
+      if (card.lockKind) this._run(card.lockKind, id, 0);
+    });
+    controls.append(take, give, use, card.lock);
     li.append(head, facts, controls);
-    return { li, dot, name, facts, controls, take, give, use };
+    return card;
   }
 
   _updateCard(card, model) {
@@ -508,6 +552,14 @@ export class TodayView {
       card[key].disabled = Boolean(spec.disabled);
     }
     card.use.setAttribute('aria-pressed', String(model.chosen));
+    const lock = model.controls.lock;
+    card.lockKind = lock?.kind ?? null;
+    card.lock.hidden = !lock;
+    if (lock) {
+      card.lock.textContent = lock.text;
+      card.lock.setAttribute('aria-label', lock.label);
+      card.lock.disabled = Boolean(lock.disabled);
+    }
   }
 
   _renderPanel(panel) {

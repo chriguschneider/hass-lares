@@ -1,4 +1,5 @@
-"""Actions for parents: give, take, pay out, release and stop (ADR-0003 to 5).
+"""Actions for parents: give, take, pay out, release, stop, lock and unlock
+(ADR-0003 to 5).
 
 Every action looks at ``context.user_id`` before it looks at anything else, and
 only a parent gets through. Nobody else changes a balance or a tablet: not a
@@ -38,6 +39,11 @@ SERVICE_TAKE = "take"
 SERVICE_PAY_OUT = "pay_out"
 SERVICE_RELEASE = "release"
 SERVICE_STOP_TABLET = "stop_tablet"
+SERVICE_LOCK_TABLET = "lock_tablet"
+SERVICE_UNLOCK_TABLET = "unlock_tablet"
+# Two actions and no toggle: the caller says which state it wants, so a wrong
+# idea of the current one never turns a lock into an unlock.
+_LOCK_SERVICES = {SERVICE_LOCK_TABLET: True, SERVICE_UNLOCK_TABLET: False}
 
 ATTR_DEVICE_ID = "device_id"
 ATTR_NUCES = "nuces"
@@ -218,6 +224,29 @@ async def async_stop_tablet(
         raise ReleaseRefused(err.reason) from err
 
 
+async def async_set_tablet_lock(
+    hass: HomeAssistant,
+    store: LaresStore,
+    user: str | None,
+    child_id: str,
+    locked: bool,
+) -> dict[str, Any]:
+    """Lock or unlock the child's tablet; the account and the time stay.
+
+    Answers once the tablet reports the new state. Raises ``Unauthorized``
+    for anybody but a parent and ``ReleaseRefused`` when it did not happen.
+    """
+    service = SERVICE_LOCK_TABLET if locked else SERVICE_UNLOCK_TABLET
+    if user is None or not store.family.is_parent(user):
+        raise Unauthorized(permission=service)
+    tablet = _tablet_of(store, child_id)
+    try:
+        reading = await get_adapter(hass).async_set_locked(hass, tablet, locked)
+    except TabletError as err:
+        raise ReleaseRefused(err.reason) from err
+    return {"locked": reading.locked}
+
+
 async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     store = _loaded_store(hass)
     user = call.context.user_id
@@ -229,6 +258,14 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
     if call.service == SERVICE_STOP_TABLET:
         try:
             await async_stop_tablet(hass, store, user, child_id)
+        except ReleaseRefused as err:
+            raise _refused(err) from None
+        return None
+    if call.service in _LOCK_SERVICES:
+        try:
+            await async_set_tablet_lock(
+                hass, store, user, child_id, _LOCK_SERVICES[call.service]
+            )
         except ReleaseRefused as err:
             raise _refused(err) from None
         return None
@@ -272,6 +309,8 @@ def async_setup_actions(hass: HomeAssistant) -> None:
         (SERVICE_PAY_OUT, SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_RELEASE, SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_STOP_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
+        (SERVICE_LOCK_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
+        (SERVICE_UNLOCK_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
     ):
         hass.services.async_register(
             DOMAIN, name, handle, schema=schema, supports_response=response

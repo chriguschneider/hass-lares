@@ -67,3 +67,15 @@ If the check fails, this ADR is amended before any release.
 - A release takes as long as Google does, usually 5 to 25 s. The page must show
   that it is under way.
 - Another way to control tablets is another adapter and another ADR.
+
+## Amendment 2027-01-01 (#22)
+
+The interface also **locks and unlocks** (`async_set_locked`). The adapter turns
+the switch of the tablet off to lock and on to unlock (docs/upstream.md). The
+state of that switch is never the lock: it is off too when the time is used up
+or at bedtime, so only the attribute `locked` decides. Nothing is sent while it
+is unknown or already as wanted, and there is no toggle: the actions
+`lares.lock_tablet` and `lares.unlock_tablet` say which state they want. The
+answer waits up to 90 s for the tablet to report the new state, otherwise it
+says that it is not confirmed. Locking changes neither the account (ADR-0003)
+nor a bonus. Decided by: owner (#22).

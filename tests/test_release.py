@@ -1,4 +1,5 @@
-"""Release and stop, as actions and as page commands (ADR-0004, ADR-0005).
+"""Release, stop, lock and unlock, as actions and as page commands (ADR-0004,
+ADR-0005).
 
 The tablet is the fake adapter (``tests/fake_tablets.py``); what the Family
 Link adapter does with Google is in ``tests/test_family_link.py``.
@@ -24,7 +25,11 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.lares.actions import async_release, async_stop_tablet
+from custom_components.lares.actions import (
+    async_release,
+    async_set_tablet_lock,
+    async_stop_tablet,
+)
 from custom_components.lares.const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
@@ -37,6 +42,8 @@ from custom_components.lares.const import (
 from custom_components.lares.page import TABLET_REFRESH
 from custom_components.lares.store import LaresStore
 from custom_components.lares.tablets import (
+    LOCK_NOT_CONFIRMED,
+    LOCK_UNKNOWN,
     NO_MORE_TIME,
     TABLET_LOCKED,
     TABLET_REFUSED,
@@ -206,6 +213,8 @@ async def test_a_child_without_a_tablet_is_refused(
     for msg in (
         {"type": "lares/release", "child": "mia", "nuces": 1},
         {"type": "lares/stop_tablet", "child": "mia"},
+        {"type": "lares/lock_tablet", "child": "mia"},
+        {"type": "lares/unlock_tablet", "child": "mia"},
     ):
         answer = await _command(client, **msg)
         assert answer["error"]["code"] == "no_tablet"
@@ -231,8 +240,9 @@ async def test_unknown_child_on_the_page(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/release", child="nobody", nuces=1)
     assert answer["error"]["code"] == "not_found"
-    answer = await _command(client, type="lares/stop_tablet", child="nobody")
-    assert answer["error"]["code"] == "not_found"
+    for command in ("stop_tablet", "lock_tablet", "unlock_tablet"):
+        answer = await _command(client, type=f"lares/{command}", child="nobody")
+        assert answer["error"]["code"] == "not_found"
 
 
 async def _until_added(tablets: FakeTablets, device_id: str) -> None:
@@ -384,6 +394,98 @@ async def test_a_refused_stop_says_why(
     assert answer["error"]["code"] == TABLET_REFUSED
 
 
+# -- lock and unlock --------------------------------------------------------------
+
+
+def _lockable(tablets: FakeTablets, locked: bool | None = False) -> None:
+    for device_id in ("tab-alex", "tab-sam"):
+        tablets.readings[device_id] = TabletReading(time_left=20, locked=locked)
+
+
+async def test_a_parent_locks_and_unlocks(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets)
+    bookings = list(store.ledger.bookings)
+
+    assert await _action(hass, "lock_tablet", users.kim) is None
+    assert tablets.readings["tab-alex"].locked is True
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/unlock_tablet", child="alex")
+    assert answer["success"]
+    assert answer["result"] == {"locked": False}
+
+    assert tablets.locks == [("tab-alex", True), ("tab-alex", False)]
+    # Neither a balance nor the time given changes (ADR-0003).
+    assert store.ledger.bookings == bookings
+    assert tablets.added == []
+    assert tablets.stopped == []
+    assert tablets.readings["tab-alex"].time_left == 20
+
+
+async def test_locking_a_locked_tablet_changes_nothing(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets, locked=True)
+    await _action(hass, "lock_tablet", users.robin)
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/lock_tablet", child="sam")
+    assert answer["result"] == {"locked": True}
+    _lockable(tablets, locked=False)
+    await _action(hass, "unlock_tablet", users.robin)
+    assert tablets.locks == []
+
+
+@pytest.mark.parametrize("command", ["lock_tablet", "unlock_tablet"])
+async def test_an_unknown_lock_state_changes_nothing(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    command: str,
+) -> None:
+    _lockable(tablets, locked=None)
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, command, users.robin)
+    assert err.value.translation_key == LOCK_UNKNOWN
+    client = await connect(users.robin)
+    answer = await _command(client, type=f"lares/{command}", child="alex")
+    assert answer["error"]["code"] == LOCK_UNKNOWN
+    assert tablets.locks == []
+
+
+async def test_a_lock_not_confirmed_says_so(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets)
+    tablets.fail = LOCK_NOT_CONFIRMED
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "lock_tablet", users.robin)
+    assert err.value.translation_key == LOCK_NOT_CONFIRMED
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/lock_tablet", child="alex")
+    assert answer["error"]["code"] == LOCK_NOT_CONFIRMED
+
+
+async def test_an_open_page_gets_the_new_lock_state_at_once(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets)
+    page = await connect(users.kim)
+    await page.send_json_auto_id({"type": "lares/subscribe"})
+    await page.receive_json()
+    first = (await page.receive_json())["event"]
+    assert first["children"][0]["tablet"]["locked"] is False
+
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/lock_tablet", child="alex")
+    assert answer["success"]
+    # Without waiting for the minute.
+    msg = await page.receive_json()
+    assert msg["event"]["children"][0]["tablet"]["locked"] is True
+
+
 # -- tablet values in the view --------------------------------------------------
 
 
@@ -393,7 +495,7 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
     ends = datetime(2027, 1, 1, 17, 30, tzinfo=UTC)
     bed = datetime(2027, 1, 1, 19, 0, tzinfo=UTC)
     tablets.readings["tab-alex"] = TabletReading(
-        time_left=25, ends_at=ends, screen_time_today=40, next_bedtime=bed
+        time_left=25, ends_at=ends, screen_time_today=40, next_bedtime=bed, locked=False
     )
     # Sam's tablet says nothing: unknown stays None, never 0.
     tablets.readings["tab-sam"] = TabletReading()
@@ -406,12 +508,14 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
         "ends_at": ends.isoformat(),
         "screen_time_today": 40,
         "bedtime": bed.isoformat(),
+        "locked": False,
     }
     assert children["sam"]["tablet"] == {
         "time_left": None,
         "ends_at": None,
         "screen_time_today": None,
         "bedtime": None,
+        "locked": None,
     }
     assert "tablet" not in children["mia"]
 
@@ -443,9 +547,12 @@ async def test_an_open_page_gets_the_tablet_values_every_minute(
 # -- only parents -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("service", ["release", "stop_tablet"])
+TABLET_SERVICES = ["release", "stop_tablet", "lock_tablet", "unlock_tablet"]
+
+
+@pytest.mark.parametrize("service", TABLET_SERVICES)
 @pytest.mark.parametrize("who", ["alex", "sam", "admin", "none"])
-async def test_nobody_else_releases_or_stops_by_action(
+async def test_nobody_else_releases_stops_or_locks_by_action(
     hass: HomeAssistant,
     store: LaresStore,
     users: Users,
@@ -453,6 +560,8 @@ async def test_nobody_else_releases_or_stops_by_action(
     service: str,
     who: str,
 ) -> None:
+    # The fake is in the other state, so a lock or unlock would go through.
+    _lockable(tablets, locked=service == "unlock_tablet")
     admin = await hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
     user = {"alex": users.alex, "sam": users.sam, "admin": admin, "none": None}[who]
     bookings = list(store.ledger.bookings)
@@ -460,12 +569,13 @@ async def test_nobody_else_releases_or_stops_by_action(
         await _action(hass, service, user)
     assert tablets.added == []
     assert tablets.stopped == []
+    assert tablets.locks == []
     assert store.ledger.bookings == bookings
 
 
-@pytest.mark.parametrize("command", ["release", "stop_tablet"])
+@pytest.mark.parametrize("command", TABLET_SERVICES)
 @pytest.mark.parametrize("who", ["alex", "sam", "admin", "wall"])
-async def test_nobody_else_releases_or_stops_on_the_page(
+async def test_nobody_else_releases_stops_or_locks_on_the_page(
     hass: HomeAssistant,
     store: LaresStore,
     users: Users,
@@ -474,6 +584,7 @@ async def test_nobody_else_releases_or_stops_on_the_page(
     command: str,
     who: str,
 ) -> None:
+    _lockable(tablets, locked=command == "unlock_tablet")
     wall = MockUser(name="Hallway").add_to_hass(hass)
     user = {"alex": users.alex, "sam": users.sam, "admin": None, "wall": wall}[who]
     client = await connect(user)
@@ -487,6 +598,7 @@ async def test_nobody_else_releases_or_stops_on_the_page(
     assert answer["error"]["code"] == "unauthorized"
     assert tablets.added == []
     assert tablets.stopped == []
+    assert tablets.locks == []
     assert store.ledger.bookings == bookings
 
 
@@ -497,5 +609,9 @@ async def test_a_release_by_a_function_caller_checks_the_user(
         await async_release(hass, store, users.alex.id, "alex", 1)
     with pytest.raises(Unauthorized):
         await async_stop_tablet(hass, store, None, "alex")
+    _lockable(tablets)
+    with pytest.raises(Unauthorized):
+        await async_set_tablet_lock(hass, store, users.sam.id, "alex", True)
     assert tablets.added == []
     assert tablets.stopped == []
+    assert tablets.locks == []

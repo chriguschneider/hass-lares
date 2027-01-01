@@ -55,6 +55,13 @@ release notes.
   (also for a locked tablet, which gets no time); a second release for the same child waits for the first. Not yet confirmed
   on a real tablet that adding time leaves a tablet in use alone. *Requires
   restart.*
+- Parents lock and unlock a child's tablet: with the actions
+  `lares.lock_tablet` and `lares.unlock_tablet`, and with *Lock* or *Unlock*
+  on the child's card in *Today*. The button follows the lock Family Link
+  reports, not whether time is left, and is not there while the lock state is
+  unknown. The page shows the change as under way until the tablet reports it,
+  and says after 90 seconds if it is not confirmed. Neither changes the
+  account or the time given. *Requires restart.*
 
 ### Removed
 
