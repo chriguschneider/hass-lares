@@ -321,6 +321,30 @@ async def test_unavailable_values_are_unknown_never_zero(
     assert FamilyLinkAdapter().read(hass, device.id) == UNKNOWN
 
 
+async def test_the_last_value_is_the_newest_report_of_any_tablet(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    adapter = FamilyLinkAdapter()
+    assert adapter.last_value(hass) is None
+    blue = _device(hass, family_link_entry, "Blue tablet")
+    green = _device(hass, family_link_entry, "Green tablet")
+    key = "device_screen_time_remaining"
+    first = _sensor(hass, family_link_entry, blue, key, "20", MIN)
+    assert adapter.last_value(hass) == hass.states.get(first.entity_id).last_reported
+    second = _sensor(hass, family_link_entry, green, key, "9", MIN)
+    assert adapter.last_value(hass) == hass.states.get(second.entity_id).last_reported
+
+
+async def test_unavailable_states_are_no_value(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    key = "device_screen_time_remaining"
+    _sensor(hass, family_link_entry, device, key, STATE_UNAVAILABLE)
+    _sensor(hass, family_link_entry, device, "device_daily_screen_time", STATE_UNKNOWN)
+    assert FamilyLinkAdapter().last_value(hass) is None
+
+
 async def test_a_missing_unit_is_unknown(
     hass: HomeAssistant, family_link_entry
 ) -> None:

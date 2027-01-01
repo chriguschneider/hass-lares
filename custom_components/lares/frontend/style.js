@@ -236,6 +236,15 @@ export const STYLE = `
   display: block;
 }
 
+/* Setup: the second line of an area sits under its name. */
+.setup .row .text {
+  display: grid;
+  gap: 2px;
+}
+.setup .row.problem strong {
+  color: var(--error-color);
+}
+
 /* Rules: fields below each other, the Save button and its answer below all. */
 .rules .field + .field,
 .rules .group .field {

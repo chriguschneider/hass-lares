@@ -82,6 +82,8 @@ _ICONS_URL = f"{DOMAIN}_page_icons_url"
 # minute (docs/upstream.md, "Cadence and limits"), so an open page gets the
 # view again as often.
 TABLET_REFRESH = timedelta(minutes=1)
+# Without a value from any tablet for this long, the connection is a problem.
+CONNECTION_STALE = timedelta(minutes=15)
 
 
 def fingerprint(directory: Path) -> str:
@@ -166,6 +168,7 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_apps)
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_rules)
+    websocket_api.async_register_command(hass, ws_setup)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_stop_tablet)
     websocket_api.async_register_command(hass, ws_lock_tablet)
@@ -253,13 +256,40 @@ async def async_family_view(
         },
     }
     if parent:
-        names = []
-        for parent_id in sorted(family.parents):
-            user = await hass.auth.async_get_user(parent_id)
-            if user is not None and user.name:
-                names.append(user.name)
-        view["parents"] = sorted(names)
+        view["parents"] = await _parent_names(hass, family)
+        # Only for parents: Today names it under Needs you.
+        view["connection_problem"] = _connection(hass, family)["problem"]
     return view
+
+
+async def _parent_names(hass: HomeAssistant, family: Family) -> list[str]:
+    names = []
+    for parent_id in sorted(family.parents):
+        user = await hass.auth.async_get_user(parent_id)
+        if user is not None and user.name:
+            names.append(user.name)
+    return sorted(names)
+
+
+def _connection(hass: HomeAssistant, family: Family) -> dict[str, Any]:
+    """The tablets connection: how many tablets, when one last gave a value.
+
+    A problem when a child has a tablet and no value came for
+    ``CONNECTION_STALE``, or none at all, or the connection is not set up.
+    """
+    adapter = get_adapter(hass)
+    available = adapter.available(hass)
+    last_value = adapter.last_value(hass) if available else None
+    used = any(child.tablet is not None for child in family.children.values())
+    silent = (
+        last_value is None or dt_util.utcnow() - last_value > CONNECTION_STALE
+    )
+    return {
+        "available": available,
+        "tablets": len(adapter.tablets(hass)) if available else 0,
+        "last_value": _iso(last_value),
+        "problem": used and (not available or silent),
+    }
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/family"})
@@ -447,6 +477,46 @@ async def ws_rules(
     # this parent must already see the new value.
     store.async_set_rules(Family.from_entry(entry), Rules.from_entry(entry))
     connection.send_result(msg["id"], asdict(store.rules))
+
+
+# -- setup ------------------------------------------------------------------
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/setup"})
+@websocket_api.async_response
+async def ws_setup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Who may do what and how the tablets connection is, for parents only
+    (ADR-0004). Read only: parents, children and tablets are changed in the
+    settings of Home Assistant."""
+    store = _loaded_store(hass)
+    # Before anything else; without a loaded entry nobody is a parent.
+    if store is None or not store.family.is_parent(connection.user.id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can do this"
+        )
+        return
+    family = store.family
+    connection.send_result(
+        msg["id"],
+        {
+            "parents": await _parent_names(hass, family),
+            "children": [
+                {
+                    "id": child.child_id,
+                    "name": child.name,
+                    "own_user": child.user_id is not None,
+                }
+                for child in family.children.values()
+            ],
+            # The link to the settings is for administrators only.
+            "admin": connection.user.is_admin,
+            "connection": _connection(hass, family),
+        },
+    )
 
 
 # -- the bookings -----------------------------------------------------------

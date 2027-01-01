@@ -98,6 +98,9 @@ class TabletAdapter(Protocol):
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         """The values of one tablet now; ``UNKNOWN`` when it is gone."""
 
+    def last_value(self, hass: HomeAssistant) -> datetime | None:
+        """When any tablet last reported a value; ``None`` when none has."""
+
     def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
         """The apps used today; ``None`` (unknown, not "none") when the tablet
         does not say, so the page never shows 0 minutes for it."""

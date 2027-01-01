@@ -238,16 +238,33 @@ export function givesNoValues(child) {
 }
 
 /** The entries of Needs you, for a parent: tablets that give no values. */
-export function needsModel(children, texts) {
+export function needsModel(children, texts, connectionProblem = false) {
   const t = texts.today;
-  return children.filter(givesNoValues).map((child) => ({
-    id: child.id,
-    letter: letterOf(child.name),
-    color: childColor(child.color),
-    title: fill(t.noValues, { name: child.name }),
-    line: t.noValuesWhy,
-    action: { text: t.openFamilyLink, path: FAMILY_LINK_PATH },
-  }));
+  const action = { text: t.openFamilyLink, path: FAMILY_LINK_PATH };
+  // The whole connection first: it explains the tablets that follow.
+  const connection = connectionProblem
+    ? [
+        {
+          id: 'connection',
+          letter: '!',
+          color: childColor(0),
+          title: t.connectionProblem,
+          line: t.connectionProblemWhy,
+          action,
+        },
+      ]
+    : [];
+  return [
+    ...connection,
+    ...children.filter(givesNoValues).map((child) => ({
+      id: child.id,
+      letter: letterOf(child.name),
+      color: childColor(child.color),
+      title: fill(t.noValues, { name: child.name }),
+      line: t.noValuesWhy,
+      action,
+    })),
+  ];
 }
 
 /**
@@ -309,7 +326,7 @@ export function todayModel(view, state, texts, locale, since = null) {
 
   // Controls only for a parent, as the server says; the server checks again.
   const parent = view.parent === true;
-  const needs = parent ? needsModel(children, texts) : [];
+  const needs = parent ? needsModel(children, texts, view.connection_problem === true) : [];
   const chosen = parent ? (children.find((c) => c.id === state.chosen) ?? children[0]) : null;
   const cards = children.map((child) => {
     const lock = lockKind(child);
