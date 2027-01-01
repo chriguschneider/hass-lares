@@ -31,15 +31,23 @@ release notes.
   *Requires restart.*
 - A page of its own in the sidebar, *Lares* at `/lares`, with the tabs Today,
   Activity, Rules and Setup, each with its own address, so the back button,
-  a reload and a bookmark land on the same tab. The tabs are still empty.
+  a reload and a bookmark land on the same tab.
   English and German, light and dark themes, usable on a phone and with the
   keyboard. Shown by default; the option *Page in the sidebar* hides it
   without a restart. Dashboards do not load it. *Requires restart.*
+- The tab *Today*: one sentence on what runs and who has no Nuces left, and a
+  card per child with the balance and, with a tablet, the time left and until
+  when, screen time today and bedtime, refreshed every minute. Parents get
+  −1, +1 and *Use* on every card, and below one slider up to the balance with
+  a button per use that says what it is worth: tablet minutes, or pocket
+  money (asked once before it is booked), plus *Stop tablet* while time is
+  running. A release shows that it is under way until the tablet answers,
+  then the result or the reason. Children and everybody else see the cards
+  without any control. *Requires restart.*
 - A child can be given a tablet in their settings, chosen from the devices of
   the Family Link integration (familylink). Optional: without that
   integration no tablet is offered and everything else works as before, and
-  one tablet belongs to one child. Lares does not show anything from the
-  tablet yet. *Requires restart.*
+  one tablet belongs to one child. *Requires restart.*
 - Two more actions for parents: `lares.release` spends Nuces as time on the
   child's tablet (5 minutes for a Nux), `lares.stop_tablet` ends all time on
   it and gives no Nuces back. A release books the Nuces only once the tablet

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
     async_dispatcher_send,
 )
+from homeassistant.helpers.event import async_track_time_interval
 
 from .actions import (
     SERVICE_GIVE,
@@ -39,6 +41,7 @@ from .actions import (
 from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
 from .ledger import NotEnoughNuces
 from .store import LaresStore
+from .tablets import TabletReading, get_adapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +61,10 @@ FRONTEND_DIR = Path(__file__).parent / "frontend"
 # panel with its index page, which would shadow the files.
 STATIC_URL_BASE = f"/{DOMAIN}_static"
 _STATIC_PATHS = f"{DOMAIN}_page_static_paths"
+# Tablet values change without a booking; Family Link polls them about once a
+# minute (docs/upstream.md, "Cadence and limits"), so an open page gets the
+# view again as often.
+TABLET_REFRESH = timedelta(minutes=1)
 
 
 def fingerprint(directory: Path) -> str:
@@ -152,6 +159,20 @@ def _loaded_store(hass: HomeAssistant) -> LaresStore | None:
     return entries[0].runtime_data if entries else None
 
 
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _tablet_view(reading: TabletReading) -> dict[str, Any]:
+    """What the page shows of a tablet; ``None`` is unknown, never 0."""
+    return {
+        "time_left": reading.time_left,
+        "ends_at": _iso(reading.ends_at),
+        "screen_time_today": reading.screen_time_today,
+        "bedtime": _iso(reading.next_bedtime),
+    }
+
+
 async def async_family_view(
     hass: HomeAssistant, store: LaresStore, user_id: str
 ) -> dict[str, Any]:
@@ -163,17 +184,22 @@ async def async_family_view(
     family = store.family
     colours = {child_id: index for index, child_id in enumerate(family.children)}
     parent = family.is_parent(user_id)
+    adapter = get_adapter(hass)
+    children = []
+    for child in family.visible_children(user_id):
+        item: dict[str, Any] = {
+            "id": child.child_id,
+            "name": child.name,
+            "balance": store.ledger.balance(child.child_id),
+            "color": colours[child.child_id],
+        }
+        # Only with a tablet: the page leaves its values out, not empty.
+        if child.tablet is not None:
+            item["tablet"] = _tablet_view(adapter.read(hass, child.tablet))
+        children.append(item)
     view: dict[str, Any] = {
         "parent": parent,
-        "children": [
-            {
-                "id": child.child_id,
-                "name": child.name,
-                "balance": store.ledger.balance(child.child_id),
-                "color": colours[child.child_id],
-            }
-            for child in family.visible_children(user_id)
-        ],
+        "children": children,
         "nux": {
             "minutes": NUX_TABLET_MINUTES,
             "money": NUX_MONEY_VALUE,
@@ -214,7 +240,8 @@ def ws_subscribe(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """The view now and after every change; ``None`` while Lares is not loaded.
+    """The view now, after every change and every minute; ``None`` while Lares
+    is not loaded.
 
     The view is worked out again for every change, so somebody who stops
     being a parent or a child gets the new one with the next message.
@@ -234,12 +261,20 @@ def ws_subscribe(
         state["latest"] += 1
         hass.async_create_task(send(store, state["latest"]), eager_start=True)
 
+    @callback
+    def tick(_now: datetime) -> None:
+        # Only while loaded: an unload sent None already, once is enough.
+        if (store := _loaded_store(hass)) is not None:
+            changed(store)
+
     remove = async_dispatcher_connect(hass, SIGNAL_FAMILY_CHANGED, changed)
+    remove_tick = async_track_time_interval(hass, tick, TABLET_REFRESH)
 
     @callback
     def unsubscribe() -> None:
         state["open"] = False
         remove()
+        remove_tick()
 
     connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)

@@ -41,19 +41,23 @@ header {
   display: flex;
   max-width: 100%;
 }
+/* Words stay whole: "Einrichtung" broke inside the word at 360 px with
+   uppercase and overflow-wrap: anywhere. A longer name takes more room
+   instead (flex-basis auto), and all four fit a phone in both languages. */
 [role='tab'] {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 12px 4px;
+  padding: 12px 2px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
   color: inherit;
   font: inherit;
   font-size: 14px;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+  white-space: nowrap;
   cursor: pointer;
   opacity: 0.75;
 }
@@ -82,5 +86,134 @@ header {
 .empty {
   margin: 0;
   color: var(--secondary-text-color);
+}
+[hidden] {
+  display: none !important;
+}
+.today {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.summary {
+  margin: 0;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card,
+.use {
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--ha-card-border-radius, 12px);
+  border: var(--ha-card-border-width, 1px) solid var(--divider-color);
+  background: var(--card-background-color);
+  overflow-wrap: anywhere;
+}
+/* The chosen child: a thicker border, and aria-pressed on its Use button. */
+.card[data-chosen='true'] {
+  border-color: var(--primary-color);
+  border-width: 2px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.card h3,
+.use h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0;
+}
+dt {
+  color: var(--secondary-text-color);
+}
+dd {
+  margin: 0;
+  text-align: end;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.actions button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary-color);
+  border-radius: 8px;
+  background: none;
+  color: var(--primary-color);
+  font: inherit;
+  cursor: pointer;
+}
+.actions button.primary {
+  background: var(--primary-color);
+  color: var(--text-primary-color);
+}
+.actions button:disabled {
+  border-color: var(--disabled-color, var(--divider-color));
+  background: none;
+  color: var(--disabled-text-color, var(--secondary-text-color));
+  cursor: not-allowed;
+}
+.actions button:focus-visible,
+.slider input:focus-visible,
+.use:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+.slider label {
+  grid-column: 1 / -1;
+}
+.slider input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--primary-color);
+}
+.note {
+  margin: 12px 0 0;
+  color: var(--secondary-text-color);
+}
+.confirm p {
+  margin: 12px 0 0;
+  font-weight: 500;
+}
+.status {
+  margin: 0;
+}
+.status:empty {
+  display: none;
+}
+.status[data-tone='error'] {
+  color: var(--error-color);
 }
 `;

@@ -6,6 +6,7 @@
 // runs. Pure helpers are exported so vitest can test them in Node, where
 // HTMLElement and customElements do not exist.
 
+import { TodayView } from './page-today.js';
 import { STYLE } from './style.js';
 import { textsFor } from './texts.js';
 
@@ -64,11 +65,38 @@ export class LaresPage extends Base {
   set hass(hass) {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    this._subscribe();
     const language = languageOf(hass);
     if (language !== this._language) {
       this._language = language;
       this._update();
     }
+  }
+
+  // The view comes from the server (ADR-0004): now, after every change and
+  // every minute; null while Lares is not loaded.
+  _subscribe() {
+    if (this._unsubscribe || !this.isConnected || !this._hass?.connection) return;
+    this._unsubscribe = this._hass.connection
+      .subscribeMessage(
+        (view) => {
+          this._view = view;
+          this._update();
+        },
+        { type: 'lares/subscribe' },
+      )
+      .catch(() => {
+        this._unsubscribe = null;
+        this._view = null;
+        this._update();
+        return () => {};
+      });
+  }
+
+  disconnectedCallback() {
+    const unsubscribe = this._unsubscribe;
+    this._unsubscribe = null;
+    unsubscribe?.then((stop) => stop()).catch(() => {});
   }
 
   set narrow(narrow) {
@@ -97,6 +125,7 @@ export class LaresPage extends Base {
 
   connectedCallback() {
     this._build();
+    this._subscribe();
     this._update();
   }
 
@@ -159,6 +188,7 @@ export class LaresPage extends Base {
     this._empty = document.createElement('p');
     this._empty.className = 'empty';
     this._panelEl.append(this._heading, this._empty);
+    this._today = new TodayView(this._panelEl, (msg) => this._hass.callWS(msg));
 
     this._root.append(style, header, this._panelEl);
   }
@@ -185,6 +215,9 @@ export class LaresPage extends Base {
     this._panelEl.dataset.tab = tab;
     this._heading.textContent = texts.tabs[tab];
     this._empty.textContent = texts.empty;
+    this._empty.hidden = tab === 'today';
+    this._today.root.hidden = tab !== 'today';
+    this._today.update(this._view, texts, this._language);
   }
 }
 
