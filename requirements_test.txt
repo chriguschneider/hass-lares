@@ -1,0 +1,12 @@
+# The test harness pins one Home Assistant release. Without that release's own
+# constraints pip picks newer transitive packages (habluetooth) and every
+# `hass` test fails at import. Move both lines together; the harness release
+# notes name the Home Assistant version.
+-c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
+pytest-homeassistant-custom-component==0.13.375
+ruff
+pytest
+pytest-cov
+aioresponses
+# The card is registered through the real frontend component in tests.
+home-assistant-frontend

@@ -1,0 +1,69 @@
+# ADR-0005: Tablets through the Family Link integration, as an optional adapter
+
+- **Status:** Accepted
+- **Date:** 2027-01-01
+
+## Context
+
+Google offers no public API for Family Link. The custom integration
+[HAFamilyLink](https://github.com/noiwid/HAFamilyLink) (domain `familylink`)
+reads screen time and can add a time bonus to a device. Its bonuses behave in
+ways that are not obvious; what was measured is in
+[`docs/upstream.md`](../upstream.md).
+
+The first version built on them deleted the running bonus before it created a
+longer one. The tablet locked for 10 to 30 seconds each time, in the middle of
+whatever the child was doing.
+
+## Decision
+
+**An adapter, `tablets/family_link.py`, behind a small interface**
+(`tablets/__init__.py`): time left, add time, stop, lock state, screen time.
+Nothing outside the adapter knows the name `familylink`. Without that
+integration there is no tablet to choose and everything else works (ADR-0002).
+It is not a dependency in the manifest.
+
+**Adding time never interrupts.** More time is a *new* bonus over everything
+that is left plus the new minutes. The adapter calls `familylink.reset_bonus`
+only to stop a tablet, never on the way to adding time.
+
+**Time first, then the booking.** In this order, for one child at a time:
+
+1. Ask for fresh values. Without a known time left, stop: the new bonus could
+   be shorter than the old one.
+2. Create the bonus.
+3. Wait up to 90 s until *more* time is left than before. "Some time is left"
+   proves nothing, because the old bonus still runs.
+4. Only now book the Nuces.
+
+A second release for the same child is refused while one is under way. If step 2
+or 3 fails, nothing is booked and the parent is told. Google may have created
+the bonus all the same; the mistake is then in favour of the child.
+
+**Stop ends all bonuses** of the tablet and does not touch the account
+(ADR-0003).
+
+**A release does not depend on bedtime.** A bonus overrides bedtime and may be
+given during it.
+
+**No tests on a real tablet without asking the family first.** Tests in the repo
+use a fake adapter.
+
+## Not proven yet
+
+**That adding time leaves a running tablet alone has not been confirmed on a
+real device.** It follows from how bonuses were seen to behave. Also open: that
+the time left after two bonuses on top of each other is the one intended, and
+not their sum. Both need one check on a real tablet: release 2 Nuces, a little
+later 1 more, and watch the screen and the time left. Until then nothing may
+present this as working, and no existing setup is moved to Lares.
+
+If the check fails, this ADR is amended before any release.
+
+## Consequences
+
+- Time runs by the clock, not by use: 30 minutes released at 17:00 end at 17:30.
+  The page shows the end, so that nobody is surprised.
+- A release takes as long as Google does, usually 5 to 25 s. The page must show
+  that it is under way.
+- Another way to control tablets is another adapter and another ADR.

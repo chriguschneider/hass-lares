@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Coverage output (CI feeds it to SonarCloud, never committed)
+coverage.xml
+.coverage
+/build/
+
+# Machine-local Claude notes (shared conventions: AGENTS.md, via CLAUDE.md)
+CLAUDE.local.md
+.claude/settings.local.json
+
+# A bundled card's test dependencies (package.json exists only for vitest)
+node_modules/
