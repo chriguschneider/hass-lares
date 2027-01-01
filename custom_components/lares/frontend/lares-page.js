@@ -15,7 +15,7 @@ import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
 import { textsFor } from './texts.js';
 
-export const PAGE_VERSION = '0.0.1';
+export const PAGE_VERSION = '0.1.0-beta.1';
 export const PAGE_TAG = 'lares-page';
 export const PAGE_PREFIX = '/lares';
 

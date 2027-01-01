@@ -49,8 +49,11 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has four tabs:
 
 Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Every change is a booking with the
-user who made it; bookings are never edited or deleted. How it works, and why,
-is in the [decisions](docs/adr/).
+user who made it; nobody can edit or delete one, and after 400 days it is
+dropped while the balance stays. How it works, and why, is in the
+[decisions](docs/adr/).
+
+![The tab Today: a box per child with its Nuces, the time left on the tablet and the buttons for parents](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
 ## Installation
 
@@ -58,15 +61,17 @@ Install it with HACS:
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
    `https://github.com/chriguschneider/hass-lares` as type *Integration*.
-2. Download **Lares** and restart Home Assistant. To try a beta, open Lares in
-   HACS, choose *Redownload* and pick the version.
+2. Download **Lares** and restart Home Assistant. As long as there are only
+   betas, open *Need a different version?* in the download dialog and pick the
+   newest one.
 3. Settings → Devices & services → **Add integration** → *Lares*.
 
-It needs the Home Assistant version named in `hacs.json`. For tablets it needs
-the integration [HAFamilyLink](https://github.com/noiwid/HAFamilyLink), checked
-with 2.11.0. Without it everything but the tablets works.
+It needs Home Assistant 2026.10 or newer. For tablets it needs the integration
+[HAFamilyLink](https://github.com/noiwid/HAFamilyLink), checked with 2.11.0.
+Without it everything but the tablets works.
 
-Removing the integration deletes all accounts and bookings.
+Removing a child deletes their account and bookings, removing the integration
+deletes all of them.
 
 ## Configuration
 
@@ -83,21 +88,22 @@ Removing the integration deletes all accounts and bookings.
 |---|---|
 | `lares.give` | Adds Nuces to a child's account. |
 | `lares.take` | Takes Nuces away; the balance may go below 0. |
-| `lares.pay_out` | Spends Nuces as pocket money and returns the amount. Refused if the account holds less. |
+| `lares.pay_out` | Spends Nuces as pocket money and returns the amount. Refused if the account holds less or pocket money is switched off in the rules. |
 | `lares.release` | Spends Nuces as time on the child's tablet and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
 | `lares.stop_tablet` | Ends all time given on the tablet today. No Nuces come back. |
 | `lares.lock_tablet` | Locks the tablet. **This ends the running time; the Nuces stay booked.** |
-| `lares.unlock_tablet` | Unlocks the tablet and puts the daily limit of today back. Refused during bedtime. |
+| `lares.unlock_tablet` | Unlocks the tablet and puts the daily limit of today back. Refused during bedtime, and while bedtime or the daily limit is not known. |
 
 Each takes the `device_id` of the child and, except stop, lock and unlock,
 `nuces`, a whole number of 1 or more. A child, an administrator who is not a
 parent, and a call without a user are refused and nothing changes. The tablet
-actions need a tablet chosen for the child and Family Link; lock and unlock
-change neither the account nor the time given.
+actions need a tablet chosen for the child and Family Link. What happens on a
+tablet never changes the account afterwards.
 
 A release books the Nuces only once the tablet shows more time left than before.
 It books nothing and says why when:
 
+- the account holds less, or another release for the child is under way;
 - the tablet is locked;
 - the tablet has neither a daily limit nor a bonus, so no time left is known;
 - the use is switched off in the rules;
