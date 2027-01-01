@@ -7,7 +7,7 @@ secret and everything that locates the user is redacted. Add new keys to
 
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from collections import Counter
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 
 from .access import Family
 from .const import CONF_PARENTS, CONF_USER_ID, VERSION
-from .coordinator import IntegrationConfigEntry
+from .store import LaresConfigEntry
 
 TO_REDACT = {
     CONF_API_KEY,
@@ -44,15 +44,10 @@ TO_REDACT = {
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: IntegrationConfigEntry
+    hass: HomeAssistant, entry: LaresConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    coordinator = entry.runtime_data.coordinator
-    data = coordinator.data
-    # async_redact_data only walks dicts and lists; a dataclass would slip
-    # through unredacted.
-    if is_dataclass(data) and not isinstance(data, type):
-        data = asdict(data)
+    ledger = entry.runtime_data.ledger
     family = Family.from_entry(entry)
     return async_redact_data(
         {
@@ -74,15 +69,13 @@ async def async_get_config_entry_diagnostics(
                     child.nuces_per_day for child in family.children.values()
                 ),
             },
-            "coordinator": {
-                "last_update_success": coordinator.last_update_success,
-                "last_exception": (
-                    repr(coordinator.last_exception)
-                    if coordinator.last_exception
-                    else None
+            # Counts only: no balances, no bookings, no child IDs (ADR-0002).
+            "ledger": {
+                "account_count": len(ledger.accounts),
+                "booking_count": len(ledger.bookings),
+                "bookings_by_kind": dict(
+                    sorted(Counter(b["kind"] for b in ledger.bookings).items())
                 ),
-                "update_interval": str(coordinator.update_interval),
-                "data": data,
             },
         },
         TO_REDACT,

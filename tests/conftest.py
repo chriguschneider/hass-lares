@@ -59,10 +59,9 @@ def config_entry(hass) -> MockConfigEntry:
 
 @pytest.fixture
 def mock_upstream() -> Iterator[None]:
-    """Replace every upstream call the coordinator makes.
+    """Replace every upstream call the integration makes.
 
-    The scaffold's coordinator calls nothing yet. Once it has a client, patch
-    it here (replaying trimmed real files from tests/fixtures/), so every
-    test that sets up an entry stays off the network.
+    Lares calls nothing (ADR-0002). If an adapter ever does, patch it here,
+    so every test that sets up an entry stays off the network.
     """
     yield

@@ -17,6 +17,11 @@ release notes.
   services, each with a name, an optional Home Assistant user and Nuces per
   day (6 by default). Renaming a child keeps their account. *Requires
   restart.*
+- Every child has an account that survives a restart, and a *Balance* sensor
+  in whole Nuces on a device of their own. The daily Nuces arrive at local
+  midnight; days on which Home Assistant was off are made up at the next
+  start. Removing a child removes their account and its history.
+  *Requires restart.*
 
 ### Removed
 

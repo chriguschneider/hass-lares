@@ -76,5 +76,12 @@
         "user_taken": "This user belongs to another child already."
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "balance": {
+        "name": "Balance"
+      }
+    }
   }
 }

@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.lares.coordinator import IntegrationData
+from custom_components.lares.store import LaresStore
 
 
 async def test_setup_and_unload(
@@ -15,7 +15,7 @@ async def test_setup_and_unload(
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.LOADED
-    assert isinstance(config_entry.runtime_data, IntegrationData)
+    assert isinstance(config_entry.runtime_data, LaresStore)
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
