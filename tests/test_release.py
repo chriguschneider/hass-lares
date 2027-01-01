@@ -42,12 +42,16 @@ from custom_components.lares.const import (
 from custom_components.lares.page import TABLET_REFRESH
 from custom_components.lares.store import LaresStore
 from custom_components.lares.tablets import (
+    LIMIT_NOT_SET,
+    LIMIT_UNKNOWN,
     LOCK_NOT_CONFIRMED,
     LOCK_UNKNOWN,
+    MAYBE_OPEN,
     NO_MORE_TIME,
     TABLET_LOCKED,
     TABLET_REFUSED,
     TIME_LEFT_UNKNOWN,
+    UNLOCK_IN_BEDTIME,
     TabletReading,
 )
 
@@ -517,6 +521,30 @@ async def test_a_lock_not_confirmed_says_so(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/lock_tablet", child="alex")
     assert answer["error"]["code"] == LOCK_NOT_CONFIRMED
+
+
+@pytest.mark.parametrize(
+    "reason", [LIMIT_UNKNOWN, UNLOCK_IN_BEDTIME, LIMIT_NOT_SET, MAYBE_OPEN]
+)
+async def test_an_unlock_that_did_not_stay_is_said_and_books_nothing(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    reason: str,
+) -> None:
+    _lockable(tablets, locked=True)
+    bookings = list(store.ledger.bookings)
+    tablets.fail = reason
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "unlock_tablet", users.robin)
+    assert err.value.translation_key == reason
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/unlock_tablet", child="alex")
+    assert answer["error"]["code"] == reason
+    # The account never follows the tablet (ADR-0003).
+    assert store.ledger.bookings == bookings
 
 
 async def test_an_open_page_gets_the_new_lock_state_at_once(

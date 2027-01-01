@@ -105,6 +105,11 @@ Entities of a tablet, found by `translation_key`:
 | Bedtime | sensor `device_next_restriction`, **attributes only** | see below |
 | Locked | the switch without `translation_key`, attribute `locked` | `true`, `false` or `null` (not known) |
 
+- **Today's daily limit** is in two attributes of the time left:
+  `daily_limit_enabled` (bool) and `daily_limit_minutes` (whole minutes). They
+  are reported while the tablet is locked too. Source: the owner in #52;
+  `daily_limit_enabled` also shows in *Measured on a real tablet* below. Lares
+  reads them before an unlock (ADR-0005, amendment #52).
 - **No entity says when the time ends.** The end is the time of the last report of
   `device_active_bonus` (`State.last_reported`) plus its minutes, at most one
   minute late. Without a bonus there is no end by the clock: a daily limit runs by

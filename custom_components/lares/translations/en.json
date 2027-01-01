@@ -160,7 +160,7 @@
     },
     "lock_tablet": {
       "name": "Lock tablet",
-      "description": "A parent locks the child's tablet. Nothing happens when it is locked already. Returns once the tablet reports it locked; the account and the time given stay as they are.",
+      "description": "A parent locks the child's tablet. Nothing happens when it is locked already. Returns once the tablet reports it locked. Time that is running ends and does not come back with an unlock; the Nuces stay booked and the account stays as it is.",
       "fields": {
         "device_id": {
           "name": "Child",
@@ -170,7 +170,7 @@
     },
     "unlock_tablet": {
       "name": "Unlock tablet",
-      "description": "A parent unlocks the child's tablet. Nothing happens when it is not locked. Returns once the tablet reports it unlocked; the account and the time given stay as they are.",
+      "description": "A parent unlocks the child's tablet. Nothing happens when it is not locked. The daily limit, if there is one, is set again right after, so the tablet is never more open than before the lock; refused during bedtime. Returns once the tablet reports it unlocked; the account stays as it is.",
       "fields": {
         "device_id": {
           "name": "Child",
@@ -221,6 +221,18 @@
     },
     "daily_limit": {
       "message": "Only {minutes_left} minutes of tablet time are left today, {nuces_left} Nuces. Nothing was given and nothing booked."
+    },
+    "limit_unknown": {
+      "message": "The tablet does not say what today's daily limit is, so it was not unlocked. Nothing was changed."
+    },
+    "unlock_in_bedtime": {
+      "message": "It is bedtime on the tablet, so it was not unlocked. It can be unlocked after bedtime."
+    },
+    "limit_not_set": {
+      "message": "The daily limit could not be set again after the unlock, so the tablet was locked again. It stayed locked."
+    },
+    "maybe_open": {
+      "message": "The daily limit could not be set again after the unlock, and locking it again did not work either. The tablet may be open without its daily limit."
     }
   }
 }

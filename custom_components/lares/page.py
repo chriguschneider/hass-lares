@@ -776,6 +776,10 @@ _REFUSED = {
     "time_given_not_booked": "The time was given, but the Nuces were not booked",
     "lock_unknown": "The tablet does not say whether it is locked",
     "lock_not_confirmed": "The tablet did not report the new state after 90 seconds",
+    "limit_unknown": "The tablet does not say what today's daily limit is",
+    "unlock_in_bedtime": "It is bedtime on the tablet",
+    "limit_not_set": "The daily limit could not be set again; locked again",
+    "maybe_open": "The daily limit could not be set again and locking again failed",
     "use_off": "This use is switched off in the rules",
     "daily_limit": "Only {minutes_left} minutes of tablet time are left today",
 }

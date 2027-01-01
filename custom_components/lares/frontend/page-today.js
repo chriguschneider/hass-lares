@@ -405,6 +405,9 @@ export function todayModel(view, state, texts, locale, since = null) {
                   symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
                   text: t[lock],
                   label: fill(t[`${lock}Label`], { name: child.name }),
+                  // Locking ends the running bonus for good (docs/upstream.md),
+                  // so the parent reads it before the tap, not after.
+                  note: lock === 'lock' && timeRunning(child) ? t.lockEndsTime : null,
                   disabled: busy,
                 }
               : null,
@@ -1105,7 +1108,10 @@ export class TodayView {
     card.lockWord = element('span');
     card.lock.append(card.lockSymbol, card.lockWord);
     controls.append(use, card.lock);
-    el.append(top, amount, left, lines, controls, status);
+    card.lockNote = element('p', 'small lock-note');
+    card.lockNote.id = `lock-note-${id}`;
+    card.lockNote.hidden = true;
+    el.append(top, amount, left, lines, controls, card.lockNote, status);
     return card;
   }
 
@@ -1146,6 +1152,11 @@ export class TodayView {
     card.steps.hidden = !model.controls;
     card.answer.hidden = !model.controls;
     card.controls.hidden = !model.controls;
+    const note = model.controls?.lock?.note ?? null;
+    card.lockNote.hidden = !note;
+    card.lockNote.textContent = note ?? '';
+    if (note) card.lock.setAttribute('aria-describedby', card.lockNote.id);
+    else card.lock.removeAttribute('aria-describedby');
     if (!model.controls) return;
     for (const key of ['take', 'give', 'use']) {
       const spec = model.controls[key];

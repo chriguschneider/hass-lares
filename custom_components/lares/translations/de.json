@@ -160,7 +160,7 @@
     },
     "lock_tablet": {
       "name": "Tablet sperren",
-      "description": "Ein Elternteil sperrt das Tablet des Kindes. Ist es schon gesperrt, geschieht nichts. Endet, sobald das Tablet gesperrt meldet; das Konto und die freigegebene Zeit bleiben, wie sie sind.",
+      "description": "Ein Elternteil sperrt das Tablet des Kindes. Ist es schon gesperrt, geschieht nichts. Endet, sobald das Tablet gesperrt meldet. Laufende Zeit endet und kommt mit dem Entsperren nicht zurück; die Nuces bleiben gebucht und das Konto bleibt, wie es ist.",
       "fields": {
         "device_id": {
           "name": "Kind",
@@ -170,7 +170,7 @@
     },
     "unlock_tablet": {
       "name": "Tablet entsperren",
-      "description": "Ein Elternteil entsperrt das Tablet des Kindes. Ist es nicht gesperrt, geschieht nichts. Endet, sobald das Tablet entsperrt meldet; das Konto und die freigegebene Zeit bleiben, wie sie sind.",
+      "description": "Ein Elternteil entsperrt das Tablet des Kindes. Ist es nicht gesperrt, geschieht nichts. Das Tageslimit, wenn es eines gibt, wird gleich danach wieder gesetzt, damit das Tablet nie offener ist als vor dem Sperren; während der Schlafenszeit abgelehnt. Endet, sobald das Tablet entsperrt meldet; das Konto bleibt, wie es ist.",
       "fields": {
         "device_id": {
           "name": "Kind",
@@ -221,6 +221,18 @@
     },
     "daily_limit": {
       "message": "Heute bleiben nur noch {minutes_left} Minuten Tabletzeit, {nuces_left} Nuces. Nichts wurde freigegeben und nichts gebucht."
+    },
+    "limit_unknown": {
+      "message": "Das Tablet sagt nicht, wie hoch das Tageslimit heute ist, darum wurde es nicht entsperrt. Nichts wurde geändert."
+    },
+    "unlock_in_bedtime": {
+      "message": "Auf dem Tablet ist Schlafenszeit, darum wurde es nicht entsperrt. Nach der Schlafenszeit kann es entsperrt werden."
+    },
+    "limit_not_set": {
+      "message": "Das Tageslimit liess sich nach dem Entsperren nicht wieder setzen, darum wurde das Tablet wieder gesperrt. Es blieb gesperrt."
+    },
+    "maybe_open": {
+      "message": "Das Tageslimit liess sich nach dem Entsperren nicht wieder setzen, und auch das erneute Sperren klappte nicht. Das Tablet ist vielleicht offen, ohne sein Tageslimit."
     }
   }
 }
