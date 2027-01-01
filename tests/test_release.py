@@ -1,0 +1,389 @@
+"""Release and stop, as actions and as page commands (ADR-0004, ADR-0005).
+
+The tablet is the fake adapter (``tests/fake_tablets.py``); what the Family
+Link adapter does with Google is in ``tests/test_family_link.py``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.helpers import device_registry as dr
+from pytest_homeassistant_custom_component.common import (
+    CLIENT_ID,
+    MockConfigEntry,
+    MockUser,
+)
+
+from custom_components.lares.actions import async_release, async_stop_tablet
+from custom_components.lares.const import (
+    CONF_NUCES_PER_DAY,
+    CONF_PARENTS,
+    CONF_TABLET,
+    CONF_USER_ID,
+    DOMAIN,
+    NUX_TABLET_MINUTES,
+    SUBENTRY_CHILD,
+)
+from custom_components.lares.store import LaresStore
+from custom_components.lares.tablets import (
+    NO_MORE_TIME,
+    TABLET_REFUSED,
+    TIME_LEFT_UNKNOWN,
+    TabletReading,
+)
+
+from .conftest import Users
+from .fake_tablets import FakeTablets
+
+
+def _child(child_id: str, name: str, user_id: str | None, tablet: str | None):
+    return ConfigSubentryData(
+        data={CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: 0, CONF_TABLET: tablet},
+        subentry_id=child_id,
+        subentry_type=SUBENTRY_CHILD,
+        title=name,
+        unique_id=None,
+    )
+
+
+@pytest.fixture
+async def store(hass: HomeAssistant, users: Users, tablets: FakeTablets) -> LaresStore:
+    """Alex (10 Nuces) and Sam (5) have tablets with 20 minutes left; Mia none."""
+    tablets.add("tab-alex", "Blue tablet", TabletReading(time_left=20))
+    tablets.add("tab-sam", "Green tablet", TabletReading(time_left=20))
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: [users.robin.id, users.kim.id]},
+        subentries_data=[
+            _child("alex", "Alex", users.alex.id, "tab-alex"),
+            _child("sam", "Sam", users.sam.id, "tab-sam"),
+            _child("mia", "Mia", None, None),
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    store: LaresStore = entry.runtime_data
+    await store.async_book("alex", 10, "given", user=users.robin.id)
+    await store.async_book("sam", 5, "given", user=users.robin.id)
+    return store
+
+
+@pytest.fixture
+def connect(hass: HomeAssistant, hass_ws_client):
+    async def _connect(user: MockUser | None):
+        if user is None:
+            return await hass_ws_client(hass)  # an administrator, no parent
+        refresh = await hass.auth.async_create_refresh_token(user, CLIENT_ID)
+        return await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+
+    return _connect
+
+
+def _device_id(hass: HomeAssistant, child_id: str) -> str:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, child_id), entry.entry_id
+    )
+    assert device is not None
+    return device.id
+
+
+async def _action(
+    hass: HomeAssistant,
+    service: str,
+    user: MockUser | None,
+    child: str = "alex",
+    nuces: int = 2,
+) -> Any:
+    data: dict[str, Any] = {"device_id": _device_id(hass, child)}
+    if service == "release":
+        data["nuces"] = nuces
+    return await hass.services.async_call(
+        DOMAIN,
+        service,
+        data,
+        blocking=True,
+        context=Context(user_id=user.id if user else None),
+        return_response=service == "release",
+    )
+
+
+async def _command(client, **msg: Any) -> dict[str, Any]:
+    await client.send_json_auto_id(msg)
+    return await client.receive_json()
+
+
+def _tablet_bookings(store: LaresStore) -> list[dict[str, Any]]:
+    return [b for b in store.ledger.bookings if b["kind"] == "tablet"]
+
+
+# -- release --------------------------------------------------------------------
+
+
+async def test_a_parent_releases_by_action(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    response = await _action(hass, "release", users.kim, nuces=2)
+
+    assert tablets.added == [("tab-alex", 2 * NUX_TABLET_MINUTES)]
+    assert response == {
+        "nuces": 2,
+        "minutes": 10,
+        "balance": 8,
+        "time_left": 30,
+        "ends_at": None,
+    }
+    (booking,) = _tablet_bookings(store)
+    assert (booking["user"], booking["amount"], booking["value"]) == (
+        users.kim.id,
+        -2,
+        NUX_TABLET_MINUTES,
+    )
+
+
+async def test_a_parent_releases_on_the_page(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/release", child="alex", nuces=3)
+
+    assert answer["success"]
+    assert answer["result"]["balance"] == 7
+    assert answer["result"]["minutes"] == 15
+    assert store.ledger.balance("alex") == 7
+    assert tablets.added == [("tab-alex", 15)]
+
+
+@pytest.mark.parametrize("reason", [TIME_LEFT_UNKNOWN, TABLET_REFUSED, NO_MORE_TIME])
+async def test_a_failed_release_books_nothing_and_says_why(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    reason: str,
+) -> None:
+    tablets.fail = reason
+    bookings = list(store.ledger.bookings)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "release", users.robin)
+    assert err.value.translation_key == reason
+
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/release", child="alex", nuces=2)
+    assert answer["error"]["code"] == reason
+
+    assert store.ledger.bookings == bookings
+    assert store.ledger.balance("alex") == 10
+
+
+async def test_a_child_without_a_tablet_is_refused(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    await store.async_book("mia", 5, "given", user=users.robin.id)
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "release", users.robin, child="mia")
+    assert err.value.translation_key == "no_tablet"
+
+    client = await connect(users.robin)
+    for msg in (
+        {"type": "lares/release", "child": "mia", "nuces": 1},
+        {"type": "lares/stop_tablet", "child": "mia"},
+    ):
+        answer = await _command(client, **msg)
+        assert answer["error"]["code"] == "no_tablet"
+    assert tablets.added == []
+    assert store.ledger.balance("mia") == 5
+
+
+async def test_more_than_the_account_holds_gives_no_time(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    with pytest.raises(ServiceValidationError, match="11 Nuces needed, but only 10"):
+        await _action(hass, "release", users.robin, nuces=11)
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/release", child="alex", nuces=11)
+    assert answer["error"]["code"] == "not_enough_nuces"
+    assert tablets.added == []
+    assert store.ledger.balance("alex") == 10
+
+
+async def test_unknown_child_on_the_page(
+    store: LaresStore, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/release", child="nobody", nuces=1)
+    assert answer["error"]["code"] == "not_found"
+    answer = await _command(client, type="lares/stop_tablet", child="nobody")
+    assert answer["error"]["code"] == "not_found"
+
+
+async def _until_added(tablets: FakeTablets, device_id: str) -> None:
+    while not any(added == device_id for added, _ in tablets.added):
+        await asyncio.sleep(0)
+
+
+async def test_one_release_per_child_at_a_time_and_others_go_on(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    hold = tablets.holds["tab-alex"] = asyncio.Event()
+    first = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _until_added(tablets, "tab-alex")
+
+    # The same child again, by the other parent: refused, nothing sent on.
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "release", users.kim, nuces=1)
+    assert err.value.translation_key == "release_running"
+    assert tablets.added == [("tab-alex", 10)]
+
+    # Another child is not held up.
+    await _action(hass, "release", users.kim, child="sam", nuces=1)
+    assert store.ledger.balance("sam") == 4
+
+    hold.set()
+    await first
+    assert store.ledger.balance("alex") == 8
+    # Done: the next release for Alex goes through again.
+    await _action(hass, "release", users.kim, nuces=1)
+    assert store.ledger.balance("alex") == 7
+
+
+async def test_a_failed_release_frees_the_child(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    tablets.fail = NO_MORE_TIME
+    with pytest.raises(ServiceValidationError):
+        await _action(hass, "release", users.robin)
+    tablets.fail = None
+    await _action(hass, "release", users.robin)
+    assert store.ledger.balance("alex") == 8
+
+
+async def test_nuces_spent_while_google_works_are_not_booked_twice(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    hold = tablets.holds["tab-alex"] = asyncio.Event()
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=4))
+    await _until_added(tablets, "tab-alex")
+    await _action_pay_out(hass, users.kim, 10)
+    hold.set()
+
+    with pytest.raises(ServiceValidationError) as err:
+        await release
+    assert err.value.translation_key == "time_given_not_booked"
+    # The time stays, the account does not go below 0 for it.
+    assert store.ledger.balance("alex") == 0
+    assert _tablet_bookings(store) == []
+
+
+async def _action_pay_out(hass: HomeAssistant, user: MockUser, nuces: int) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        "pay_out",
+        {"device_id": _device_id(hass, "alex"), "nuces": nuces},
+        blocking=True,
+        context=Context(user_id=user.id),
+    )
+
+
+# -- stop -----------------------------------------------------------------------
+
+
+async def test_stop_changes_no_balance(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    await _action(hass, "release", users.robin, nuces=2)
+    bookings = list(store.ledger.bookings)
+
+    assert await _action(hass, "stop_tablet", users.kim) is None
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/stop_tablet", child="sam")
+    assert answer["success"]
+
+    assert tablets.stopped == ["tab-alex", "tab-sam"]
+    # No refund: what happens on a tablet never changes the account (ADR-0003).
+    assert store.ledger.bookings == bookings
+    assert store.ledger.balance("alex") == 8
+
+
+async def test_a_refused_stop_says_why(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    tablets.fail = TABLET_REFUSED
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "stop_tablet", users.robin)
+    assert err.value.translation_key == TABLET_REFUSED
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/stop_tablet", child="alex")
+    assert answer["error"]["code"] == TABLET_REFUSED
+
+
+# -- only parents -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("service", ["release", "stop_tablet"])
+@pytest.mark.parametrize("who", ["alex", "sam", "admin", "none"])
+async def test_nobody_else_releases_or_stops_by_action(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    service: str,
+    who: str,
+) -> None:
+    admin = await hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+    user = {"alex": users.alex, "sam": users.sam, "admin": admin, "none": None}[who]
+    bookings = list(store.ledger.bookings)
+    with pytest.raises(Unauthorized):
+        await _action(hass, service, user)
+    assert tablets.added == []
+    assert tablets.stopped == []
+    assert store.ledger.bookings == bookings
+
+
+@pytest.mark.parametrize("command", ["release", "stop_tablet"])
+@pytest.mark.parametrize("who", ["alex", "sam", "admin", "wall"])
+async def test_nobody_else_releases_or_stops_on_the_page(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    command: str,
+    who: str,
+) -> None:
+    wall = MockUser(name="Hallway").add_to_hass(hass)
+    user = {"alex": users.alex, "sam": users.sam, "admin": None, "wall": wall}[who]
+    client = await connect(user)
+    msg: dict[str, Any] = {"type": f"lares/{command}", "child": "alex"}
+    if command == "release":
+        msg["nuces"] = 2
+    bookings = list(store.ledger.bookings)
+
+    answer = await _command(client, **msg)
+
+    assert answer["error"]["code"] == "unauthorized"
+    assert tablets.added == []
+    assert tablets.stopped == []
+    assert store.ledger.bookings == bookings
+
+
+async def test_a_release_by_a_function_caller_checks_the_user(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    with pytest.raises(Unauthorized):
+        await async_release(hass, store, users.alex.id, "alex", 1)
+    with pytest.raises(Unauthorized):
+        await async_stop_tablet(hass, store, None, "alex")
+    assert tablets.added == []
+    assert tablets.stopped == []

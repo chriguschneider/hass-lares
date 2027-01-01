@@ -23,16 +23,16 @@ from custom_components.lares.tablets import (
 class FakeTablets:
     """Tablets that answer what the test put in.
 
-    ``fail`` makes adding time or stopping raise that reason; ``hold`` keeps
-    adding time waiting until the test sets the event, so a release can be
-    seen while it is under way.
+    ``fail`` makes adding time or stopping raise that reason; an event in
+    ``holds`` keeps adding time to that tablet waiting until the test sets
+    it, so a release can be seen while it is under way.
     """
 
     connected: bool = True
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
     fail: str | None = None
-    hold: asyncio.Event | None = None
+    holds: dict[str, asyncio.Event] = field(default_factory=dict)
     added: list[tuple[str, int]] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
 
@@ -59,8 +59,8 @@ class FakeTablets:
         self, hass: HomeAssistant, device_id: str, minutes: int
     ) -> TabletReading:
         self.added.append((device_id, minutes))
-        if self.hold is not None:
-            await self.hold.wait()
+        if (hold := self.holds.get(device_id)) is not None:
+            await hold.wait()
         if self.fail is not None:
             raise TabletError(self.fail)
         reading = self.read(hass, device_id)

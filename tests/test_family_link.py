@@ -7,19 +7,26 @@ which value*.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lares.tablets import (
+    NO_MORE_TIME,
+    TABLET_REFUSED,
+    TIME_LEFT_UNKNOWN,
     UNKNOWN,
+    TabletError,
+    family_link,
     get_adapter,
 )
 from custom_components.lares.tablets.family_link import (
@@ -302,3 +309,211 @@ async def test_a_missing_unit_is_unknown(
     device = _device(hass, family_link_entry, "Blue tablet")
     _sensor(hass, family_link_entry, device, "device_screen_time_remaining", "20")
     assert FamilyLinkAdapter().read(hass, device.id).time_left is None
+
+
+# -- adding time and stopping -------------------------------------------------
+
+
+@dataclass
+class Google:
+    """The actions of HAFamilyLink, played by the test (docs/upstream.md).
+
+    ``shows`` is the time left the tablet reports once a bonus was created:
+    ``"bonus"`` for the minutes of the new bonus, a number for a fixed value
+    (an older bonus that still runs), ``None`` for nothing new. ``delay``
+    holds the new value back that many seconds, as Google does.
+    """
+
+    hass: HomeAssistant
+    time_left: str
+    shows: str | int | None = "bonus"
+    delay: float = 0
+    refuse: bool = False
+    bonuses: list[dict] = field(default_factory=list)
+    resets: list[dict] = field(default_factory=list)
+    updates: list[dict] = field(default_factory=list)
+
+    def set_time_left(self, value: str | int) -> None:
+        self.hass.states.async_set(self.time_left, str(value), MIN)
+
+    async def add_time_bonus(self, call: ServiceCall) -> None:
+        if self.refuse:
+            raise HomeAssistantError("Google said no")
+        self.bonuses.append(dict(call.data))
+        value = call.data["bonus_minutes"] if self.shows == "bonus" else self.shows
+        if value is None:
+            return
+        if self.delay:
+            self.hass.loop.call_later(self.delay, self.set_time_left, value)
+        else:
+            self.set_time_left(value)
+
+    async def reset_bonus(self, call: ServiceCall) -> None:
+        if self.refuse:
+            raise HomeAssistantError("Google said no")
+        self.resets.append(dict(call.data))
+
+    async def update_entity(self, call: ServiceCall) -> None:
+        self.updates.append(dict(call.data))
+
+
+@pytest.fixture
+def fast(monkeypatch) -> None:
+    """90 s of waiting become a fraction of a second."""
+    monkeypatch.setattr(family_link, "WAIT_FOR_MORE_TIME", 0.2)
+    monkeypatch.setattr(family_link, "POLL_INTERVAL", 0.01)
+
+
+def _google(hass, entry, device, time_left="20", register=True) -> Google:
+    sensor = _sensor(
+        hass, entry, device, "device_screen_time_remaining", time_left, MIN
+    )
+    google = Google(hass, sensor.entity_id)
+    if register:
+        hass.services.async_register(
+            FAMILY_LINK_DOMAIN, "add_time_bonus", google.add_time_bonus
+        )
+        hass.services.async_register(
+            FAMILY_LINK_DOMAIN, "reset_bonus", google.reset_bonus
+        )
+    hass.services.async_register("homeassistant", "update_entity", google.update_entity)
+    return google
+
+
+def _switch_id(hass, device) -> str:
+    return next(
+        e.entity_id
+        for e in er.async_entries_for_device(er.async_get(hass), device.id)
+        if e.domain == "switch" and e.translation_key is None
+    )
+
+
+async def test_more_time_is_a_new_bonus_over_what_is_left(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="20")
+
+    reading = await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert google.bonuses == [
+        {"entity_id": _switch_id(hass, device), "bonus_minutes": 30}
+    ]
+    assert reading.time_left == 30
+    # Never deleted on the way: that locks the tablet (ADR-0005).
+    assert google.resets == []
+    # Fresh values first (step 1).
+    assert google.updates
+    assert google.time_left in google.updates[0]["entity_id"]
+
+
+async def test_more_time_that_arrives_late_still_counts(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="0")
+    google.delay = 0.05
+
+    reading = await FamilyLinkAdapter().async_add_time(hass, device.id, 5)
+
+    assert reading.time_left == 5
+    assert google.resets == []
+    assert len(google.updates) > 2  # asked again while waiting
+
+
+async def test_unknown_time_left_gives_nothing(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left=STATE_UNKNOWN)
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert err.value.reason == TIME_LEFT_UNKNOWN
+    assert google.bonuses == []
+    assert google.resets == []
+
+
+async def test_a_refusal_by_google_is_said(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+    google.refuse = True
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert err.value.reason == TABLET_REFUSED
+    assert google.resets == []
+
+
+async def test_without_the_integration_adding_time_is_refused(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _google(hass, family_link_entry, device, register=False)
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+    assert err.value.reason == TABLET_REFUSED
+
+
+@pytest.mark.parametrize(
+    "shows",
+    [
+        None,  # nothing new within the wait
+        20,  # the old bonus still runs: "some time is left" proves nothing
+        18,  # and counts down meanwhile
+    ],
+)
+async def test_no_more_time_than_before_is_no_success(
+    hass: HomeAssistant, family_link_entry, fast, shows
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="20")
+    google.shows = shows
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert err.value.reason == NO_MORE_TIME
+    assert len(google.bonuses) == 1
+    assert google.resets == []
+
+
+def test_waits_the_full_90_seconds() -> None:
+    assert family_link.WAIT_FOR_MORE_TIME == 90  # ADR-0005, step 3
+
+
+async def test_stop_ends_every_bonus(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+
+    await FamilyLinkAdapter().async_stop(hass, device.id)
+
+    assert google.resets == [{"entity_id": _switch_id(hass, device)}]
+    assert google.bonuses == []
+
+
+async def test_a_refused_stop_is_said(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+    google.refuse = True
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_stop(hass, device.id)
+    assert err.value.reason == TABLET_REFUSED
+
+
+async def test_a_tablet_that_is_gone_is_refused(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_stop(hass, "no-such-device")
+    assert err.value.reason == TABLET_REFUSED
