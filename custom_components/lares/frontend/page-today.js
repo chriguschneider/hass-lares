@@ -14,20 +14,28 @@ import { fill } from './texts.js';
 export const SETTINGS_PATH = '/config/integrations/integration/lares';
 export const FAMILY_LINK_PATH = '/config/integrations/integration/familylink';
 
-// A colour per place in the family, from the theme of Home Assistant. Never
-// the only sign: the name always stands next to it.
-const CHILD_COLORS = [
-  '--blue-color',
-  '--orange-color',
-  '--green-color',
-  '--purple-color',
-  '--pink-color',
-  '--teal-color',
+// The ten colours for people of the design rules, all dark enough for white
+// text. Never the only sign: the name always stands next to it.
+export const CHILD_COLORS = [
+  '#C2185B',
+  '#C62828',
+  '#D84315',
+  '#B26A00',
+  '#2E7D32',
+  '#00796B',
+  '#1565C0',
+  '#5E4BB5',
+  '#6D4C41',
+  '#546E7A',
 ];
 
+// Neighbours in the list look alike, so children that follow each other are
+// spread through this order (the first three: pink, teal, violet).
+const COLOR_ORDER = [0, 5, 7, 3, 6, 1, 4, 2, 8, 9];
+
 export function childColor(index) {
-  const name = CHILD_COLORS[Math.abs(Number(index) || 0) % CHILD_COLORS.length];
-  return `var(${name}, var(--primary-color))`;
+  const place = Math.abs(Number(index) || 0) % CHILD_COLORS.length;
+  return CHILD_COLORS[COLOR_ORDER[place]];
 }
 
 export function nucesText(n, texts) {

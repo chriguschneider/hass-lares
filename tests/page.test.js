@@ -211,11 +211,25 @@ describe('style', () => {
   // from the theme or from design.js.
   const FIXED = /#[0-9a-f]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/i;
 
+  const PEOPLE = [
+    '#C2185B', '#C62828', '#D84315', '#B26A00', '#2E7D32',
+    '#00796B', '#1565C0', '#5E4BB5', '#6D4C41', '#546E7A',
+  ];
+
   it('takes every colour from the theme, for light and dark', () => {
     expect(STYLE).not.toMatch(FIXED);
-    for (const name of ['lares-page.js', 'page-today.js', 'page-activity.js', 'symbols.js', 'texts.js']) {
+    for (const name of ['lares-page.js', 'page-activity.js', 'symbols.js', 'texts.js']) {
       expect(read(`${FRONTEND}/${name}`), name).not.toMatch(FIXED);
     }
+    // page-today.js holds exactly the ten colours for people and no other.
+    const found = read(`${FRONTEND}/page-today.js`).match(/#[0-9a-f]{3,8}\b/gi) ?? [];
+    expect(found).toEqual(PEOPLE);
+  });
+
+  it('gives children that follow each other colours that are not neighbours', () => {
+    expect([0, 1, 2].map(childColor)).toEqual(['#C2185B', '#00796B', '#5E4BB5']);
+    expect(childColor(10)).toBe(childColor(0));
+    expect(new Set(Array.from({ length: 10 }, (_, i) => childColor(i))).size).toBe(10);
   });
 
   it('switches to dark with the theme of Home Assistant', () => {
