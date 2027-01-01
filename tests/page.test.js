@@ -1,22 +1,36 @@
 // The page in Node: pure helpers, texts, styles and version sync. No browser.
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DESIGN } from '../custom_components/lares/frontend/design.js';
 import {
   DEFAULT_TAB,
+  ICON_URL,
   PAGE_PREFIX,
   PAGE_TAG,
   PAGE_VERSION,
+  STALE_AFTER,
   TABS,
+  TAB_SYMBOLS,
   languageOf,
   localeOf,
   nextTab,
   pathForTab,
+  staleSince,
   tabFromPath,
 } from '../custom_components/lares/frontend/lares-page.js';
 import {
+  FAMILY_LINK_PATH,
   INITIAL_STATE,
+  LOADING_DELAY,
+  SETTINGS_PATH,
   TodayView,
+  barShare,
   cardFacts,
+  childColor,
+  givesNoValues,
+  letterOf,
+  statusModel,
   clampNuces,
   errorCode,
   errorText,
@@ -32,7 +46,9 @@ import {
   todayModel,
 } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
+import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS, fill, textsFor } from '../custom_components/lares/frontend/texts.js';
+import { FakeElement, fakeDocument } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const FRONTEND = 'custom_components/lares/frontend';
@@ -154,35 +170,104 @@ describe('texts', () => {
   });
 });
 
-describe('style', () => {
-  it('takes every colour from the theme, for light and dark', () => {
-    expect(STYLE).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(STYLE).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/i);
+describe('the design of the family', () => {
+  // design.css of repo-standard at b13fc61, as the owner approved it. A new
+  // version is copied in whole, with this hash and the first line changed.
+  const DESIGN_SHA256 = '923404dd64a116420260bd18dd36b1605548b399340adde8d4da618d5cda9042';
+
+  it('goes in unchanged', () => {
+    expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(DESIGN_SHA256);
+    expect(read(`${FRONTEND}/design.js`).split('\n')[0]).toMatch(
+      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit b13fc61/,
+    );
   });
 
-  it('is never wider than a phone of 360 px', () => {
+  it('is what the page puts in first, and Lares only adds to it', () => {
+    const source = read(`${FRONTEND}/lares-page.js`);
+    expect(source).toMatch(/style\.textContent = `\$\{DESIGN\}\\n\$\{STYLE\}`/);
+  });
+
+  it('gives every tab its symbol and a word, Setup last', () => {
+    expect(TAB_SYMBOLS).toEqual({
+      today: 'calendar-today',
+      activity: 'history',
+      rules: 'tune-variant',
+      setup: 'cog',
+    });
+    for (const name of Object.values(TAB_SYMBOLS)) expect(SYMBOLS[name]).toMatch(/^M/);
+    expect(TABS.at(-1)).toBe('setup');
+    expect(TEXTS.de.tabs.today).toBe('Heute');
+    expect(TEXTS.de.tabs.setup).toBe('Einrichten');
+  });
+
+  it('serves the colour icon from frontend/, the drawing of docs/images/icon.svg', () => {
+    expect(ICON_URL).toMatch(/\/frontend\/icon\.svg$/);
+    expect(read(`${FRONTEND}/icon.svg`)).toBe(read('docs/images/icon.svg'));
+  });
+});
+
+describe('style', () => {
+  // The only fixed colours may be the ones for people; everything else comes
+  // from the theme or from design.js.
+  const FIXED = /#[0-9a-f]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/i;
+
+  const PEOPLE = [
+    '#C2185B', '#C62828', '#D84315', '#B26A00', '#2E7D32',
+    '#00796B', '#1565C0', '#5E4BB5', '#6D4C41', '#546E7A',
+  ];
+
+  it('takes every colour from the theme, for light and dark', () => {
+    expect(STYLE).not.toMatch(FIXED);
+    for (const name of ['lares-page.js', 'page-activity.js', 'symbols.js', 'texts.js']) {
+      expect(read(`${FRONTEND}/${name}`), name).not.toMatch(FIXED);
+    }
+    // page-today.js holds exactly the ten colours for people and no other.
+    const found = read(`${FRONTEND}/page-today.js`).match(/#[0-9a-f]{3,8}\b/gi) ?? [];
+    expect(found).toEqual(PEOPLE);
+  });
+
+  it('gives children that follow each other colours that are not neighbours', () => {
+    expect([0, 1, 2].map(childColor)).toEqual(['#C2185B', '#00796B', '#5E4BB5']);
+    expect(childColor(10)).toBe(childColor(0));
+    expect(new Set(Array.from({ length: 10 }, (_, i) => childColor(i))).size).toBe(10);
+  });
+
+  it('switches to dark with the theme of Home Assistant', () => {
+    const source = read(`${FRONTEND}/lares-page.js`);
+    expect(source).toMatch(/themes\?\.darkMode/);
+    expect(DESIGN).toMatch(/\.design\.dark \{/);
+  });
+
+  it('is never wider than a phone of 320 px', () => {
     const widths = [...STYLE.matchAll(/(?:^|[\s;{])(min-width|width)\s*:\s*(\d+)px/g)];
     for (const [, property, px] of widths) {
-      expect(Number(px), property).toBeLessThanOrEqual(360);
+      expect(Number(px), property).toBeLessThanOrEqual(320);
     }
-    // The tabs share the width instead of pushing it.
-    expect(STYLE).toMatch(/\[role='tab'\]\s*{[^}]*min-width:\s*0/);
-    expect(STYLE).toMatch(/overflow-x:\s*hidden/);
+    expect(STYLE).toMatch(/\.design\s*{[^}]*overflow-x:\s*hidden/);
   });
 
-  it('keeps the names of the tabs whole', () => {
+  it('keeps the names of the tabs whole in both languages at 320 px', () => {
     // Seen on a real page: "Einrichtung" broke inside the word at 360 px.
-    const tab = STYLE.match(/\[role='tab'\]\s*{([^}]*)}/)[1];
+    const tab = STYLE.match(/\.tabs button\s*{([^}]*)}/)[1];
     expect(tab).not.toMatch(/overflow-wrap:\s*anywhere/);
     expect(tab).not.toMatch(/word-break:\s*break-all/);
-    expect(tab).not.toMatch(/text-transform:\s*uppercase/);
-    expect(tab).toMatch(/white-space:\s*nowrap/);
-    // Four names at 14 px, about 8 px a letter at most, plus padding, fit
-    // 360 px in both languages.
+    expect(STYLE).not.toMatch(/text-transform:\s*uppercase/);
+    expect(DESIGN).toMatch(/\.tabs button \{[^}]*white-space: nowrap/);
+    // On a narrow screen the four tabs share the width equally: 80 px each
+    // at 320 px, 12 px type, about 7 px a letter at most.
+    expect(DESIGN).toMatch(/\.narrow \.tabs button \{ flex: 1; min-width: 0;[^}]*font-size: 12px/);
     for (const texts of Object.values(TEXTS)) {
-      const letters = Object.values(texts.tabs).join('').length;
-      expect(letters * 8 + TABS.length * 4).toBeLessThanOrEqual(360);
+      for (const name of Object.values(texts.tabs)) expect(name.length * 7, name).toBeLessThanOrEqual(320 / TABS.length);
     }
+  });
+
+  it('hides nothing at the end of the page behind the bar at the bottom', () => {
+    // The bar is a row of the frame below the content, not laid over it, and
+    // only the content scrolls.
+    expect(DESIGN).toMatch(/\.narrow \.frame \{ grid-template: "brand" auto "content" 1fr "tabs" auto/);
+    expect(DESIGN).toMatch(/\.content \{\s*grid-area: content; overflow: auto;/);
+    expect(STYLE).toMatch(/:host\s*{[^}]*height:\s*100%/);
+    expect(STYLE).toMatch(/\.design\s*{[^}]*height:\s*100%/);
   });
 });
 
@@ -261,7 +346,7 @@ describe('today: the slider', () => {
     expect(panel.uses[0].text).toBe('Tablet: 15 min');
     expect(panel.uses[1].text).toBe('Pocket money: €0.75');
     const de = todayModel(parentView(), { ...INITIAL_STATE, nuces: 3 }, TEXTS.de, 'de').panel;
-    expect(de.uses[1].text).toMatch(/^Taschengeld: 0,75\s€$/);
+    expect(de.uses[1].text).toMatch(/^Sackgeld: 0,75\s€$/);
   });
 });
 
@@ -297,7 +382,7 @@ describe('today: without a tablet', () => {
     expect(timeRunning(limit)).toBe(false);
     expect(cardFacts(limit, en, 'en')[1].value).toBe('25 min');
     expect(todayModel(parentView([limit]), INITIAL_STATE, en, 'en').panel.stop).toBeNull();
-    expect(summaryText([limit], en, 'en')).toBe('No tablet time is running. Every child has Nuces.');
+    expect(summaryText([limit], en, 'en')).toBe('No tablet time is running.');
     expect(timeRunning(alex())).toBe(true);
   });
 });
@@ -347,14 +432,88 @@ describe('today: lock and unlock', () => {
   });
 });
 
-describe('today: the sentence on top', () => {
-  it('says what runs and who needs attention', () => {
+describe('today: the status field', () => {
+  it('says in its second line what runs and who has no Nuces', () => {
     expect(summaryText([alex(), mia({ balance: 0 })], en, 'en')).toBe(
       'Tablet time is running for Alex. No Nuces left: Mia.',
     );
-    expect(summaryText([mia()], en, 'en')).toBe('Every child has Nuces.');
+    // A child without Nuces is normal: the second line, not Needs you.
+    expect(summaryText([mia()], en, 'en')).toBe('');
     const idle = alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } });
-    expect(summaryText([idle, mia()], en, 'en')).toBe('No tablet time is running. Every child has Nuces.');
+    expect(summaryText([idle, mia()], en, 'en')).toBe('No tablet time is running.');
+  });
+});
+
+describe('today: how things are, and what needs you', () => {
+  const silent = (over = {}) =>
+    alex({ tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null }, ...over });
+
+  it('says All is well, with what runs in the second line', () => {
+    const model = todayModel(parentView(), INITIAL_STATE, en, 'en');
+    expect(model.status).toEqual({
+      tone: 'ok',
+      symbol: 'check',
+      title: 'All is well',
+      line: 'Tablet time is running for Alex.',
+    });
+    expect(model.needs).toBeNull();
+  });
+
+  it('names a tablet that gives no values under Needs you, for parents only', () => {
+    expect(givesNoValues(silent())).toBe(true);
+    expect(givesNoValues(alex())).toBe(false);
+    expect(givesNoValues(mia())).toBe(false); // no tablet is not a tablet without values
+    const model = todayModel(parentView([silent(), mia()]), INITIAL_STATE, en, 'en');
+    expect(model.status.tone).toBe('notice');
+    expect(model.status.title).toBe(en.today.needsSomething);
+    expect(model.needs.title).toBe('Needs you');
+    expect(model.needs.items).toEqual([
+      {
+        id: 'alex',
+        letter: 'A',
+        color: childColor(0),
+        title: 'The tablet of Alex gives no values',
+        line: en.today.noValuesWhy,
+        action: { text: 'Open Family Link', path: FAMILY_LINK_PATH },
+      },
+    ]);
+    const child = todayModel({ parent: false, children: [silent()], nux: NUX }, INITIAL_STATE, en, 'en');
+    expect(child.needs).toBeNull();
+    expect(child.status.tone).toBe('ok');
+  });
+
+  it('says since when the data is old, and keeps it', () => {
+    const since = new Date(2027, 0, 1, 17, 30);
+    const status = statusModel([alex()], [], en, 'en', since);
+    expect(status.tone).toBe('notice');
+    expect(status.title).toBe(`Not updated since ${formatClock(since.toISOString(), 'en')}`);
+    expect(staleSince(null, Date.now())).toBeNull();
+    expect(staleSince(1000, 1000 + STALE_AFTER)).toBeNull();
+    expect(staleSince(1000, 1001 + STALE_AFTER)).toEqual(new Date(1000));
+  });
+
+  it('marks a child with its first letter', () => {
+    expect(letterOf('alex')).toBe('A');
+    expect(letterOf('Émile')).toBe('É');
+    expect(letterOf('')).toBe('?');
+  });
+
+  it('never writes unknown as 0 or empty on the card', () => {
+    const card = todayModel(parentView([silent()]), INITIAL_STATE, en, 'en').cards[0];
+    expect(card.timeLeft.value).toBe('unknown');
+    expect(card.lines).toEqual(['Screen time today: unknown', 'Bedtime: unknown']);
+    expect(card.bar).toBeNull();
+    expect(card.locked).toBeNull();
+  });
+});
+
+describe('words', () => {
+  it('says du and Sackgeld in German, and ss instead of ß', () => {
+    const german = leafKeys(TEXTS.de).map((key) => key.split('.').reduce((obj, part) => obj[part], TEXTS.de));
+    for (const text of german) {
+      expect(text).not.toMatch(/Taschengeld|ß|\bSie\b|\bIhr(e|en)?\b/);
+    }
+    expect(TEXTS.de.today.usePocketMoney).toMatch(/^Sackgeld/);
   });
 });
 
@@ -369,11 +528,13 @@ describe('today: only parents get controls', () => {
   });
 
   it('knows loading, not loaded and no children', () => {
-    expect(todayModel(undefined, INITIAL_STATE, en, 'en').message).toBe(en.today.loading);
-    expect(todayModel(null, INITIAL_STATE, en, 'en').message).toBe(en.today.notLoaded);
-    expect(todayModel({ parent: true, children: [], nux: NUX }, INITIAL_STATE, en, 'en').message).toBe(
-      en.today.noChildren,
-    );
+    expect(todayModel(undefined, INITIAL_STATE, en, 'en')).toEqual({ loading: true });
+    // Empty: one sentence and one button that leads on.
+    const settings = { text: en.today.openSettings, path: SETTINGS_PATH };
+    expect(todayModel(null, INITIAL_STATE, en, 'en')).toEqual({ empty: { text: en.today.notLoaded, action: settings } });
+    expect(todayModel({ parent: true, children: [], nux: NUX }, INITIAL_STATE, en, 'en')).toEqual({
+      empty: { text: en.today.noChildren, action: settings },
+    });
   });
 });
 
@@ -428,7 +589,7 @@ describe('today: the formats of the user', () => {
       TEXTS.de,
       { language: 'de', number_format: 'comma_decimal' },
     ).panel;
-    expect(panel.uses[1].text).toBe('Taschengeld: €0.75');
+    expect(panel.uses[1].text).toBe('Sackgeld: €0.75');
   });
 
   it('writes times as set in Home Assistant', () => {
@@ -449,85 +610,33 @@ describe('today: the formats of the user', () => {
   });
 });
 
-// A DOM just big enough for TodayView: elements, children, attributes, clicks.
-class FakeElement {
-  constructor(tag) {
-    this.tagName = tag.toUpperCase();
-    this.children = [];
-    this.attributes = {};
-    this.dataset = {};
-    this.listeners = {};
-    this.hidden = false;
-    this.disabled = false;
-    this.textContent = '';
-    this.parent = null;
-    this.style = { setProperty: (key, value) => (this.style[key] = value) };
-  }
-  append(...nodes) {
-    for (const node of nodes) {
-      node.remove();
-      node.parent = this;
-      this.children.push(node);
-    }
-  }
-  insertBefore(node, ref) {
-    node.remove();
-    node.parent = this;
-    const index = ref ? this.children.indexOf(ref) : -1;
-    if (index < 0) this.children.push(node);
-    else this.children.splice(index, 0, node);
-  }
-  remove() {
-    if (!this.parent) return;
-    this.parent.children.splice(this.parent.children.indexOf(this), 1);
-    this.parent = null;
-  }
-  replaceChildren(...nodes) {
-    for (const child of [...this.children]) child.remove();
-    this.append(...nodes);
-  }
-  setAttribute(key, value) {
-    this.attributes[key] = String(value);
-  }
-  getAttribute(key) {
-    return this.attributes[key] ?? null;
-  }
-  addEventListener(type, listener) {
-    (this.listeners[type] ??= []).push(listener);
-  }
-  click() {
-    if (!this.disabled) for (const listener of this.listeners.click ?? []) listener();
-  }
-  focus() {
-    globalThis.document.activeElement = this;
-  }
-  *visible() {
-    if (this.hidden) return;
-    yield this;
-    for (const child of this.children) yield* child.visible();
-  }
-}
-
 describe('today: the view in a page', () => {
   let calls;
   let answers;
 
   beforeEach(() => {
-    globalThis.document = { createElement: (tag) => new FakeElement(tag) };
+    globalThis.document = fakeDocument();
     calls = [];
     answers = [];
+    led = [];
   });
   afterEach(() => {
     delete globalThis.document;
+    vi.useRealTimers();
   });
 
-  const mount = (view) => {
+  let led;
+  const mount = (view, { memory = {}, narrow = false, since = null } = {}) => {
     const container = new FakeElement('section');
-    const today = new TodayView(container, (msg) => {
-      calls.push(msg);
-      return new Promise((resolve, reject) => answers.push({ resolve, reject }));
-    });
-    today.update(view, en, 'en');
+    const today = new TodayView(
+      container,
+      (msg) => {
+        calls.push(msg);
+        return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+      },
+      { memory, navigate: (action) => led.push(action), icon: '/icon.svg' },
+    );
+    today.update(view, en, 'en', { narrow, since });
     return today;
   };
   const buttons = (today) => [...today.root.visible()].filter((el) => el.tagName === 'BUTTON');
@@ -535,9 +644,13 @@ describe('today: the view in a page', () => {
   const statuses = (root) => [...root.visible()].filter((el) => el.getAttribute('role') === 'status');
   // The one status line that says something.
   const status = (today) => statuses(today.root).find((el) => el.textContent) ?? { textContent: '', dataset: {} };
-  const panelOf = (today) => [...today.root.visible()].find((el) => el.tagName === 'SECTION');
+  const panelOf = (today) =>
+    [...today.root.visible()].find((el) => el.tagName === 'SECTION' && el.className.includes('use'));
   const cardOf = (today, name) =>
-    [...today.root.visible()].find((el) => el.tagName === 'LI' && el.children[0].children[1].textContent === name);
+    [...today.root.visible()].find(
+      (el) => el.tagName === 'ARTICLE' && [...el.visible()].some((c) => c.tagName === 'H3' && c.textContent === name),
+    );
+  const texts = (el) => [...el.visible()].map((c) => c.textContent).filter(Boolean);
   const off = (el) => el.getAttribute('aria-disabled') === 'true';
   const slider = (today) => [...today.root.visible()].find((el) => el.tagName === 'INPUT');
   const slide = (today, value) => {
@@ -555,7 +668,7 @@ describe('today: the view in a page', () => {
     expect(today.root.getAttribute('aria-busy')).toBe('true');
     // Everything that changes something for Alex is off while it runs;
     // Mia is not held up (ADR-0005: one release per child).
-    expect(buttons(today).filter((el) => !off(el)).map((el) => el.textContent)).toEqual(['Use', '−1', '+1', 'Use']);
+    expect(buttons(today).filter((el) => !off(el)).map((el) => el.textContent)).toEqual(['Use', '−', '+', 'Use']);
 
     answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
     await settle();
@@ -578,6 +691,8 @@ describe('today: the view in a page', () => {
     expect(calls).toEqual([]);
     const yes = buttonNamed(today, 'Pay out');
     expect(globalThis.document.activeElement).toBe(yes);
+    // The question stands in place of the buttons.
+    expect(buttonNamed(today, 'Pocket money: €0.25')).toBeUndefined();
     yes.click();
     expect(calls).toEqual([{ type: 'lares/book', child: 'alex', use: 'pay_out', nuces: 1 }]);
     answers[0].resolve({ nuces: 1, balance: 9, money: 0.25, value: 0.25 });
@@ -596,7 +711,7 @@ describe('today: the view in a page', () => {
 
   it('gives and takes one Nux from a card, and Use picks the child', () => {
     const today = mount(parentView());
-    const [, mias] = buttons(today).filter((el) => el.textContent === '+1');
+    const [, mias] = buttons(today).filter((el) => el.textContent === '+');
     mias.click();
     expect(calls).toEqual([{ type: 'lares/book', child: 'mia', use: 'give', nuces: 1 }]);
     answers[0].resolve({ balance: 5 });
@@ -666,7 +781,7 @@ describe('today: the view in a page', () => {
 
   it('answers on the card for the buttons of a card', async () => {
     const today = mount(parentView());
-    const mias = buttons(today).filter((el) => el.textContent === '+1')[1];
+    const mias = buttons(today).filter((el) => el.textContent === '+')[1];
     mias.click();
     const card = cardOf(today, 'Mia');
     expect(card.children.at(-1).getAttribute('role')).toBe('status');
@@ -677,9 +792,9 @@ describe('today: the view in a page', () => {
     expect(statuses(panelOf(today)).every((el) => !el.textContent)).toBe(true);
   });
 
-  it('keeps the focus on +1 while it books, and takes no second click meanwhile', async () => {
+  it('keeps the focus on + while it books, and takes no second click meanwhile', async () => {
     const today = mount(parentView());
-    const give = buttons(today).find((el) => el.textContent === '+1');
+    const give = buttons(today).find((el) => el.textContent === '+');
     give.focus();
     give.click();
     // A disabled button loses the keyboard focus; this one only says it is off.
@@ -700,8 +815,8 @@ describe('today: the view in a page', () => {
     const sam = alex({ id: 'sam', name: 'Sam', color: 1 });
     const today = mount(parentView([alex(), sam]));
     buttonNamed(today, 'Tablet: 5 min').click();
-    const [, samsTake] = buttons(today).filter((el) => el.textContent === '−1');
-    const [, samsGive] = buttons(today).filter((el) => el.textContent === '+1');
+    const [, samsTake] = buttons(today).filter((el) => el.textContent === '−');
+    const [, samsGive] = buttons(today).filter((el) => el.textContent === '+');
     samsTake.click();
     answers[1].resolve({ balance: 9 });
     await settle();
@@ -717,7 +832,7 @@ describe('today: the view in a page', () => {
     buttonNamed(today, 'Tablet: 5 min').click();
     expect(calls[3]).toEqual({ type: 'lares/release', child: 'sam', nuces: 1 });
     // Alex stays busy until the answer.
-    const [alexGive] = buttons(today).filter((el) => el.textContent === '+1');
+    const [alexGive] = buttons(today).filter((el) => el.textContent === '+');
     alexGive.click();
     expect(calls.length).toBe(4);
   });
@@ -784,6 +899,119 @@ describe('today: the view in a page', () => {
     await settle();
     expect(status(today).textContent).toBe(fill(en.today.unknownIfBooked, { name: 'Alex' }));
     expect(status(today).textContent).not.toContain(en.errors.other);
+  });
+
+  it('puts the status field first, then Needs you, then the children, then the slider', () => {
+    const quiet = alex({ id: 'sam', name: 'Sam', tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null } });
+    const today = mount(parentView([alex(), quiet]));
+    const shown = today.root.children.filter((el) => !el.hidden).map((el) => el.className);
+    expect(shown).toEqual(['status notice', 'box needs', 'kids', 'box use']);
+    expect(texts(today.root.children.find((el) => el.className === 'box needs'))).toContain(en.today.noValues.replace('{name}', 'Sam'));
+    expect(today.needsCount).toBe(1);
+  });
+
+  it('shows a box per child: letter, name, the balance as the one big number, − and + beside it', () => {
+    const today = mount(parentView());
+    const card = cardOf(today, 'Alex');
+    const shown = [...card.visible()];
+    expect(shown.find((el) => el.className === 'person').textContent).toBe('A');
+    expect(shown.find((el) => el.className === 'person').style['--person']).toBe(childColor(0));
+    const amount = shown.find((el) => el.className === 'amount');
+    expect(amount.children.map((el) => el.textContent || el.className)).toEqual(['−', 'balance', '+']);
+    expect(shown.filter((el) => el.className === 'number').map((el) => el.textContent)).toEqual(['10']);
+    // Time left with a bar; screen time and bedtime as small lines.
+    expect(texts(card)).toContain('Screen time today: 1 h 5 min');
+    expect(texts(card)).toContain('Bedtime: unknown');
+    // Use is the main button, the one filled button of the box.
+    const main = shown.filter((el) => el.tagName === 'BUTTON' && el.className.includes('main'));
+    expect(main.map((el) => el.textContent)).toEqual(['Use']);
+  });
+
+  it('draws a bar only when the length of the running release is known', () => {
+    expect(barShare({ time_left: 15, ends_at: ENDS, length: 30 })).toBe(0.5);
+    expect(barShare({ time_left: 40, ends_at: ENDS, length: 30 })).toBe(1);
+    expect(barShare({ time_left: 15, ends_at: ENDS, length: null })).toBeNull();
+    expect(barShare({ time_left: 15, ends_at: null, length: 30 })).toBeNull();
+    expect(barShare({ time_left: null, ends_at: ENDS, length: 30 })).toBeNull();
+    const today = mount(parentView([alex({ tablet: { ...alex().tablet, length: 50 } })]));
+    const bar = [...cardOf(today, 'Alex').visible()].find((el) => el.className === 'bar');
+    expect(bar.children[0].style.width).toBe('50%');
+    const unknown = mount(parentView([alex()]));
+    expect([...cardOf(unknown, 'Alex').visible()].some((el) => el.className === 'bar')).toBe(false);
+  });
+
+  it('says locked with a lock, never by colour alone', () => {
+    const today = mount(parentView([locked(true)]));
+    const mark = [...cardOf(today, 'Alex').visible()].find((el) => el.className === 'small locked');
+    expect(mark.children[0].tagName).toBe('SVG');
+    expect(mark.children[1].textContent).toBe('locked');
+    const open = mount(parentView([locked(false)]));
+    expect([...cardOf(open, 'Alex').visible()].some((el) => el.className === 'small locked')).toBe(false);
+  });
+
+  it('turns the pressed button while it runs', async () => {
+    const today = mount(parentView());
+    const release = buttonNamed(today, 'Tablet: 5 min');
+    release.click();
+    expect(release.dataset.busy).toBe('true');
+    expect(buttonNamed(today, 'Pocket money: €0.25').dataset.busy).toBe('false');
+    answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
+    await settle();
+    expect(release.dataset.busy).toBe('false');
+  });
+
+  it('puts the slider below the children on a wide screen, below the chosen child on a narrow one', () => {
+    const wide = mount(parentView());
+    expect(wide.root.children.at(-1)).toBe(panelOf(wide));
+    const narrow = mount(parentView(), { narrow: true });
+    const kids = narrow.root.children.find((el) => el.className === 'kids');
+    expect(kids.children.map((el) => el.dataset.child ?? 'use')).toEqual(['alex', 'use', 'mia']);
+    buttons(narrow).filter((el) => el.textContent === 'Use')[1].click();
+    expect(kids.children.map((el) => el.dataset.child ?? 'use')).toEqual(['alex', 'mia', 'use']);
+  });
+
+  it('keeps the chosen child and the slider when the page is built again', () => {
+    const memory = {};
+    const first = mount(parentView([alex(), alex({ id: 'sam', name: 'Sam' })]), { memory });
+    buttons(first).filter((el) => el.textContent === 'Use')[1].click();
+    slide(first, 3);
+    const again = mount(parentView([alex(), alex({ id: 'sam', name: 'Sam' })]), { memory });
+    expect(panelOf(again).children[0].textContent).toBe('Use for Sam');
+    expect(slider(again).value).toBe('3');
+  });
+
+  it('shows nothing for the first second while loading, then grey shapes', () => {
+    vi.useFakeTimers();
+    const today = mount(undefined);
+    const placeholder = today.root.children[0];
+    expect(placeholder.className).toBe('placeholder');
+    expect(placeholder.hidden).toBe(true);
+    vi.advanceTimersByTime(LOADING_DELAY - 1);
+    expect(placeholder.hidden).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(placeholder.hidden).toBe(false);
+    today.update(parentView(), en, 'en');
+    expect(placeholder.hidden).toBe(true);
+  });
+
+  it('shows the colour icon, one sentence and one button that leads on when empty', () => {
+    const today = mount(null);
+    const empty = today.root.children.find((el) => el.className === 'empty box');
+    expect(empty.hidden).toBe(false);
+    expect(empty.children.map((el) => el.tagName)).toEqual(['IMG', 'P', 'BUTTON']);
+    expect(empty.children[0].src).toBe('/icon.svg');
+    expect(empty.children[1].textContent).toBe(en.today.notLoaded);
+    empty.children[2].click();
+    expect(led).toEqual([{ text: en.today.openSettings, path: SETTINGS_PATH }]);
+  });
+
+  it('keeps old data and says since when', () => {
+    const since = new Date(2027, 0, 1, 17, 30);
+    const today = mount(parentView(), { since });
+    const status = today.root.children.find((el) => el.className.startsWith('status'));
+    expect(status.className).toBe('status notice');
+    expect(texts(status)).toContain(`Not updated since ${formatClock(since.toISOString(), 'en')}`);
+    expect(cardOf(today, 'Alex')).toBeDefined();
   });
 
   it('writes names as text', () => {

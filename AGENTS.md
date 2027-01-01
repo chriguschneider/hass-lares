@@ -151,7 +151,8 @@ custom_components/lares/
 ├── diagnostics.py       # counts and settings, no names
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
-│   └── lares-page.js    # the page: plain ES modules, no build step
+│   ├── lares-page.js    # the page: plain ES modules, no build step
+│   └── design.js        # design.css of the family, unchanged
 ├── brand/               # icon.png, icon@2x.png
 ├── strings.json / translations/
 └── manifest.json
@@ -271,8 +272,9 @@ Lessons from real integrations; several shipped with every test green.
 
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
-with its modules `page-today.js`, `style.js` and `texts.js`. It ships in the release zip with
-the integration. They are plain ES modules with **no build step**: the
+with its modules `page-today.js`, `page-activity.js`, `design.js`, `style.js`,
+`symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
+release zip with the integration. They are plain ES modules with **no build step**: the
 committed files are what browsers run. The root `package.json` exists only
 for the page's tests (vitest); nothing from npm is shipped.
 
@@ -297,9 +299,21 @@ for the page's tests (vitest); nothing from npm is shipped.
   `tests/page.test.js`).
 - **Untrusted text.** The page writes text with `textContent`, never
   `innerHTML`; `tests/page.test.js` looks for it.
+- **The design of the family.** The page follows
+  [the rules](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md)
+  that all extensions of the family share. `design.js` is their
+  [`design.css`](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/design.css)
+  unchanged, with the source and the commit in its first line;
+  `tests/page.test.js` compares it with a stored hash. A new version is
+  copied in whole, never edited here. What Lares adds or does differently
+  goes in `style.js`.
+- **Symbols.** `symbols.js` draws them inline, with the paths of Material
+  Design Icons as `hass_frontend` ships them (`tests/test_page.py` compares);
+  `ha-icon` and `ha-menu-button` are not a public interface.
 - **Texts and themes.** Every text is in `texts.js`, English and German with
-  the same keys. Colours come only from the theme variables of Home
-  Assistant; nothing is wider than 360 px.
+  the same keys; German says *du*, *Sackgeld* and writes *ss*. Colours come
+  only from the theme variables of Home Assistant and from `design.js`;
+  nothing is wider than 320 px.
 - **Changelog: say what the user must do.** Every changelog entry that
   changes the page or Python ends with *requires restart*: the fingerprint is
   computed when the entry is set up, so new page files reach the browser only

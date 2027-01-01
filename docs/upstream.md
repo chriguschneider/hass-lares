@@ -33,6 +33,18 @@ to tell a lost connection from an error of the server.
   lost"}}` (home-assistant-js-websocket, `_handleClose`). A command sent while
   disconnected is rejected with the number `3`. An error of the server rejects with
   its `error` object, `{code, message}`.
+- **The sidebar opens** when an element fires the event `hass-toggle-menu`
+  (bubbling, composed): the app listens for it (`app.*.js`). The page uses its
+  own menu button for it, as `ha-menu-button` is not a public interface.
+- **Dark or light:** `hass.themes.darkMode` is `true` while the dark theme is
+  shown.
+- **The page of an integration** is `/config/integrations/integration/<domain>`
+  (the frontend links to it so, for example for `bluetooth`); the page links
+  to it for `lares` and for `familylink`.
+- **Symbols:** the frontend ships the paths of Material Design Icons in
+  `static/mdi/*.json`, each a map of the name without `mdi:` to the path of a
+  24 × 24 drawing. `frontend/symbols.js` copies the ones the page needs;
+  `tests/test_page.py` compares them.
 
 ## Google Family Link through HAFamilyLink
 

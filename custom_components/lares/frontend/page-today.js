@@ -1,26 +1,41 @@
-// The tab Today (ADR-0006): a sentence on how things are, a card per child,
-// and for parents one slider with a button per use.
+// The tab Today (ADR-0006), in the order of the family design: the status
+// field, what needs a parent, a box per child, and for parents one slider
+// with a button per use.
 //
 // todayModel() decides everything that is shown from the view the server
 // sent (ADR-0004) and the local state; TodayView only puts it into the DOM.
 // So every rule can be tested in Node, without a browser.
 
+import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
-// A colour per place in the family, from the theme of Home Assistant. Never
-// the only sign: the name always stands next to it.
-const CHILD_COLORS = [
-  '--blue-color',
-  '--orange-color',
-  '--green-color',
-  '--purple-color',
-  '--pink-color',
-  '--teal-color',
+// Pages of Home Assistant an empty state or an entry of Needs you leads to
+// (docs/upstream.md, "The frontend of Home Assistant").
+export const SETTINGS_PATH = '/config/integrations/integration/lares';
+export const FAMILY_LINK_PATH = '/config/integrations/integration/familylink';
+
+// The ten colours for people of the design rules, all dark enough for white
+// text. Never the only sign: the name always stands next to it.
+export const CHILD_COLORS = [
+  '#C2185B',
+  '#C62828',
+  '#D84315',
+  '#B26A00',
+  '#2E7D32',
+  '#00796B',
+  '#1565C0',
+  '#5E4BB5',
+  '#6D4C41',
+  '#546E7A',
 ];
 
+// Neighbours in the list look alike, so children that follow each other are
+// spread through this order (the first three: pink, teal, violet).
+const COLOR_ORDER = [0, 5, 7, 3, 6, 1, 4, 2, 8, 9];
+
 export function childColor(index) {
-  const name = CHILD_COLORS[Math.abs(Number(index) || 0) % CHILD_COLORS.length];
-  return `var(${name}, var(--primary-color))`;
+  const place = Math.abs(Number(index) || 0) % CHILD_COLORS.length;
+  return CHILD_COLORS[COLOR_ORDER[place]];
 }
 
 export function nucesText(n, texts) {
@@ -175,7 +190,10 @@ export function cardFacts(child, texts, locale) {
   return facts;
 }
 
-/** One line on how things are, and what needs attention. */
+/**
+ * The second line of the status field: what runs, and who has no Nuces. A
+ * child without Nuces is normal, not something that needs a parent.
+ */
 export function summaryText(children, texts, locale) {
   const t = texts.today;
   const parts = [];
@@ -188,8 +206,63 @@ export function summaryText(children, texts, locale) {
     );
   }
   const empty = children.filter((child) => sliderMax(child.balance) < 1).map((child) => child.name);
-  parts.push(empty.length ? fill(t.summaryEmpty, { names: formatList(empty, locale) }) : t.summaryFine);
+  if (empty.length) parts.push(fill(t.summaryEmpty, { names: formatList(empty, locale) }));
   return parts.join(' ');
+}
+
+/** The first letter of a name, for the round mark of a child. */
+export function letterOf(name) {
+  return (Array.from(String(name ?? '').trim())[0] ?? '?').toLocaleUpperCase();
+}
+
+/**
+ * The share of the running release that is left, 0 to 1; null without a
+ * release or when its length is not known, so no bar is drawn at all.
+ */
+export function barShare(tablet) {
+  const length = Number(tablet?.length);
+  if (!tablet?.ends_at || !(length > 0) || tablet.time_left === null || tablet.time_left === undefined) {
+    return null;
+  }
+  return Math.min(1, Math.max(0, tablet.time_left / length));
+}
+
+/** A tablet that says nothing at all: every value unknown. */
+export function givesNoValues(child) {
+  const tablet = child?.tablet;
+  if (!tablet) return false;
+  return ['time_left', 'ends_at', 'screen_time_today', 'bedtime', 'locked'].every(
+    (key) => tablet[key] === null || tablet[key] === undefined,
+  );
+}
+
+/** The entries of Needs you, for a parent: tablets that give no values. */
+export function needsModel(children, texts) {
+  const t = texts.today;
+  return children.filter(givesNoValues).map((child) => ({
+    id: child.id,
+    letter: letterOf(child.name),
+    color: childColor(child.color),
+    title: fill(t.noValues, { name: child.name }),
+    line: t.noValuesWhy,
+    action: { text: t.openFamilyLink, path: FAMILY_LINK_PATH },
+  }));
+}
+
+/**
+ * The status field: how things are in one sentence, and the second line.
+ * ``since`` is the time of the last view when it is old; then the status says
+ * so, and what is shown stays.
+ */
+export function statusModel(children, needs, texts, locale, since) {
+  const t = texts.today;
+  const line = summaryText(children, texts, locale);
+  if (since) {
+    const time = formatClock(since instanceof Date ? since.toISOString() : since, locale);
+    return { tone: 'notice', symbol: 'clock-alert-outline', title: fill(t.stale, { time }), line };
+  }
+  if (needs.length) return { tone: 'notice', symbol: 'alert-circle-outline', title: t.needsSomething, line };
+  return { tone: 'ok', symbol: 'check', title: t.allWell, line };
 }
 
 // Commands on a card answer on the card, those of the panel in the panel:
@@ -222,27 +295,46 @@ function statusAt(state, childId, place) {
 
 /**
  * Everything the tab shows, from the server's view (undefined while loading,
- * null while Lares is not loaded) and the local state.
+ * null while Lares is not loaded), the local state, and the time of the last
+ * view when it is old (``since``).
  */
-export function todayModel(view, state, texts, locale) {
+export function todayModel(view, state, texts, locale, since = null) {
   const t = texts.today;
-  if (view === undefined) return { message: t.loading };
-  if (view === null) return { message: t.notLoaded };
+  if (view === undefined) return { loading: true };
+  const settings = { text: t.openSettings, path: SETTINGS_PATH };
+  if (view === null) return { empty: { text: t.notLoaded, action: settings } };
   const children = view.children ?? [];
-  if (!children.length) return { message: t.noChildren };
+  if (!children.length) return { empty: { text: t.noChildren, action: settings } };
 
   // Controls only for a parent, as the server says; the server checks again.
   const parent = view.parent === true;
+  const needs = parent ? needsModel(children, texts) : [];
   const chosen = parent ? (children.find((c) => c.id === state.chosen) ?? children[0]) : null;
   const cards = children.map((child) => {
     const lock = lockKind(child);
     const busy = isBusy(state, child.id);
+    const facts = cardFacts(child, texts, locale);
+    const fact = (key) => facts.find((f) => f.key === key) ?? null;
     return {
       id: child.id,
       name: child.name,
+      letter: letterOf(child.name),
       color: childColor(child.color),
-      facts: cardFacts(child, texts, locale),
+      facts,
+      balance: {
+        number: numberFormat(locale).format(child.balance),
+        unit: child.balance === 1 || child.balance === -1 ? t.unitOne : t.unitOther,
+        label: fact('balance').value,
+      },
+      timeLeft: fact('timeLeft'),
+      bar: barShare(child.tablet),
+      lines: [fact('screenTime'), fact('bedtime')]
+        .filter(Boolean)
+        .map((f) => fill(t.fact, { label: f.label, value: f.value })),
+      locked: child.tablet?.locked === true ? t.locked : null,
       chosen: child === chosen,
+      // The button that was pressed turns while its command runs.
+      pressed: parent ? (state.busy?.[child.id] ?? null) : null,
       controls: parent
         ? {
             take: { text: t.take, label: fill(t.takeLabel, { name: child.name }), disabled: busy },
@@ -262,7 +354,8 @@ export function todayModel(view, state, texts, locale) {
     };
   });
   return {
-    summary: summaryText(children, texts, locale),
+    status: statusModel(children, needs, texts, locale, since),
+    needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
     panel: parent ? panelModel(chosen, view.nux ?? {}, state, texts, locale) : null,
     busy: children.some((child) => isBusy(state, child.id)),
@@ -317,6 +410,7 @@ function panelModel(child, nux, state, texts, locale) {
     // An old answer does not stand under the question.
     status: confirm ? null : statusAt(state, child.id, 'panel'),
     busy,
+    pressed: state.busy?.[child.id] ?? null,
   };
 }
 
@@ -467,13 +561,17 @@ export function commandMessage(kind, childId, nuces) {
 
 // -- the DOM ----------------------------------------------------------------
 
-function element(tag, className) {
+// Nothing for the first second, then quiet grey shapes (the family design):
+// a quick answer does not flash.
+export const LOADING_DELAY = 1000;
+
+export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;
   return el;
 }
 
-function button(className, onClick) {
+export function button(className, onClick) {
   const el = element('button', className);
   el.type = 'button';
   el.addEventListener('click', () => {
@@ -483,45 +581,135 @@ function button(className, onClick) {
 }
 
 // Off without `disabled`: a disabled button loses the keyboard focus, and
-// the focus must stay where the parent pressed (-1 and +1 in a row).
-function setOff(el, off) {
+// the focus must stay where the parent pressed (+ and − in a row).
+export function setOff(el, off) {
   el.setAttribute('aria-disabled', String(Boolean(off)));
 }
 
-function statusLine() {
+// The button that was pressed turns while its command runs; style.js draws it.
+function setBusy(el, busy) {
+  el.dataset.busy = String(Boolean(busy));
+}
+
+function answerLine() {
   // Polite: the result of a release may take half a minute to come.
-  const el = element('p', 'status');
+  const el = element('p', 'answer');
   el.setAttribute('role', 'status');
   return el;
 }
 
-function showStatus(el, status) {
+function showAnswer(el, status) {
   el.textContent = status?.text ?? '';
   el.dataset.tone = status?.tone ?? '';
 }
 
+/** Grey shapes while loading, shown only after LOADING_DELAY. */
+export class Placeholder {
+  constructor(shapes) {
+    this.el = element('div', 'placeholder');
+    this.el.hidden = true;
+    this.el.setAttribute('aria-busy', 'true');
+    for (const shape of shapes) this.el.append(element('div', `loading ${shape}`));
+    this._timer = null;
+  }
+
+  show(loading, label) {
+    this.el.setAttribute('aria-label', label ?? '');
+    if (!loading) {
+      clearTimeout(this._timer);
+      this._timer = null;
+      this.el.hidden = true;
+      return;
+    }
+    if (this._timer || !this.el.hidden) return;
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      this.el.hidden = false;
+    }, LOADING_DELAY);
+  }
+}
+
+/** Empty: the colour icon, one sentence, one button that leads on. */
+export class EmptyState {
+  constructor(icon, navigate) {
+    this.el = element('div', 'empty box');
+    const img = element('img');
+    img.alt = '';
+    if (icon) img.src = icon;
+    this._text = element('p');
+    this._action = button('button main', () => {
+      if (this._target) navigate?.(this._target);
+    });
+    this.el.append(img, this._text, this._action);
+  }
+
+  show(empty) {
+    this.el.hidden = !empty;
+    if (!empty) return;
+    this._text.textContent = empty.text;
+    this._target = empty.action ?? null;
+    this._action.hidden = !empty.action;
+    this._action.textContent = empty.action?.text ?? '';
+  }
+}
+
 /**
  * The tab in a container. ``callWS`` sends a command and resolves with its
- * result or rejects, as ``hass.callWS`` does.
+ * result or rejects, as ``hass.callWS`` does. ``options``: ``navigate`` for
+ * the buttons that lead on, ``icon`` the address of the colour icon, and
+ * ``memory``, an object that outlives the view, so the chosen child and the
+ * slider survive when Home Assistant builds the page again.
  */
 export class TodayView {
-  constructor(container, callWS) {
+  constructor(container, callWS, options = {}) {
     this._callWS = callWS;
-    this._state = { ...INITIAL_STATE };
+    this._navigate = options.navigate;
+    this._memory = options.memory ?? {};
+    const saved = this._memory.today ?? {};
+    this._state = { ...INITIAL_STATE, chosen: saved.chosen ?? null, nuces: saved.nuces ?? 1 };
     this._cards = new Map();
+    this._narrow = false;
+    this._since = null;
 
-    this.root = element('div', 'today');
-    this._message = element('p', 'empty');
-    this._summary = element('p', 'summary');
-    this._list = element('ul', 'cards');
+    this.root = element('div', 'view today');
+    this._placeholder = new Placeholder(['status', 'child', 'child', 'child']);
+    this._empty = new EmptyState(options.icon, this._navigate);
+    this._buildStatus();
+    this._buildNeeds();
+    this._kids = element('div', 'kids');
     this._buildPanel();
-    this.root.append(this._message, this._summary, this._list, this._panel);
+    this.root.append(this._placeholder.el, this._empty.el, this._status, this._needs, this._kids, this._panel);
     container.append(this.root);
   }
 
+  /** The number of entries under Needs you, for the tab. */
+  get needsCount() {
+    return this._model?.needs?.items.length ?? 0;
+  }
+
+  _buildStatus() {
+    this._status = element('div', 'status');
+    this._statusMark = element('span', 'mark');
+    this._statusMark.setAttribute('aria-hidden', 'true');
+    const text = element('div');
+    this._statusTitle = element('strong');
+    this._statusLine = element('span', 'small');
+    text.append(this._statusTitle, this._statusLine);
+    this._status.append(this._statusMark, text);
+  }
+
+  _buildNeeds() {
+    this._needs = element('section', 'box needs');
+    this._needsTitle = element('h2');
+    this._needsTitle.id = 'needs-title';
+    this._needs.setAttribute('aria-labelledby', 'needs-title');
+    this._needsList = element('div');
+    this._needs.append(this._needsTitle, this._needsList);
+  }
+
   _buildPanel() {
-    this._panel = element('section', 'use');
-    this._panelTitle = element('h3');
+    this._panel = element('section', 'box use');
+    this._panelTitle = element('h2');
     this._panelTitle.id = 'use-title';
     this._panel.setAttribute('aria-labelledby', 'use-title');
 
@@ -532,32 +720,33 @@ export class TodayView {
     this._slider.type = 'range';
     this._slider.id = 'nuces';
     this._slider.step = '1';
-    this._sliderValue = element('output');
+    this._sliderValue = element('output', 'value');
     this._sliderValue.htmlFor = 'nuces';
     this._slider.addEventListener('input', () => {
       this._set({ nuces: Number(this._slider.value), confirm: null });
     });
     this._sliderRow.append(this._sliderLabel, this._slider, this._sliderValue);
 
-    this._note = element('p', 'note');
+    this._note = element('p', 'small');
     this._uses = element('div', 'actions');
     this._useButtons = {};
     for (const use of ['release', 'pay_out']) {
-      this._useButtons[use] = button('primary', () => this._use(use));
+      this._useButtons[use] = button('button', () => this._use(use));
       this._uses.append(this._useButtons[use]);
     }
-    this._stop = button('', () => this._run('stop', this._model.panel.child, 0));
+    this._stop = button('button', () => this._run('stop', this._model.panel.child, 0));
     this._uses.append(this._stop);
 
+    // In place of the buttons: money that leaves the house cannot be undone.
     this._confirm = element('div', 'confirm');
     this._confirmText = element('p');
-    this._confirmYes = button('primary', () => {
+    this._confirmYes = button('button main', () => {
       const { child, nuces } = this._state.confirm;
       this._run('pay_out', child, nuces);
       // The question goes away: the focus goes back to where it came from.
       this._useButtons.pay_out.focus();
     });
-    this._confirmNo = button('', () => {
+    this._confirmNo = button('button', () => {
       this._set({ confirm: null });
       this._useButtons.pay_out.focus();
     });
@@ -566,14 +755,17 @@ export class TodayView {
     this._confirm.append(this._confirmText, row);
 
     // Right below the buttons, so the answer is seen where it was asked for.
-    this._panelStatus = statusLine();
+    this._panelStatus = answerLine();
     this._panel.append(this._panelTitle, this._sliderRow, this._note, this._uses, this._confirm, this._panelStatus);
   }
 
-  update(view, texts, locale) {
+  /** ``extra``: ``narrow`` as Home Assistant says it, ``since`` when the view is old. */
+  update(view, texts, locale, extra = {}) {
     this._view = view;
     this._texts = texts;
     this._locale = locale;
+    this._narrow = Boolean(extra.narrow);
+    this._since = extra.since ?? null;
     this._render();
   }
 
@@ -618,27 +810,71 @@ export class TodayView {
 
   _render() {
     if (!this._texts) return;
-    const model = todayModel(this._view, this._state, this._texts, this._locale);
+    const model = todayModel(this._view, this._state, this._texts, this._locale, this._since);
     this._model = model;
-    // textContent, never innerHTML: names are not trusted markup.
-    this._message.hidden = !model.message;
-    this._message.textContent = model.message ?? '';
-    this._summary.hidden = !model.summary;
-    this._summary.textContent = model.summary ?? '';
+    this._memory.today = { chosen: this._state.chosen, nuces: this._state.nuces };
+    this._placeholder.show(Boolean(model.loading), this._texts.loading);
+    this._empty.show(model.empty ?? null);
+    this._renderStatus(model.status);
+    this._renderNeeds(model.needs);
+    this._kids.hidden = !model.cards?.length;
     this._renderCards(model.cards ?? []);
     this._renderPanel(model.panel);
+    this._placePanel(model.panel);
     this.root.setAttribute('aria-busy', String(Boolean(model.busy)));
+  }
+
+  _renderStatus(status) {
+    this._status.hidden = !status;
+    if (!status) return;
+    this._status.className = `status ${status.tone}`;
+    if (this._statusSymbol !== status.symbol) {
+      this._statusSymbol = status.symbol;
+      this._statusMark.replaceChildren(symbol(status.symbol));
+    }
+    // textContent, never innerHTML: names are not trusted markup.
+    this._statusTitle.textContent = status.title;
+    this._statusLine.textContent = status.line;
+    this._statusLine.hidden = !status.line;
+  }
+
+  _renderNeeds(needs) {
+    this._needs.hidden = !needs;
+    if (!needs) return;
+    this._needsTitle.textContent = needs.title;
+    // Built anew only when it changed, so the focus stays on its button.
+    const key = JSON.stringify(needs.items);
+    if (key === this._needsKey) return;
+    this._needsKey = key;
+    this._needsList.replaceChildren(
+      ...needs.items.map((item) => {
+        const row = element('div', 'row');
+        const person = element('span', 'person');
+        person.setAttribute('aria-hidden', 'true');
+        person.style.setProperty('--person', item.color);
+        person.textContent = item.letter;
+        const text = element('div', 'text');
+        const title = element('strong');
+        title.textContent = item.title;
+        const line = element('span', 'small');
+        line.textContent = item.line;
+        text.append(title, line);
+        const action = button('button', () => this._navigate?.(item.action));
+        action.textContent = item.action.text;
+        row.append(person, text, action);
+        return row;
+      }),
+    );
   }
 
   _renderCards(cards) {
     const ids = cards.map((card) => card.id);
     for (const [id, card] of this._cards) {
       if (!ids.includes(id)) {
-        card.li.remove();
+        card.el.remove();
         this._cards.delete(id);
       }
     }
-    const order = [...this._list.children];
     cards.forEach((model, index) => {
       let card = this._cards.get(model.id);
       if (!card) {
@@ -646,54 +882,119 @@ export class TodayView {
         this._cards.set(model.id, card);
       }
       // Moved only when out of place, so focus stays on an unmoved button.
-      if (order[index] !== card.li) this._list.insertBefore(card.li, this._list.children[index] ?? null);
+      const order = [...this._kids.children].filter((el) => el !== this._panel);
+      if (order[index] !== card.el) this._kids.insertBefore(card.el, order[index] ?? null);
       this._updateCard(card, model);
     });
   }
 
+  // On a wide screen the slider is a box below the children; on a narrow
+  // one directly below the child that was chosen. Moved only when its place
+  // changes, so the focus stays in it otherwise.
+  _placePanel(panel) {
+    const chosen = panel && this._narrow ? this._cards.get(panel.child)?.el : null;
+    if (chosen) {
+      const siblings = [...this._kids.children];
+      const next = siblings[siblings.indexOf(chosen) + 1] ?? null;
+      if (next !== this._panel) this._kids.insertBefore(this._panel, next);
+    } else if (this._panel.parentNode !== this.root) {
+      this.root.append(this._panel);
+    }
+  }
+
   _buildCard(id) {
-    const li = element('li', 'card');
-    const head = element('div', 'card-head');
-    const dot = element('span', 'dot');
-    dot.setAttribute('aria-hidden', 'true');
+    const el = element('article', 'box child');
+    el.dataset.child = id;
+    const top = element('div', 'top');
+    const who = element('div', 'who');
+    const person = element('span', 'person');
+    person.setAttribute('aria-hidden', 'true');
     const name = element('h3');
-    head.append(dot, name);
-    const facts = element('dl');
+    name.id = `child-${id}`;
+    el.setAttribute('aria-labelledby', name.id);
+    who.append(person, name);
+    const locked = element('span', 'small locked');
+    const lockedText = element('span');
+    locked.append(symbol('lock'), lockedText);
+    top.append(who, locked);
+
+    const amount = element('div', 'amount');
+    const take = button('button round-only', () => this._run('take', id, 1));
+    const give = button('button round-only', () => this._run('give', id, 1));
+    const number = element('span', 'number');
+    const unit = element('span', 'small');
+    const balance = element('span', 'balance');
+    balance.append(number, unit);
+    amount.append(take, balance, give);
+
+    const left = element('div', 'left');
+    const leftLine = element('p', 'line');
+    const leftLabel = element('span', 'small');
+    const leftValue = element('span', 'value');
+    leftLine.append(leftLabel, leftValue);
+    const bar = element('div', 'bar');
+    bar.setAttribute('aria-hidden', 'true');
+    const share = element('i');
+    bar.append(share);
+    left.append(leftLine, bar);
+    const lines = element('div', 'lines');
+
     const controls = element('div', 'actions');
-    const take = button('', () => this._run('take', id, 1));
-    const give = button('', () => this._run('give', id, 1));
-    const use = button('', () => {
+    const use = button('button main', () => {
       this._state = chosenState(this._state, id, this._model?.panel?.child);
       this._render();
       if (this._sliderRow.hidden) this._panel.focus();
       else this._slider.focus();
     });
     // Right below the buttons of the card, as in the panel.
-    const status = statusLine();
-    const card = { li, dot, name, facts, controls, take, give, use, status, lockKind: null };
+    const status = answerLine();
+    const card = {
+      el, person, name, locked, lockedText, amount, take, give, number, unit,
+      left, leftLabel, leftValue, bar, share, lines, controls, use, status, lockKind: null,
+    };
     // Sends what the button said when it was drawn: lock or unlock, no toggle.
-    card.lock = button('', () => {
+    card.lock = button('button', () => {
       if (card.lockKind) this._run(card.lockKind, id, 0);
     });
-    controls.append(take, give, use, card.lock);
-    li.append(head, facts, controls, status);
+    controls.append(use, card.lock);
+    el.append(top, amount, left, lines, controls, status);
     return card;
   }
 
   _updateCard(card, model) {
-    card.dot.style.setProperty('background', model.color);
+    card.person.style.setProperty('--person', model.color);
+    card.person.textContent = model.letter;
     card.name.textContent = model.name;
-    card.li.dataset.chosen = String(model.chosen);
-    const rows = [];
-    for (const fact of model.facts) {
-      const dt = element('dt');
-      dt.textContent = fact.label;
-      const dd = element('dd');
-      dd.textContent = fact.value;
-      rows.push(dt, dd);
+    card.el.dataset.chosen = String(model.chosen);
+    // A lock never says it by colour alone: the symbol and the word.
+    card.locked.hidden = !model.locked;
+    card.lockedText.textContent = model.locked ?? '';
+
+    card.number.textContent = model.balance.number;
+    card.unit.textContent = model.balance.unit;
+
+    card.left.hidden = !model.timeLeft;
+    if (model.timeLeft) {
+      card.leftLabel.textContent = model.timeLeft.label;
+      card.leftValue.textContent = model.timeLeft.value;
     }
-    card.facts.replaceChildren(...rows);
-    showStatus(card.status, model.status);
+    card.bar.hidden = model.bar === null;
+    if (model.bar !== null) card.share.style.setProperty('width', `${Math.round(model.bar * 100)}%`);
+    const key = model.lines.join('\n');
+    if (key !== card.linesKey) {
+      card.linesKey = key;
+      card.lines.replaceChildren(
+        ...model.lines.map((text) => {
+          const line = element('p', 'small');
+          line.textContent = text;
+          return line;
+        }),
+      );
+    }
+    showAnswer(card.status, model.status);
+
+    card.take.hidden = !model.controls;
+    card.give.hidden = !model.controls;
     card.controls.hidden = !model.controls;
     if (!model.controls) return;
     for (const key of ['take', 'give', 'use']) {
@@ -701,6 +1002,7 @@ export class TodayView {
       card[key].textContent = spec.text;
       card[key].setAttribute('aria-label', spec.label);
       setOff(card[key], spec.disabled);
+      setBusy(card[key], model.pressed === key);
     }
     card.use.setAttribute('aria-pressed', String(model.chosen));
     const lock = model.controls.lock;
@@ -710,6 +1012,7 @@ export class TodayView {
       card.lock.textContent = lock.text;
       card.lock.setAttribute('aria-label', lock.label);
       setOff(card.lock, lock.disabled);
+      setBusy(card.lock, model.pressed === lock.kind);
     }
   }
 
@@ -732,19 +1035,27 @@ export class TodayView {
     this._note.hidden = !panel.note;
     this._note.textContent = panel.note ?? '';
 
+    // One filled button per box: the first use, the one most likely wanted.
+    panel.uses.forEach((spec, index) => {
+      const el = this._useButtons[spec.use];
+      el.className = index === 0 ? 'button main' : 'button';
+    });
     for (const [use, el] of Object.entries(this._useButtons)) {
       const spec = panel.uses.find((u) => u.use === use);
       el.hidden = !spec;
       if (!spec) continue;
       el.textContent = spec.text;
       setOff(el, spec.disabled);
+      setBusy(el, panel.pressed === use);
     }
     this._stop.hidden = !panel.stop;
     if (panel.stop) {
       this._stop.textContent = panel.stop.text;
       setOff(this._stop, panel.stop.disabled);
+      setBusy(this._stop, panel.pressed === 'stop');
     }
-    this._uses.hidden = !panel.uses.length && !panel.stop;
+    // The question stands in place of the buttons.
+    this._uses.hidden = Boolean(panel.confirm) || (!panel.uses.length && !panel.stop);
 
     this._confirm.hidden = !panel.confirm;
     if (panel.confirm) {
@@ -753,6 +1064,6 @@ export class TodayView {
       this._confirmNo.textContent = panel.confirm.no;
       setOff(this._confirmYes, panel.confirm.disabled);
     }
-    showStatus(this._panelStatus, panel.status);
+    showAnswer(this._panelStatus, panel.status);
   }
 }

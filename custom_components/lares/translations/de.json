@@ -121,8 +121,8 @@
       }
     },
     "pay_out": {
-      "name": "Taschengeld auszahlen",
-      "description": "Ein Elternteil zahlt Nuces als Taschengeld aus, zum heutigen Geldwert eines Nux. Gibt den Betrag zurück. Das Geld übergeben die Eltern.",
+      "name": "Sackgeld auszahlen",
+      "description": "Ein Elternteil zahlt Nuces als Sackgeld aus, zum heutigen Geldwert eines Nux. Gibt den Betrag zurück. Das Geld übergeben die Eltern.",
       "fields": {
         "device_id": {
           "name": "Kind",
@@ -193,7 +193,7 @@
       "message": "Dieses Kind hat kein Tablet."
     },
     "release_running": {
-      "message": "Für dieses Kind wird schon Zeit freigegeben. Warten, bis das fertig ist."
+      "message": "Für dieses Kind wird schon Zeit freigegeben. Warte, bis das fertig ist."
     },
     "time_left_unknown": {
       "message": "Das Tablet sagt nicht, wie viel Zeit bleibt. Nichts wurde freigegeben und nichts gebucht."

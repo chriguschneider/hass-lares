@@ -1,292 +1,238 @@
-// Styles of the page. Colours come only from the theme variables of Home
-// Assistant, so light and dark themes both work; nothing is wider than the
-// screen, so a phone 360 px wide does not scroll sideways.
+// What Lares needs on top of the family design (design.js), or does
+// differently. Colours come only from the theme variables of Home Assistant
+// and from design.js, so light and dark themes both work; nothing is wider
+// than the screen, so a phone 320 px wide does not scroll sideways.
 
 export const STYLE = `
+/* The page fills the panel: the frame scrolls its content, so the bar at
+   the bottom of a narrow screen never covers the end of the page. */
 :host {
   display: block;
-  min-height: 100%;
-  background: var(--primary-background-color);
-  color: var(--primary-text-color);
-  font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
+  height: 100%;
+}
+.design {
+  height: 100%;
   overflow-x: hidden;
-}
-*, *::before, *::after {
-  box-sizing: border-box;
-}
-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--app-header-background-color, var(--primary-color));
-  color: var(--app-header-text-color, var(--text-primary-color));
-  border-bottom: var(--app-header-border-bottom, none);
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  height: var(--header-height, 56px);
-  padding: 0 12px;
-  gap: 4px;
-}
-.toolbar h1 {
-  margin: 0 0 0 8px;
-  font-size: 20px;
-  font-weight: 400;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-[role='tablist'] {
-  display: flex;
-  max-width: 100%;
-}
-/* Words stay whole: "Einrichtung" broke inside the word at 360 px with
-   uppercase and overflow-wrap: anywhere. A longer name takes more room
-   instead (flex-basis auto), and all four fit a phone in both languages. */
-[role='tab'] {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 12px 2px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 14px;
-  overflow-wrap: normal;
-  word-break: normal;
-  hyphens: manual;
-  white-space: nowrap;
-  cursor: pointer;
-  opacity: 0.75;
-}
-[role='tab'][aria-selected='true'] {
-  border-bottom-color: currentColor;
-  font-weight: 500;
-  opacity: 1;
-}
-[role='tab']:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
-}
-[role='tabpanel'] {
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 16px;
-}
-[role='tabpanel']:focus-visible {
-  outline: 2px solid var(--primary-color);
-}
-[role='tabpanel'] h2 {
-  margin: 0 0 8px;
-  font-size: 20px;
-  font-weight: 400;
-}
-.empty {
-  margin: 0;
-  color: var(--secondary-text-color);
 }
 [hidden] {
   display: none !important;
 }
-.today {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.brand .menu {
+  color: inherit;
 }
-.summary {
-  margin: 0;
+.content {
+  margin: 0 auto;
 }
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.content:focus-visible {
+  outline-offset: -2px;
 }
-.card,
-.use {
+.tabs .count {
+  margin-left: 2px;
+}
+/* Words stay whole in both languages: the tabs share the width instead of
+   breaking inside a word. */
+.tabs button {
   min-width: 0;
-  padding: 12px;
-  border-radius: var(--ha-card-border-radius, 12px);
-  border: var(--ha-card-border-width, 1px) solid var(--divider-color);
-  background: var(--card-background-color);
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+}
+.narrow .tabs button span:not(.count) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.view {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.narrow .view {
+  gap: 12px;
+}
+.view > .empty img {
+  display: block;
+}
+
+/* Today: three children beside each other on a wide screen. */
+.kids {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  align-items: start;
+}
+.kids > .use {
+  grid-column: 1 / -1;
+}
+.narrow .kids {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.child {
   overflow-wrap: anywhere;
 }
-/* The chosen child: a thicker border, and aria-pressed on its Use button. */
-.card[data-chosen='true'] {
-  border-color: var(--primary-color);
-  border-width: 2px;
+/* The chosen child: a stronger line, and aria-pressed on its Use button. */
+.child[data-chosen='true'] {
+  border: 2px solid var(--accent);
+  padding: 15px;
 }
-.card-head {
+.who {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
+  min-width: 0;
 }
-.dot {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+.locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
 }
-.card h3,
-.use h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 500;
+.locked .symbol {
+  width: 16px;
+  height: 16px;
 }
-dl {
+.amount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+.balance {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1);
+  min-width: 0;
+}
+.left {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-  margin: 12px 0;
+  gap: var(--s1);
+  margin-bottom: var(--s2);
 }
-dt {
-  color: var(--secondary-text-color);
-}
-dd {
-  margin: 0;
-  text-align: end;
-}
-.actions {
+.line {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  justify-content: space-between;
+  gap: 0 var(--s2);
 }
-.actions button {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--primary-color);
-  border-radius: 8px;
-  background: none;
-  color: var(--primary-color);
-  font: inherit;
-  cursor: pointer;
-}
-.actions button.primary {
-  background: var(--primary-color);
-  color: var(--text-primary-color);
-}
-.actions button:disabled,
-.actions button[aria-disabled='true'] {
-  border-color: var(--disabled-color, var(--divider-color));
-  background: none;
-  color: var(--disabled-text-color, var(--secondary-text-color));
-  cursor: not-allowed;
-}
-.actions button:focus-visible,
-.slider input:focus-visible,
-.use:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
+.lines {
+  display: grid;
+  gap: 2px;
 }
 .slider {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s1) 12px;
   align-items: center;
-  margin-top: 12px;
+  margin-top: var(--s2);
 }
 .slider label {
   grid-column: 1 / -1;
+  font-weight: 600;
 }
 .slider input {
   width: 100%;
   min-width: 0;
-  accent-color: var(--primary-color);
+  min-height: var(--tap);
+  accent-color: var(--accent);
 }
-.note {
-  margin: 12px 0 0;
-  color: var(--secondary-text-color);
+.confirm {
+  display: grid;
+  gap: var(--s2);
+  margin-top: 12px;
 }
 .confirm p {
-  margin: 12px 0 0;
-  font-weight: 500;
+  font-weight: 600;
 }
-.activity {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.actions .button {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
 }
-.filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* The pressed button turns while its command runs (design.js, .busy). */
+.button[data-busy='true']::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: turn 1s linear infinite;
 }
-.filter select,
-.more {
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  background: var(--card-background-color);
-  color: var(--primary-text-color);
-  font: inherit;
+/* A round button has room for the turning mark only. */
+.button.round-only[data-busy='true'] {
+  font-size: 0;
 }
-.more {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-  cursor: pointer;
+/* The answer to a button, right below it. */
+.answer {
+  margin-top: var(--s2);
 }
-.filter select:focus-visible,
-.more:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
-}
-.bookings,
-.lines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.booking {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--divider-color);
-  overflow-wrap: anywhere;
-}
-.booking time,
-.booking .by {
-  color: var(--secondary-text-color);
-  font-size: 14px;
-}
-.booking .use-kind {
-  text-align: end;
-  font-weight: 500;
-}
-.booking .lines {
-  grid-column: 1 / -1;
-}
-.lines li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.week h3 {
-  margin: 0 0 12px;
-  font-size: 18px;
-  font-weight: 500;
-}
-.week h4 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 500;
-}
-.status {
-  margin: 0;
-}
-.status:empty {
+.answer:empty {
   display: none;
 }
-.status[data-tone='error'] {
+.answer[data-tone='error'] {
   color: var(--error-color);
+  font-weight: 600;
+}
+
+/* Loading: quiet grey shapes of what is coming. */
+.placeholder {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+}
+.placeholder .status,
+.placeholder .bookings {
+  grid-column: 1 / -1;
+  min-height: 70px;
+}
+.placeholder .child,
+.placeholder .week {
+  min-height: 180px;
+}
+.narrow .placeholder {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* Activity. */
+.box > h2 {
+  margin-bottom: var(--s2);
+}
+.row .value {
+  flex: none;
+  max-width: 50%;
+}
+.row .amounts {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: right;
+}
+.amounts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--person);
+}
+.groups {
+  display: grid;
+  gap: var(--s4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.group h3 {
+  font-size: 15px;
+  margin-top: var(--s2);
+}
+.problem-box strong {
+  display: block;
 }
 `;

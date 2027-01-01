@@ -72,6 +72,8 @@ POLL_INTERVAL = 5.0
 
 # translation_keys of the sensors of a tablet (upstream.md, table of entities).
 KEY_BONUS = "device_active_bonus"
+# Attribute of KEY_BONUS: the length of the newest bonus (upstream.md).
+ATTR_BONUS_GRANTED = "bonus_granted_minutes"
 KEY_TIME_LEFT = "device_screen_time_remaining"
 KEY_SCREEN_TIME = "device_daily_screen_time"
 KEY_RESTRICTION = "device_next_restriction"
@@ -143,6 +145,14 @@ def _minutes(state: State | None) -> float | None:
 
 def _whole(minutes: float | None) -> int | None:
     return None if minutes is None else round(minutes)
+
+
+def _granted(bonus: State | None) -> int | None:
+    """The length of the newest bonus (attribute bonus_granted_minutes)."""
+    value = bonus.attributes.get(ATTR_BONUS_GRANTED) if bonus is not None else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return round(value)
 
 
 def _parse(value: object) -> datetime | None:
@@ -290,6 +300,7 @@ class FamilyLinkAdapter:
         return TabletReading(
             time_left=_whole(_minutes(state(Platform.SENSOR, KEY_TIME_LEFT))),
             ends_at=ends_at,
+            length=_granted(bonus_state) if ends_at is not None else None,
             screen_time_today=_whole(_minutes(state(Platform.SENSOR, KEY_SCREEN_TIME))),
             next_bedtime=_bedtime(
                 state(Platform.SENSOR, KEY_RESTRICTION), dt_util.utcnow()

@@ -1,6 +1,7 @@
 // The tab Activity in Node: what is shown from what the server sent.
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  ActivityView,
   INITIAL_STATE,
   activityModel,
   bookingRow,
@@ -13,6 +14,7 @@ import {
   weekRow,
 } from '../custom_components/lares/frontend/page-activity.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
+import { FakeElement, fakeDocument } from './fake-dom.js';
 
 const en = TEXTS.en;
 const de = TEXTS.de;
@@ -108,7 +110,7 @@ describe('activity: the apps of today', () => {
     const one = activityModel(VIEW, loaded({ apps: APPS, filter: 'sam' }), en, 'en');
     expect(one.apps.rows.map((r) => r.id)).toEqual(['sam']);
     const failed = activityModel(VIEW, loaded({ apps: null }), en, 'en');
-    expect(failed.apps.message).toBe(en.activity.appsFailed);
+    expect(failed.apps.error).toEqual({ what: en.activity.appsFailed, why: en.errors.other, retry: 'Try again' });
     expect(failed.rows.length).toBe(2);
     expect(activityModel(VIEW, loaded(), en, 'en').apps).toBeNull();
   });
@@ -160,7 +162,7 @@ describe('activity: the list', () => {
       de,
       'de',
     );
-    expect(money.use).toMatch(/^Taschengeld, 0,50/);
+    expect(money.use).toMatch(/^Sackgeld, 0,50/);
   });
 
   it('shows a parent who no longer exists as former user, in both languages', () => {
@@ -185,7 +187,8 @@ describe('activity: the list', () => {
 
   it('says so when there is nothing yet', () => {
     const model = activityModel(VIEW, loaded({ bookings: [] }), en, 'en');
-    expect(model.empty).toBe('No bookings yet.');
+    // Empty: one sentence and one button that leads on.
+    expect(model.empty).toEqual({ text: 'No bookings yet.', action: { text: 'Go to Today', tab: 'today' } });
   });
 
   it('asks for a page, of one child when filtered, after a cursor', () => {
@@ -242,11 +245,18 @@ describe('activity: the week', () => {
 
 describe('activity: no data', () => {
   it('knows loading, not loaded, no children and failure', () => {
-    expect(activityModel(undefined, INITIAL_STATE, en, 'en').message).toBe('Loading…');
-    expect(activityModel(null, INITIAL_STATE, en, 'en').message).toBe('Lares is not set up.');
-    expect(activityModel({ children: [] }, INITIAL_STATE, en, 'en').message).toMatch(/No children/);
-    expect(activityModel(VIEW, INITIAL_STATE, en, 'en').message).toBe('Loading…');
-    expect(activityModel(VIEW, { ...INITIAL_STATE, failed: true }, de, 'de').message).toMatch(/nicht geladen/);
+    expect(activityModel(undefined, INITIAL_STATE, en, 'en')).toEqual({ loading: true });
+    expect(activityModel(null, INITIAL_STATE, en, 'en').empty.text).toBe('Lares is not set up.');
+    expect(activityModel({ children: [] }, INITIAL_STATE, en, 'en').empty.text).toMatch(/No children/);
+    expect(activityModel(VIEW, INITIAL_STATE, en, 'en').loading).toBe(true);
+    // What does not work, why, and Try again.
+    const failed = activityModel(VIEW, { ...INITIAL_STATE, failed: 'connection_lost' }, de, 'de');
+    expect(failed.error).toEqual({
+      what: 'Die Buchungen konnten nicht geladen werden.',
+      why: de.errors.connection_lost,
+      retry: 'Nochmals versuchen',
+    });
+    expect(failed.filter.options.length).toBe(3);
   });
 
   it('has nothing to edit or delete', () => {
@@ -273,6 +283,93 @@ describe('activity: the formats of the user', () => {
       /^Pocket money, 0,75\s€$/,
     );
     const model = activityModel(VIEW, loaded({ bookings: [paid] }), de, { language: 'de', number_format: 'comma_decimal' });
-    expect(model.rows[0].use).toBe('Taschengeld, €0.75');
+    expect(model.rows[0].use).toBe('Sackgeld, €0.75');
+  });
+});
+
+describe('activity: the view in a page', () => {
+  let calls;
+  let answers;
+
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+    calls = [];
+    answers = [];
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const mount = (memory = {}) => {
+    const container = new FakeElement('div');
+    const view = new ActivityView(
+      container,
+      (msg) => {
+        calls.push(msg);
+        return new Promise((resolve, reject) => answers.push({ msg, resolve, reject }));
+      },
+      { memory, icon: '/icon.svg', navigate: () => {} },
+    );
+    view.update(VIEW, en, 'en', true, 1);
+    return view;
+  };
+  const answer = (type, value) => answers.find((a) => a.msg.type === type && !a.done);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const shown = (view) => [...view.root.visible()];
+  const chips = (view) => shown(view).filter((el) => el.className === 'chip');
+  const load = async (view) => {
+    answer('lares/bookings').resolve({ bookings: [tablet, daily], more: false, cursor: null });
+    answer('lares/week').resolve(week);
+    answer('lares/apps').resolve(APPS);
+    await settle();
+  };
+
+  it('filters with chips, the chosen one pressed', async () => {
+    const view = mount();
+    await load(view);
+    expect(chips(view).map((el) => [el.textContent, el.getAttribute('aria-pressed')])).toEqual([
+      ['All children', 'true'],
+      ['Alex', 'false'],
+      ['Sam', 'false'],
+    ]);
+    chips(view)[2].click();
+    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 50, child: 'sam' });
+    expect(chips(view)[2].getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps the filter when the page is built again', async () => {
+    const memory = {};
+    const first = mount(memory);
+    await load(first);
+    chips(first)[1].click();
+    calls = [];
+    mount(memory);
+    expect(calls[0]).toEqual({ type: 'lares/bookings', limit: 50, child: 'alex' });
+  });
+
+  it('shows the bookings as rows: what, when and who, and the Nuces per child', async () => {
+    const view = mount();
+    await load(view);
+    const rows = shown(view).filter((el) => el.className === 'row booking');
+    expect(rows.length).toBe(2);
+    const texts = [...rows[0].visible()].map((el) => el.textContent).filter(Boolean);
+    expect(texts).toContain('Tablet, 10 min');
+    expect(texts).toContain('Kim');
+    expect(texts).toContain('Alex −2 Nuces');
+  });
+
+  it('says in the box what failed, why, and offers Try again', async () => {
+    const view = mount();
+    answer('lares/bookings').reject({ code: 3 });
+    answer('lares/week').resolve(week);
+    answer('lares/apps').resolve(APPS);
+    await settle();
+    const texts = shown(view).map((el) => el.textContent);
+    expect(texts).toContain(en.activity.failed);
+    expect(texts).toContain(en.errors.connection_lost);
+    const retry = shown(view).find((el) => el.tagName === 'BUTTON' && el.textContent === 'Try again');
+    answers = [];
+    retry.click();
+    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 50 });
   });
 });

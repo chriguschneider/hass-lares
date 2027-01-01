@@ -37,6 +37,9 @@ class TabletReading:
     ends_at: datetime | None = None
     """When the bonus runs out; unknown without a bonus (a daily limit runs by
     use and has no end by the clock)."""
+    length: int | None = None
+    """Minutes the running bonus was given with, so the page can show the
+    share left; unknown without a bonus."""
     screen_time_today: int | None = None
     """Minutes of screen time today."""
     next_bedtime: datetime | None = None

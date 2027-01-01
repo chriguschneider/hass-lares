@@ -1,5 +1,5 @@
-// The tab Activity (ADR-0006): the bookings, newest first, with a filter by
-// child, and below them the week per child in numbers.
+// The tab Activity (ADR-0006): chips to filter by child, the bookings as
+// rows, newest first, and below them the week and the apps of today per child.
 //
 // The server decides who sees what (ADR-0004): it answers `lares/bookings`
 // and `lares/week` with the children the user may see, and only a parent gets
@@ -7,7 +7,21 @@
 // booking (ADR-0003). activityModel() decides what is shown, ActivityView puts
 // it into the DOM, so every rule can be tested in Node.
 
-import { asLocale, childColor, formatMinutes, formatMoney, timeOptions } from './page-today.js';
+import {
+  EmptyState,
+  Placeholder,
+  SETTINGS_PATH,
+  asLocale,
+  button,
+  childColor,
+  element,
+  errorCode,
+  errorText,
+  formatMinutes,
+  formatMoney,
+  letterOf,
+  timeOptions,
+} from './page-today.js';
 import { fill } from './texts.js';
 
 export const BOOKINGS_PAGE = 50;
@@ -172,38 +186,45 @@ export const INITIAL_STATE = Object.freeze({
   cursor: null,
   week: undefined,
   apps: undefined, // undefined while loading, null when it failed
-  failed: false,
+  appsFailed: null, // the code of the failure
+  failed: null, // the code of the failure of bookings and week
 });
+
+function failure(what, code, texts) {
+  return { what, why: errorText(code, texts), retry: texts.tryAgain };
+}
 
 /** Everything the tab shows, from the server's view and what was loaded. */
 export function activityModel(view, state, texts, locale) {
   const a = texts.activity;
-  if (view === undefined) return { message: texts.today.loading };
-  if (view === null) return { message: texts.today.notLoaded };
+  const t = texts.today;
+  if (view === undefined) return { loading: true };
+  const settings = { text: t.openSettings, path: SETTINGS_PATH };
+  if (view === null) return { empty: { text: t.notLoaded, action: settings } };
   const children = view.children ?? [];
-  if (!children.length) return { message: texts.today.noChildren };
-  if (state.failed) return { message: a.failed };
-  if (state.bookings === undefined || state.week === undefined) {
-    return { message: texts.today.loading };
-  }
+  if (!children.length) return { empty: { text: t.noChildren, action: settings } };
   const filter = children.some((c) => c.id === state.filter) ? state.filter : ALL_CHILDREN;
+  // A filter only when there is a choice.
+  const chips =
+    children.length > 1
+      ? {
+          label: a.filter,
+          value: filter,
+          options: [
+            { value: ALL_CHILDREN, text: a.allChildren },
+            ...children.map((c) => ({ value: c.id, text: c.name })),
+          ],
+        }
+      : null;
+  if (state.failed) return { filter: chips, error: failure(a.failed, state.failed, texts) };
+  if (state.bookings === undefined || state.week === undefined) return { filter: chips, loading: true };
   const nux = view.nux ?? {};
   const rows = state.bookings.map((entry) => bookingRow(entry, children, nux, texts, locale));
   return {
-    // A filter only when there is a choice.
-    filter:
-      children.length > 1
-        ? {
-            label: a.filter,
-            value: filter,
-            options: [
-              { value: ALL_CHILDREN, text: a.allChildren },
-              ...children.map((c) => ({ value: c.id, text: c.name })),
-            ],
-          }
-        : null,
+    filter: chips,
+    bookingsTitle: a.bookingsTitle,
     rows,
-    empty: rows.length ? null : a.noBookings,
+    empty: rows.length ? null : { text: a.noBookings, action: { text: a.toToday, tab: 'today' } },
     more: state.more ? a.more : null,
     weekTitle: fill(a.week, {
       from: formatDay(state.week.start, locale),
@@ -216,9 +237,9 @@ export function activityModel(view, state, texts, locale) {
       state.apps === undefined
         ? null
         : state.apps === null
-          ? { message: a.appsFailed, rows: [] }
+          ? { error: failure(a.appsFailed, state.appsFailed, texts), rows: [] }
           : {
-              message: null,
+              error: null,
               rows: state.apps.children
                 .filter((entry) => filter === ALL_CHILDREN || entry.child === filter)
                 .map((entry) => appsRow(entry, children, texts)),
@@ -244,64 +265,95 @@ export function weekMessage(firstDay) {
 
 // -- the DOM ----------------------------------------------------------------
 
-function element(tag, className) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  return el;
+/** Error: what does not work, why, and Try again, in its own box. */
+class ErrorNote {
+  constructor(retry) {
+    this.el = element('div', 'problem-box');
+    this._what = element('strong');
+    this._why = element('p', 'small');
+    this._retry = button('button', retry);
+    const actions = element('div', 'actions');
+    actions.append(this._retry);
+    this.el.append(this._what, this._why, actions);
+  }
+
+  show(error) {
+    this.el.hidden = !error;
+    if (!error) return;
+    this._what.textContent = error.what;
+    this._why.textContent = error.why;
+    this._retry.textContent = error.retry;
+  }
+}
+
+function person(row) {
+  const mark = element('span', 'person');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.setProperty('--person', row.color);
+  mark.textContent = letterOf(row.name);
+  return mark;
+}
+
+function groupTop(row) {
+  const top = element('div', 'top');
+  const who = element('div', 'who');
+  const name = element('h3');
+  name.textContent = row.name;
+  who.append(person(row), name);
+  top.append(who);
+  return top;
+}
+
+function valueRow(label, value) {
+  const row = element('div', 'row');
+  const text = element('span', 'text');
+  text.textContent = label;
+  const number = element('span', 'value');
+  number.textContent = value;
+  row.append(text, number);
+  return row;
 }
 
 /**
  * The tab in a container. ``callWS`` sends a command and resolves with its
- * result, as ``hass.callWS`` does.
+ * result, as ``hass.callWS`` does. ``options`` as for TodayView.
  */
 export class ActivityView {
-  constructor(container, callWS) {
+  constructor(container, callWS, options = {}) {
     this._callWS = callWS;
-    this._state = { ...INITIAL_STATE };
+    this._memory = options.memory ?? {};
+    this._state = { ...INITIAL_STATE, filter: this._memory.activity?.filter ?? ALL_CHILDREN };
     this._requests = 0;
     this._appsRequests = 0;
 
-    this.root = element('div', 'activity');
-    this._message = element('p', 'empty');
+    this.root = element('div', 'view activity');
+    this._placeholder = new Placeholder(['bookings', 'week', 'week', 'week']);
+    this._empty = new EmptyState(options.icon, options.navigate);
 
-    this._filterRow = element('div', 'filter');
-    this._filterLabel = element('label');
-    this._filterLabel.htmlFor = 'activity-filter';
-    this._select = element('select');
-    this._select.id = 'activity-filter';
-    this._select.addEventListener('change', () => {
-      this._state = { ...this._state, filter: this._select.value, bookings: undefined };
-      this._render();
-      this._load(true);
-    });
-    this._filterRow.append(this._filterLabel, this._select);
+    this._chips = element('div', 'chips');
+    this._chips.setAttribute('role', 'group');
 
-    this._list = element('ul', 'bookings');
-    this._none = element('p', 'empty');
-    this._moreButton = element('button', 'more');
-    this._moreButton.type = 'button';
-    this._moreButton.addEventListener('click', () => this._load(false));
+    this._bookings = element('section', 'box bookings');
+    this._bookingsTitle = element('h2');
+    this._error = new ErrorNote(() => this._retry());
+    this._list = element('div', 'rows');
+    this._none = new EmptyState(options.icon, options.navigate);
+    this._none.el.className = 'empty';
+    this._moreButton = button('button plain more', () => this._load(false));
+    this._bookings.append(this._bookingsTitle, this._error.el, this._list, this._none.el, this._moreButton);
 
-    this._weekTitle = element('h3');
-    this._weekList = element('ul', 'cards');
-    this._weekSection = element('section', 'week');
-    this._weekSection.append(this._weekTitle, this._weekList);
+    this._week = element('section', 'box week');
+    this._weekTitle = element('h2');
+    this._weekList = element('div', 'groups');
+    this._week.append(this._weekTitle, this._weekList);
 
-    this._appsTitle = element('h3');
-    this._appsMessage = element('p', 'empty');
-    this._appsList = element('ul', 'cards');
-    this._appsSection = element('section', 'apps');
-    this._appsSection.append(this._appsTitle, this._appsMessage, this._appsList);
+    this._apps = element('section', 'box apps');
+    this._appsTitle = element('h2');
+    this._appsError = new ErrorNote(() => this._loadApps());
+    this._appsList = element('div', 'groups');
+    this._apps.append(this._appsTitle, this._appsError.el, this._appsList);
 
-    this.root.append(
-      this._message,
-      this._filterRow,
-      this._list,
-      this._none,
-      this._moreButton,
-      this._weekSection,
-      this._appsSection,
-    );
+    this.root.append(this._placeholder.el, this._empty.el, this._chips, this._bookings, this._week, this._apps);
     container.append(this.root);
   }
 
@@ -322,17 +374,33 @@ export class ActivityView {
     }
   }
 
+  _choose(filter) {
+    if (filter === this._state.filter) return;
+    this._memory.activity = { filter };
+    this._state = { ...this._state, filter, bookings: undefined };
+    this._render();
+    this._load(true);
+  }
+
+  _retry() {
+    this._state = { ...this._state, failed: null, bookings: undefined };
+    this._render();
+    this._load(true);
+  }
+
   // Apart from the bookings: a tablet that says nothing must not hide them.
   async _loadApps() {
     const request = ++this._appsRequests;
     let apps;
+    let code = null;
     try {
       apps = await this._callWS(appsMessage());
-    } catch {
+    } catch (error) {
       apps = null;
+      code = errorCode(error);
     }
     if (request !== this._appsRequests) return;
-    this._state = { ...this._state, apps };
+    this._state = { ...this._state, apps, appsFailed: code };
     this._render();
   }
 
@@ -355,11 +423,11 @@ export class ActivityView {
         more: page.more,
         cursor: page.cursor,
         week,
-        failed: false,
+        failed: null,
       };
-    } catch {
+    } catch (error) {
       if (request !== this._requests) return;
-      this._state = { ...this._state, failed: true };
+      this._state = { ...this._state, failed: errorCode(error) ?? 'other' };
     }
     this._render();
   }
@@ -367,126 +435,117 @@ export class ActivityView {
   _render() {
     if (!this._texts) return;
     const model = activityModel(this._view, this._state, this._texts, this._locale);
+    this._model = model;
+    this._placeholder.show(Boolean(model.loading), this._texts.loading);
+    this._empty.show(model.empty && !model.rows ? model.empty : null);
+    this._renderChips(model.filter);
+
     // textContent, never innerHTML: names are not trusted markup.
-    this._message.hidden = !model.message;
-    this._message.textContent = model.message ?? '';
-    const ready = !model.message;
-    this._filterRow.hidden = !model.filter;
-    if (model.filter) {
-      this._filterLabel.textContent = model.filter.label;
-      this._select.replaceChildren(
-        ...model.filter.options.map((o) => {
-          const option = element('option');
-          option.value = o.value;
-          option.textContent = o.text;
-          return option;
-        }),
-      );
-      this._select.value = model.filter.value;
-    }
+    const ready = Boolean(model.rows);
+    this._bookings.hidden = !ready && !model.error;
+    this._bookingsTitle.textContent = this._texts.activity.bookingsTitle;
+    this._error.show(model.error ?? null);
     this._list.hidden = !ready;
     this._list.replaceChildren(...(model.rows ?? []).map((row) => this._row(row)));
-    this._none.hidden = !model.empty;
-    this._none.textContent = model.empty ?? '';
+    this._none.show(ready ? model.empty : null);
     this._moreButton.hidden = !model.more;
     this._moreButton.textContent = model.more ?? '';
-    this._weekSection.hidden = !ready;
+
+    this._week.hidden = !ready;
     if (ready) {
       this._weekTitle.textContent = model.weekTitle;
-      this._weekList.replaceChildren(...model.week.map((row) => this._weekCard(row)));
+      this._weekList.replaceChildren(...model.week.map((row) => this._weekGroup(row)));
     }
-    // Only with a tablet to ask; a family without one sees no section.
+    // Only with a tablet to ask; a family without one sees no box.
     const apps = ready ? model.apps : null;
-    this._appsSection.hidden = !apps || (!apps.message && !apps.rows.length);
-    if (!this._appsSection.hidden) {
+    this._apps.hidden = !apps || (!apps.error && !apps.rows.length);
+    if (!this._apps.hidden) {
       this._appsTitle.textContent = model.appsTitle;
-      this._appsMessage.hidden = !apps.message;
-      this._appsMessage.textContent = apps.message ?? '';
-      this._appsList.replaceChildren(...apps.rows.map((row) => this._appsCard(row)));
+      this._appsError.show(apps.error);
+      this._appsList.replaceChildren(...apps.rows.map((row) => this._appsGroup(row)));
     }
   }
 
-  _appsCard(row) {
-    const li = element('li', 'card');
-    const head = element('div', 'card-head');
-    const dot = element('span', 'dot');
-    dot.setAttribute('aria-hidden', 'true');
-    dot.style.setProperty('background', row.color);
-    const name = element('h4');
-    name.textContent = row.name;
-    head.append(dot, name);
-    li.append(head);
-    if (row.unknown) {
-      const p = element('p', 'empty');
-      p.textContent = row.unknown;
-      li.append(p);
+  // Single chips, the chosen one filled; built anew only when they change,
+  // so the focus stays on the chip that was pressed.
+  _renderChips(filter) {
+    this._chips.hidden = !filter;
+    if (!filter) return;
+    this._chips.setAttribute('aria-label', filter.label);
+    const key = JSON.stringify(filter.options);
+    if (key !== this._chipsKey) {
+      this._chipsKey = key;
+      this._chipButtons = filter.options.map((option) => {
+        const chip = button('chip', () => this._choose(option.value));
+        chip.textContent = option.text;
+        chip.dataset.value = option.value;
+        return chip;
+      });
+      this._chips.replaceChildren(...this._chipButtons);
     }
-    for (const group of row.groups) {
-      const title = element('h5');
-      title.textContent = `${group.title}: ${group.sum}`;
-      const list = element('dl');
-      for (const app of group.apps) {
-        const dt = element('dt');
-        dt.textContent = app.name;
-        const dd = element('dd');
-        dd.textContent = app.minutes;
-        list.append(dt, dd);
-      }
-      li.append(title, list);
+    for (const chip of this._chipButtons) {
+      chip.setAttribute('aria-pressed', String(chip.dataset.value === filter.value));
+    }
+  }
+
+  _appsGroup(row) {
+    const group = element('div', 'group');
+    group.append(groupTop(row));
+    if (row.unknown) {
+      const p = element('p', 'small');
+      p.textContent = row.unknown;
+      group.append(p);
+    }
+    for (const part of row.groups) {
+      const title = element('p');
+      const strong = element('strong');
+      strong.textContent = `${part.title}: ${part.sum}`;
+      title.append(strong);
+      group.append(title);
+      for (const app of part.apps) group.append(valueRow(app.name, app.minutes));
     }
     if (row.note) {
-      const note = element('p', 'empty');
+      const note = element('p', 'small');
       note.textContent = row.note;
-      li.append(note);
+      group.append(note);
     }
-    return li;
+    return group;
   }
 
   _row(row) {
-    const li = element('li', 'booking');
-    const time = element('time');
+    const el = element('div', 'row booking');
+    const text = element('div', 'text');
+    const use = element('strong');
+    use.textContent = row.use;
+    const time = element('time', 'small');
     time.dateTime = row.iso;
     time.textContent = row.time;
-    const use = element('span', 'use-kind');
-    use.textContent = row.use;
-    const lines = element('ul', 'lines');
+    text.append(use, time);
+    if (row.by) {
+      const by = element('span', 'small');
+      by.textContent = row.by;
+      text.append(by);
+    }
+    const amounts = element('div', 'value amounts');
     for (const line of row.lines) {
-      const item = element('li');
+      const item = element('span');
       const dot = element('span', 'dot');
       dot.setAttribute('aria-hidden', 'true');
-      dot.style.setProperty('background', line.color);
-      const text = element('span');
-      text.textContent = `${line.name} ${line.amount}`;
-      item.append(dot, text);
-      lines.append(item);
+      dot.style.setProperty('--person', line.color);
+      const words = element('span');
+      // The name always stands next to the colour.
+      words.textContent = `${line.name} ${line.amount}`;
+      item.append(dot, words);
+      amounts.append(item);
     }
-    li.append(time, use, lines);
-    if (row.by) {
-      const by = element('span', 'by');
-      by.textContent = row.by;
-      li.append(by);
-    }
-    return li;
+    el.append(text, amounts);
+    return el;
   }
 
-  _weekCard(row) {
-    const li = element('li', 'card');
-    const head = element('div', 'card-head');
-    const dot = element('span', 'dot');
-    dot.setAttribute('aria-hidden', 'true');
-    dot.style.setProperty('background', row.color);
-    const name = element('h4');
-    name.textContent = row.name;
-    head.append(dot, name);
-    const facts = element('dl');
-    for (const fact of row.facts) {
-      const dt = element('dt');
-      dt.textContent = fact.label;
-      const dd = element('dd');
-      dd.textContent = fact.value;
-      facts.append(dt, dd);
-    }
-    li.append(head, facts);
-    return li;
+  _weekGroup(row) {
+    const group = element('div', 'group');
+    group.append(groupTop(row));
+    for (const fact of row.facts) group.append(valueRow(fact.label, fact.value));
+    return group;
   }
 }

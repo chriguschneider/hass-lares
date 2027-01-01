@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from http import HTTPStatus
 from pathlib import Path
 
@@ -182,5 +184,29 @@ def test_release_zip_carries_the_frontend() -> None:
     # exactly its tracked files: frontend/ cannot go missing.
     assert 'zip -r -X "$GITHUB_WORKSPACE/lares.zip" .' in release
     assert "git ls-files" in release
-    for name in (PAGE_FILENAME, "page-today.js", "style.js", "texts.js"):
+    for name in (
+        PAGE_FILENAME,
+        "page-today.js",
+        "page-activity.js",
+        "design.js",
+        "symbols.js",
+        "style.js",
+        "texts.js",
+        "icon.svg",
+    ):
         assert (FRONTEND_DIR / name).is_file(), name
+
+
+def test_the_symbols_are_those_of_the_frontend() -> None:
+    """symbols.js copies Material Design Icons; they must match the frontend."""
+    hass_frontend = pytest.importorskip("hass_frontend")
+    icons: dict[str, str] = {}
+    for path in (Path(hass_frontend.__file__).parent / "static" / "mdi").glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            icons.update(data)
+    source = (FRONTEND_DIR / "symbols.js").read_text(encoding="utf-8")
+    ours = dict(re.findall(r"^  '?([\w-]+)'?: '([^']+)',$", source, re.MULTILINE))
+    assert len(ours) >= 4
+    for name, path in ours.items():
+        assert icons.get(name) == path, name

@@ -182,6 +182,7 @@ def _tablet_view(reading: TabletReading) -> dict[str, Any]:
     return {
         "time_left": reading.time_left,
         "ends_at": _iso(reading.ends_at),
+        "length": reading.length,
         "screen_time_today": reading.screen_time_today,
         "bedtime": _iso(reading.next_bedtime),
         "locked": reading.locked,
