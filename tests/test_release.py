@@ -546,7 +546,12 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
     ends = datetime(2027, 1, 1, 17, 30, tzinfo=UTC)
     bed = datetime(2027, 1, 1, 19, 0, tzinfo=UTC)
     tablets.readings["tab-alex"] = TabletReading(
-        time_left=25, ends_at=ends, screen_time_today=40, next_bedtime=bed, locked=False
+        time_left=25,
+        ends_at=ends,
+        length=30,
+        screen_time_today=40,
+        next_bedtime=bed,
+        locked=False,
     )
     # Sam's tablet says nothing: unknown stays None, never 0.
     tablets.readings["tab-sam"] = TabletReading()
@@ -557,6 +562,7 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
     assert children["alex"]["tablet"] == {
         "time_left": 25,
         "ends_at": ends.isoformat(),
+        "length": 30,
         "screen_time_today": 40,
         "bedtime": bed.isoformat(),
         "locked": False,
@@ -564,6 +570,7 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
     assert children["sam"]["tablet"] == {
         "time_left": None,
         "ends_at": None,
+        "length": None,
         "screen_time_today": None,
         "bedtime": None,
         "locked": None,

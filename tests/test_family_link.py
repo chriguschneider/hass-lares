@@ -147,6 +147,7 @@ async def test_a_bonus_is_running(hass: HomeAssistant, family_link_entry) -> Non
     reading = FamilyLinkAdapter().read(hass, device.id)
     assert reading.time_left == 25
     assert reading.ends_at == reported + timedelta(minutes=25)
+    assert reading.length == 30  # bonus_granted_minutes: the page's bar
     assert reading.screen_time_today == 95
     assert reading.locked is False
 
@@ -161,6 +162,20 @@ async def test_no_bonus_has_no_end(hass: HomeAssistant, family_link_entry) -> No
     reading = FamilyLinkAdapter().read(hass, device.id)
     assert reading.time_left == 40  # the rest of the daily limit
     assert reading.ends_at is None
+    assert reading.length is None
+
+
+async def test_a_bonus_without_its_length_has_no_length(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    entities = er.async_entries_for_device(er.async_get(hass), device.id)
+    bonus = next(e for e in entities if e.translation_key == "device_active_bonus")
+    hass.states.async_set(bonus.entity_id, "25", MIN)
+
+    reading = FamilyLinkAdapter().read(hass, device.id)
+    assert reading.ends_at is not None
+    assert reading.length is None
 
 
 async def test_no_daily_limit_and_no_bonus_is_unknown_not_zero(
