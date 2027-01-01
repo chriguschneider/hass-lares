@@ -11,6 +11,14 @@ release notes.
 
 ### Changed
 
+- Setup shows what belongs to whom: the boxes *Family* (parents, and a row per
+  child with its tablet), *Connections* (Family Link, or that Lares works
+  without it) and *This page*. Parents are chosen on the new page
+  *Who is in control?* (`/lares/setup/parents`) with one switch per user; a
+  switch works at once, a refusal puts it back and says why, and switching
+  yourself off asks first. While there is no parent, an administrator sees only
+  this page and presses *Use …* to save the choice. Requires restart.
+
 - Lares can be added without choosing a parent: an administrator chooses them
   on the page as long as no active parent exists, and changed parents take
   effect without reloading Lares. Requires restart.

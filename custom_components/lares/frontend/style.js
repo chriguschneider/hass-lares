@@ -534,16 +534,30 @@ export const STYLE = `
 .setup .row .round {
   color: var(--accent-text);
 }
-.family-link {
-  display: grid;
-  gap: var(--s2);
+.pairs {
+  display: flex;
 }
-.family-link > h2 {
-  margin-bottom: 0;
+.pairs .person + .person {
+  margin-left: -12px;
+  box-shadow: 0 0 0 2px var(--card-background-color);
 }
-.family-link .problem-line {
+.row.pale > :not(.control) {
+  opacity: 0.6;
+}
+h3.sub {
+  font-size: 16px;
+  margin: 16px 0 0;
+}
+.setup .problem-line {
   color: var(--error-color);
   font-weight: 600;
+}
+.setup .box > h2:focus {
+  outline: none;
+}
+.setup-page .row.ask > .text {
+  display: grid;
+  gap: var(--s2);
 }
 
 /* Rules: two columns on a wide screen, one on a narrow one; fields below
