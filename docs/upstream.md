@@ -79,3 +79,20 @@ Entities of the account (for the apps):
   missing when there is none. These apps count in the screen time too.
 - Both lists may be cut to fit 16 KB; then the attribute `truncated` is `true`.
 - The device of the tablet points to the account with `via_device_id`.
+
+### How the actions behave
+
+- **Read:** 2027-01-01 in the code of HAFamilyLink 2.11.0 (`__init__.py`,
+  `permissions.py`, `client/api.py`).
+- **`reset_bonus` takes the same `entity_id` as `add_time_bonus`** (the switch of the
+  tablet) and nothing else is required. Without a bonus it does nothing and raises
+  nothing.
+- **`bonus_minutes`** is a whole number from 1 to 1440.
+- **Both wait** for the first fresh data after a start, and `add_time_bonus`
+  returns only after Google's answer was checked for some seconds.
+- **A failure can be any exception**, not only `HomeAssistantError`: the handlers
+  also let `ValueError` and the errors of their own client (not signed in, session
+  expired) through.
+- **Who may call them:** a call without a user is trusted. A user who is no
+  administrator is refused when the option *Users allowed to control Family Link*
+  lists others.
