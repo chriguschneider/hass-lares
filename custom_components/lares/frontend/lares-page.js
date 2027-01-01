@@ -43,7 +43,7 @@ export function staleSince(received, now) {
 }
 
 // What outlives an element: Home Assistant may build the page again, and
-// the chosen child, the slider and the filter stay as they were.
+// the slider of each child and the filter stay as they were.
 const MEMORY = {};
 
 /** The tab a route path such as "/rules" points to, or null. */
@@ -336,12 +336,7 @@ export class LaresPage extends Base {
     const since = staleSince(this._received, Date.now());
     const firstDay = firstDayOf(this._hass, this._language);
     this._today.root.hidden = tab !== 'today';
-    this._today.update(this._view, texts, locale, {
-      narrow: this._narrow,
-      since,
-      active: tab === 'today',
-      firstDay,
-    });
+    this._today.update(this._view, texts, locale, { since });
     this._activity.root.hidden = tab !== 'activity';
     this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
     this._rules.root.hidden = tab !== 'rules';
