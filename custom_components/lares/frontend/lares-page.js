@@ -6,6 +6,7 @@
 // runs. Pure helpers are exported so vitest can test them in Node, where
 // HTMLElement and customElements do not exist.
 
+import { ActivityView, firstDayOf } from './page-activity.js';
 import { TodayView } from './page-today.js';
 import { STYLE } from './style.js';
 import { textsFor } from './texts.js';
@@ -189,6 +190,7 @@ export class LaresPage extends Base {
     this._empty.className = 'empty';
     this._panelEl.append(this._heading, this._empty);
     this._today = new TodayView(this._panelEl, (msg) => this._hass.callWS(msg));
+    this._activity = new ActivityView(this._panelEl, (msg) => this._hass.callWS(msg));
 
     this._root.append(style, header, this._panelEl);
   }
@@ -215,9 +217,17 @@ export class LaresPage extends Base {
     this._panelEl.dataset.tab = tab;
     this._heading.textContent = texts.tabs[tab];
     this._empty.textContent = texts.empty;
-    this._empty.hidden = tab === 'today';
+    this._empty.hidden = tab === 'today' || tab === 'activity';
     this._today.root.hidden = tab !== 'today';
     this._today.update(this._view, texts, this._language);
+    this._activity.root.hidden = tab !== 'activity';
+    this._activity.update(
+      this._view,
+      texts,
+      this._language,
+      tab === 'activity',
+      firstDayOf(this._hass, this._language),
+    );
   }
 }
 

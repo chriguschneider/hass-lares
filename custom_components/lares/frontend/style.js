@@ -207,6 +207,78 @@ dd {
   margin: 12px 0 0;
   font-weight: 500;
 }
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.filter select,
+.more {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--divider-color);
+  border-radius: 8px;
+  background: var(--card-background-color);
+  color: var(--primary-text-color);
+  font: inherit;
+}
+.more {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+  cursor: pointer;
+}
+.filter select:focus-visible,
+.more:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.bookings,
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.booking {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--divider-color);
+  overflow-wrap: anywhere;
+}
+.booking time,
+.booking .by {
+  color: var(--secondary-text-color);
+  font-size: 14px;
+}
+.booking .use-kind {
+  text-align: end;
+  font-weight: 500;
+}
+.booking .lines {
+  grid-column: 1 / -1;
+}
+.lines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.week h3 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 500;
+}
+.week h4 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
 .status {
   margin: 0;
 }

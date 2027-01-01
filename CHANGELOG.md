@@ -44,6 +44,14 @@ release notes.
   running. A release shows that it is under way until the tablet answers,
   then the result or the reason. Children and everybody else see the cards
   without any control. *Requires restart.*
+- The tab *Activity*: the bookings, newest first, with time, child, what it
+  was for, the amount and who made it, and a filter by child. The daily
+  Nuces of a day are one line for all children. Below, the week per child:
+  Nuces received, spent on the tablet, paid out and taken away, summed from
+  the bookings; the week begins on the day your settings or language say. A
+  child sees only their own bookings, and only parents see names; a parent
+  who no longer exists shows as *former user*. Bookings can be neither
+  edited nor deleted. *Requires restart.*
 - A child can be given a tablet in their settings, chosen from the devices of
   the Family Link integration (familylink). Optional: without that
   integration no tablet is offered and everything else works as before, and
