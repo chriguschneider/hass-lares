@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -373,3 +374,133 @@ async def test_closing_the_connection_leaves_no_listener(
     await client.close()
     await hass.async_block_till_done()
     assert _listeners(hass) == 0
+
+
+# -- lares/bookings and lares/week --------------------------------------------
+
+
+def _at(day: int, hour: int = 12) -> datetime:
+    # January 2027: the 1st is a Friday, so the 4th is a Monday.
+    return datetime(2027, 1, day, hour, tzinfo=UTC)
+
+
+@pytest.fixture
+async def history(hass: HomeAssistant, entry, store: LaresStore, users: Users) -> None:
+    """Daily Nuces on two days for all; Alex given, spent, taken; Sam paid out."""
+    await hass.config.async_set_time_zone("UTC")
+    ledger = store.ledger
+    ledger.bookings.clear()
+    ledger._ids.clear()  # noqa: SLF001
+    for day in (4, 5):
+        for child in ("alex", "sam", "mia"):
+            ledger.book(
+                child, 2, "daily", now=_at(day, 0), booking_id=f"d:{child}:{day}"
+            )
+    ledger.book("alex", 3, "given", now=_at(5, 9), user=users.robin.id)
+    ledger.book("alex", -2, "tablet", now=_at(5, 10), user=users.kim.id, value=5)
+    ledger.book("sam", -1, "pocket_money", now=_at(6, 8), user=users.kim.id, value=0.25)
+    ledger.book("alex", -1, "taken", now=_at(6, 9), user="gone")
+
+
+async def test_bookings_newest_first_with_who(
+    hass: HomeAssistant, history, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    answer = await _send(client, type="lares/bookings")
+    assert answer["success"]
+    result = answer["result"]
+    assert result["more"] is False
+    kinds = [b["kind"] for b in result["bookings"]]
+    assert kinds == ["taken", "pocket_money", "tablet", "given", "daily", "daily"]
+    assert result["bookings"][0]["by"] == {"former": True}
+    assert result["bookings"][1]["by"] == {"name": "Kim"}
+    assert result["bookings"][3]["by"] == {"name": "Robin"}
+    assert result["bookings"][4]["by"] is None
+    _assert_no_user_id(hass, answer)
+    # The daily Nuces of a day: one entry, a line per child.
+    daily = result["bookings"][4]
+    assert [line["child"] for line in daily["lines"]] == ["alex", "sam", "mia"]
+    assert {line["amount"] for line in daily["lines"]} == {2}
+
+
+async def test_bookings_filter_by_child(history, users: Users, connect) -> None:
+    client = await connect(users.robin)
+    answer = await _send(client, type="lares/bookings", child="sam")
+    lines = [line for b in answer["result"]["bookings"] for line in b["lines"]]
+    assert {line["child"] for line in lines} == {"sam"}
+    assert len(answer["result"]["bookings"]) == 3
+
+
+async def test_a_child_gets_only_its_own_bookings(
+    hass: HomeAssistant, history, users: Users, connect
+) -> None:
+    client = await connect(users.sam)
+    answer = await _send(client, type="lares/bookings")
+    lines = [line for b in answer["result"]["bookings"] for line in b["lines"]]
+    assert {line["child"] for line in lines} == {"sam"}
+    # Names of parents stay with parents.
+    assert all(b["by"] in (None, {}) for b in answer["result"]["bookings"])
+    assert "Kim" not in repr(answer)
+    _assert_no_user_id(hass, answer)
+    # Asking for a sibling is refused.
+    refused = await _send(client, type="lares/bookings", child="alex")
+    assert not refused["success"]
+    assert refused["error"]["code"] == "not_found"
+
+
+async def test_bookings_come_in_pages(history, users: Users, connect) -> None:
+    client = await connect(users.robin)
+    first = await _send(client, type="lares/bookings", limit=4)
+    assert first["result"]["more"] is True
+    assert len(first["result"]["bookings"]) == 4
+    second = await _send(
+        client, type="lares/bookings", limit=4, before=first["result"]["cursor"]
+    )
+    assert second["result"]["more"] is False
+    ids = [b["id"] for b in first["result"]["bookings"] + second["result"]["bookings"]]
+    assert len(ids) == 6
+    assert len(set(ids)) == 6
+
+
+async def test_bookings_without_a_loaded_entry(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    answer = await _send(client, type="lares/bookings")
+    assert answer["error"]["code"] == "not_loaded"
+
+
+async def test_the_week_is_the_sum_of_the_bookings(
+    history, users: Users, freezer, connect
+) -> None:
+    freezer.move_to("2027-01-06 15:00:00+00:00")  # a Wednesday
+    client = await connect(users.robin)
+    monday = await _send(client, type="lares/week", first_day=1)
+    assert monday["result"]["start"] == "2027-01-04"
+    assert monday["result"]["end"] == "2027-01-10"
+    by_child = {c["child"]: c for c in monday["result"]["children"]}
+    assert by_child["alex"] == {
+        "child": "alex",
+        "received": 2 + 2 + 3,
+        "taken": 1,
+        "spent": 2,
+        "paid_out": 0,
+    }
+    assert by_child["sam"]["paid_out"] == 1
+    # A week that begins on a Sunday starts the day before.
+    sunday = await _send(client, type="lares/week", first_day=7)
+    assert sunday["result"]["start"] == "2027-01-03"
+    # Only the bookings of the week count.
+    freezer.move_to("2027-01-20 15:00:00+00:00")
+    later = await _send(client, type="lares/week", first_day=1)
+    assert all(c["received"] == 0 for c in later["result"]["children"])
+
+
+async def test_the_week_of_a_child_is_its_own(
+    history, users: Users, freezer, connect
+) -> None:
+    freezer.move_to("2027-01-06 15:00:00+00:00")
+    client = await connect(users.sam)
+    answer = await _send(client, type="lares/week", first_day=1)
+    assert [c["child"] for c in answer["result"]["children"]] == ["sam"]
