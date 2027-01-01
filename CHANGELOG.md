@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Icon: a winking python guards a hazelnut.
+
 ## [v0.0.1] — 2027-01-01
 
 ### Added
