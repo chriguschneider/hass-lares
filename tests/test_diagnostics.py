@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 from custom_components.lares.const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_TABLET,
     CONF_USER_ID,
     DOMAIN,
     SUBENTRY_CHILD,
@@ -60,7 +61,11 @@ async def test_diagnostics_hold_counts_and_settings_only(
 ) -> None:
     def child(child_id: str, name: str, user_id: str | None, nuces: int):
         return ConfigSubentryData(
-            data={CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: nuces},
+            data={
+                CONF_USER_ID: user_id,
+                CONF_NUCES_PER_DAY: nuces,
+                **({CONF_TABLET: f"tablet-of-{child_id}"} if user_id else {}),
+            },
             subentry_id=child_id,
             subentry_type=SUBENTRY_CHILD,
             title=name,
@@ -94,6 +99,7 @@ async def test_diagnostics_hold_counts_and_settings_only(
         "parent_count": 2,
         "child_count": 3,
         "children_with_user": 2,
+        "children_with_tablet": 2,
         "nuces_per_day": [3, 4, 6],
     }
     assert result["ledger"] == {
@@ -108,3 +114,4 @@ async def test_diagnostics_hold_counts_and_settings_only(
         assert user.id not in dumped
     for child_id in ("child-a", "child-s", "child-m"):
         assert child_id not in dumped
+    assert "tablet-of-" not in dumped

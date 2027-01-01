@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from .const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_TABLET,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
     SUBENTRY_CHILD,
@@ -31,6 +32,7 @@ class Child:
     name: str
     user_id: str | None
     nuces_per_day: int
+    tablet: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class Family:
                 nuces_per_day=subentry.data.get(
                     CONF_NUCES_PER_DAY, DEFAULT_NUCES_PER_DAY
                 ),
+                tablet=subentry.data.get(CONF_TABLET) or None,
             )
             for subentry_id, subentry in entry.subentries.items()
             if subentry.subentry_type == SUBENTRY_CHILD

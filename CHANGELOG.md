@@ -35,6 +35,11 @@ release notes.
   English and German, light and dark themes, usable on a phone and with the
   keyboard. Shown by default; the option *Page in the sidebar* hides it
   without a restart. Dashboards do not load it. *Requires restart.*
+- A child can be given a tablet in their settings, chosen from the devices of
+  the Family Link integration (familylink). Optional: without that
+  integration no tablet is offered and everything else works as before, and
+  one tablet belongs to one child. Lares does not show anything from the
+  tablet yet. *Requires restart.*
 
 ### Removed
 
