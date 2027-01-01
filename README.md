@@ -48,7 +48,9 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has four tabs:
   connection.
 
 Only parents change something, and Home Assistant itself refuses everybody
-else. A child sees only their own account. Every change is a booking with the
+else. A child sees only their own account. Somebody who is neither a parent nor
+a child (a wall tablet, or an administrator who is no parent) gets nothing of
+the family on the page, only a note; a parent can add them in Lares. Every change is a booking with the
 user who made it; nobody can edit or delete one, and after 400 days it is
 dropped while the balance stays. How it works, and why, is in the
 [decisions](docs/adr/).
@@ -114,8 +116,9 @@ Lares adds time as a new bonus on top of the one that runs, so that a tablet
 in use is not interrupted. Checked on one real tablet, its screen was off. Not
 checked is what the screen shows at the moment time is added.
 
-The view of a child is tidy, not secret: whoever can sign in to your Home
-Assistant can read every sensor.
+The page is not the sensors: whoever can sign in to your Home Assistant can
+still read every sensor, and dashboards keep working. A wall tablet can show
+the balance sensors, even though it sees nothing on the page.
 
 ## AI-assisted development
 

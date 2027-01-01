@@ -75,15 +75,21 @@ class Family:
                 return child
         return None
 
+    def access(self, user_id: str | None) -> str:
+        """``"parent"``, ``"child"`` or ``"none"``; a parent wins over a child."""
+        if self.is_parent(user_id):
+            return "parent"
+        if self.child_of(user_id) is not None:
+            return "child"
+        return "none"
+
     def visible_children(self, user_id: str | None) -> list[Child]:
         """Whom this user sees on the page.
 
         A parent sees everybody, a child only itself, anybody else (a wall
-        tablet, or no user at all) every child. Tidy, not secret: sensor
-        states are readable by every signed-in user anyway.
+        tablet, an administrator who is no parent, no user at all) nobody.
         """
-        if not self.is_parent(user_id):
-            child = self.child_of(user_id)
-            if child is not None:
-                return [child]
-        return list(self.children.values())
+        if self.is_parent(user_id):
+            return list(self.children.values())
+        child = self.child_of(user_id)
+        return [child] if child is not None else []

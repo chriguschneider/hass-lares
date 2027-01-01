@@ -10,7 +10,7 @@ import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
 import { RulesView } from './page-rules.js';
 import { SetupView } from './page-setup.js';
-import { TodayView, element } from './page-today.js';
+import { EmptyState, SETTINGS_PATH, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
 import { textsFor } from './texts.js';
@@ -56,11 +56,28 @@ export function pathForTab(prefix, tab) {
   return `${prefix || PAGE_PREFIX}/${tab}`;
 }
 
+/** True when the server says the user is neither a parent nor a child. */
+export function hasNoAccess(view) {
+  return view?.access === 'none';
+}
+
+/** The box shown instead of the tabs; the settings button for administrators only. */
+export function noAccessModel(view, texts) {
+  if (!hasNoAccess(view)) return null;
+  const empty = { text: texts.noAccess.text };
+  if (view.admin === true) {
+    empty.action = { text: texts.today.openSettings, path: SETTINGS_PATH };
+  }
+  return { empty };
+}
+
 /**
  * The tabs this user sees. Setup is for parents only, as the server says in
  * the view; while the view is not there yet it is not shown either.
  */
 export function visibleTabs(view, open = null) {
+  // Neither parent nor child: no tabs at all, only the box.
+  if (hasNoAccess(view)) return [];
   // While Lares reloads the view is null for a moment: the open Setup stays.
   return TABS.filter((tab) => tab !== 'setup' || view?.parent === true || (view === null && open === 'setup'));
 }
@@ -267,6 +284,9 @@ export class LaresPage extends Base {
     this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
     this._rules = new RulesView(this._content, (msg) => this._hass.callWS(msg), options);
     this._setup = new SetupView(this._content, (msg) => this._hass.callWS(msg), options);
+    this._noAccess = new EmptyState(ICON_URL, options.navigate);
+    this._noAccess.el.hidden = true;
+    this._content.append(this._noAccess.el);
 
     frame.append(brand, this._tablist, this._content);
     this._shell.append(frame);
@@ -281,7 +301,7 @@ export class LaresPage extends Base {
     // A tab the user may not see is not there: its address leads to Today.
     // Only when a view is there and says so: before the first view and while
     // Lares reloads (null) a parent's bookmark must survive.
-    if (this._view && !visibleTabs(this._view).includes(tab)) {
+    if (this._view && !hasNoAccess(this._view) && !visibleTabs(this._view).includes(tab)) {
       tab = DEFAULT_TAB;
       this._tab = tab;
       navigate(pathForTab(this._route?.prefix, tab), true);
@@ -295,6 +315,24 @@ export class LaresPage extends Base {
     this._tablist.setAttribute('aria-label', texts.tabsLabel);
 
     const locale = this._locale ?? this._language;
+    const none = noAccessModel(this._view, texts);
+    this._noAccess.show(none?.empty ?? null);
+    if (none) {
+      // The address stays (a bookmark works again once somebody is added);
+      // no view is updated, so no command but the subscription is sent.
+      for (const view of [this._today, this._activity, this._rules, this._setup]) {
+        view.root.hidden = true;
+      }
+      this._tablist.hidden = true;
+      this._content.removeAttribute('aria-labelledby');
+      this._content.setAttribute('role', 'region');
+      this._content.setAttribute('aria-label', texts.title);
+      this._content.dataset.tab = 'none';
+      return;
+    }
+    this._tablist.hidden = false;
+    this._content.setAttribute('role', 'tabpanel');
+    this._content.removeAttribute('aria-label');
     const since = staleSince(this._received, Date.now());
     const firstDay = firstDayOf(this._hass, this._language);
     this._today.root.hidden = tab !== 'today';

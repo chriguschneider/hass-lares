@@ -9,6 +9,14 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The page shows nothing of the family to somebody who is neither a parent nor
+  a child: a wall tablet or an administrator who is no parent now sees one
+  note instead of all children. To see the children there, use the balance
+  sensors on a dashboard, or add the user as a parent or child in Lares (an
+  administrator finds a button to the settings on the page). Requires restart.
+
 ## [v0.1.0-beta.1] — 2027-01-01
 
 ![The tab Today of Lares: a box per child with its Nuces, the time left on the tablet and the buttons for parents](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)

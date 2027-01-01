@@ -227,6 +227,15 @@ async def async_family_view(
     itself in the same colour as its parents see it.
     """
     family = store.family
+    access = family.access(user_id)
+    if access == "none":
+        user = await hass.auth.async_get_user(user_id)
+        return {
+            "access": "none",
+            "parent": False,
+            "children": [],
+            "admin": user is not None and user.is_admin,
+        }
     rules = store.rules
     colours = {child_id: index for index, child_id in enumerate(family.children)}
     parent = family.is_parent(user_id)
@@ -245,6 +254,7 @@ async def async_family_view(
             item["tablet"] = _tablet_view(adapter.read(hass, child.tablet))
         children.append(item)
     view: dict[str, Any] = {
+        "access": access,
         "parent": parent,
         "children": children,
         "nux": {
@@ -613,6 +623,9 @@ async def ws_bookings(
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
         return
     user_id = connection.user.id
+    if store.family.access(user_id) == "none":
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
+        return
     child_id = msg.get("child")
     family = store.family
     if child_id is not None and child_id not in {
@@ -673,6 +686,9 @@ async def ws_week(
     store = _loaded_store(hass)
     if store is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    if store.family.access(connection.user.id) == "none":
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
         return
     today = dt_util.now().date()
     start = today - timedelta(days=(today.isoweekday() - msg["first_day"]) % 7)
@@ -738,6 +754,9 @@ async def ws_apps(
     store = _loaded_store(hass)
     if store is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    if store.family.access(connection.user.id) == "none":
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
         return
     adapter = get_adapter(hass)
     children = [

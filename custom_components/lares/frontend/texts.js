@@ -14,6 +14,9 @@ export const TEXTS = {
       rules: 'Rules',
       setup: 'Setup',
     },
+    noAccess: {
+      text: 'This page is for the parents and the children of the family. A parent can add you in Lares.',
+    },
     empty: 'Nothing here yet.',
     loading: 'Loading…',
     tryAgain: 'Try again',
@@ -240,6 +243,9 @@ export const TEXTS = {
       activity: 'Aktivität',
       rules: 'Regeln',
       setup: 'Einrichten',
+    },
+    noAccess: {
+      text: 'Diese Seite ist für die Eltern und Kinder der Familie. Ein Elternteil kann dich in Lares hinzufügen.',
     },
     empty: 'Hier ist noch nichts.',
     loading: 'Wird geladen…',
