@@ -188,12 +188,34 @@ export const STYLE = `
   grid-column: 1 / -1;
   font-weight: 600;
 }
-/* On a wide screen the box to use Nuces is no wider than it needs, and its
-   buttons are as wide as their words. */
-:not(.narrow) > .frame .view > .use {
+/* Below the children the box to use Nuces and This week, beside each other
+   while both fit and one below the other when not; on a narrow screen
+   always below each other. */
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s3);
+  min-width: 0;
+}
+.bottom > .use {
+  flex: 2 1 300px;
+}
+.bottom > .week {
+  flex: 1 1 240px;
+}
+.narrow .bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+/* On a wide screen the box to use Nuces is no wider than it needs, and the
+   buttons of every box are as wide as their words. */
+:not(.narrow) > .frame .bottom > .use {
   max-width: 560px;
 }
-.use .actions .button {
+.use .actions .button,
+.child > .actions .button {
   flex: 0 1 auto;
 }
 .confirm {
@@ -300,16 +322,47 @@ export const STYLE = `
   flex: none;
   max-width: 50%;
 }
+/* The days are the titles of the box, each one like the title of a box. */
 .day + .day {
-  margin-top: var(--s3);
+  margin-top: var(--s4);
 }
 .day-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--secondary-text-color);
+  margin-bottom: var(--s2);
 }
 .day-title + .row {
   border-top: 0;
+}
+/* Read by screen readers, not seen: "+1 Nux" for the "+1" shown. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* This week: per child the letter, the name, a bar in its colour and the
+   Nuces spent; the small line below from the name on. */
+.week-list {
+  display: grid;
+  gap: 12px;
+}
+.week-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+.week-child > .name {
+  overflow-wrap: anywhere;
+}
+.week-child > .value {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.week-child > .small {
+  grid-column: 2 / -1;
 }
 .booking time {
   display: block;
@@ -343,30 +396,108 @@ export const STYLE = `
 .group > .more {
   justify-self: start;
 }
+/* The folded line shows an arrow that it opens, turned down when open. */
 .allowed summary {
   min-height: var(--tap);
   display: flex;
   align-items: center;
+  gap: var(--s2);
   cursor: pointer;
   font-weight: 600;
+  list-style: none;
+}
+.allowed summary::-webkit-details-marker {
+  display: none;
+}
+.allowed summary .symbol {
+  color: var(--secondary-text-color);
+}
+.allowed[open] summary .symbol {
+  transform: rotate(90deg);
 }
 .problem-box strong {
   display: block;
 }
 
-/* Setup: the second line of an area sits under its name. */
+/* Setup: the areas at the left, Family Link at the right; one below the
+   other on a narrow screen. The second line of an area sits under its
+   name, and a row that leads on is a button over its whole width. */
+.setup .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+  align-items: start;
+}
+.narrow .setup .columns {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
 .setup .row .text {
   display: grid;
   gap: 2px;
 }
-.setup .row.problem strong {
+.setup .row.link {
+  text-align: start;
+}
+.setup .row .round {
+  color: var(--accent-text);
+}
+.family-link {
+  display: grid;
+  gap: var(--s2);
+}
+.family-link > h2 {
+  margin-bottom: 0;
+}
+.family-link .problem-line {
   color: var(--error-color);
+  font-weight: 600;
 }
 
-/* Rules: fields below each other, the Save button and its answer below all. */
-.rules .field + .field,
-.rules .group .field {
+/* Rules: two columns on a wide screen, one on a narrow one; fields below
+   each other, the Save button and its answer below all. */
+.rules .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+  align-items: start;
+}
+.rules .column {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.narrow .rules .columns,
+.narrow .rules .column {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.rules .field + .field {
   margin-top: 12px;
+}
+/* A number field is as wide as a number needs, never wider than its box. */
+.rules .field input {
+  width: 140px;
+  max-width: 100%;
+}
+/* Per child one row: letter, name, field; the line of 30 days below. */
+.child-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.child-row > h3 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.child-row > .field {
+  flex: 0 1 140px;
+  min-width: 0;
+}
+.child-row > .shown .value {
+  font-weight: 600;
 }
 .rules > .actions,
 .rules > .answer {

@@ -11,11 +11,13 @@ release notes.
 
 ### Added
 
-- The tab Setup, for parents only: who may do what, and the Family Link
-  connection with the number of tablets and the time of the last value, with
-  a link to the settings for administrators. Other users do not see the tab.
-  A connection without a value for 15 minutes is named as a problem there and
-  under *Needs you* on Today. *Requires restart.*
+- The tab Setup, for parents only: the areas *Children*, *Tablets* and
+  *Who may book?* with how many children and connected tablets there are and
+  the names of the parents, each row leading administrators to the settings;
+  beside them the Family Link connection with the time of the last value.
+  Other users do not see the tab. A connection without a value for 15
+  minutes is named as a problem there and under *Needs you* on Today.
+  *Requires restart.*
 - Icon: a winking python guards a hazelnut.
 - Setup asks who the parents are (at least one Home Assistant user; being an
   administrator is not enough). Children are added under Lares in Devices &
@@ -42,12 +44,13 @@ release notes.
   English and German, light and dark themes, usable on a phone from 320 px
   and with the keyboard. Shown by default; the option *Page in the sidebar*
   hides it without a restart. Dashboards do not load it. *Requires restart.*
-- The tab *Today*: a status field on how things are, with what runs and who
-  has no Nuces left; for parents *Needs you* when a tablet gives no values;
+- The tab *Today*: a status field on how things are, with how many tablets
+  are on (*One tablet is on, 20 min left*; with several, when the first ends)
+  and who has no Nuces left; for parents *Needs you* when a tablet gives no values;
   then a box per child with the balance as the big number and, with a
   tablet, a line on the time in words (*20 of 30 min left, until 17:30*,
   what is left of the daily limit, *No time released*, or *unknown*, with a
-  bar while a release runs), screen time today, bedtime and whether it is
+  bar that stays empty while no time runs), screen time today, bedtime and whether it is
   locked, refreshed every minute. When updates stop, the page says since
   when. Parents get − and + at the right of the balance, whose answer stands
   beside the balance and goes away after 4 seconds (an error stays until the
@@ -55,23 +58,26 @@ release notes.
   one slider up to the balance with a button per use that says what it is
   worth: tablet minutes, or pocket money (asked once before it is booked),
   plus *Stop tablet* while time is running. On a phone the slider opens
-  right below the chosen child. A button turns while its command runs. The
+  right below the chosen child. Beside the slider, or below it on a phone,
+  *This week* for all children together: Nuces received, for the tablet and
+  as pocket money. A button turns while its command runs. The
   chosen child and the slider stay when you come back to the page. Children
   and everybody else see the boxes without any control. *Requires restart.*
-- The tab *Activity*: chips to filter by child, the bookings grouped by day
-  (*Today*, *Yesterday*, then the date), each with the letter of the child,
-  what it was for, the time, who made it and the amount; the first 20, then
-  *Show older bookings*. The daily Nuces of a day come once for every child.
-  Beside them, or above them on a phone, the week per child: a bar of the
-  Nuces spent against the Nuces received, both in words, and what they were
-  spent on, summed from the bookings; the week begins on the day your
+- The tab *Activity*: chips to filter by child (*All* first), the bookings
+  grouped by day (*Today*, *Yesterday*, then the date, each a title of the
+  box), each with the letter of the child, what it was for, the time, who
+  made it and the amount (*+1*, *−2*); the first 20, then *Show older
+  bookings*. The daily Nuces of a day come once for every child. Beside
+  them, or above them on a phone, the week with a row per child: the name, a
+  bar in the colour of the child and the Nuces spent, below it what came in
+  and what it went to, summed from the bookings; the week begins on the day your
   settings or language say. A child sees only their own bookings, and only
   parents see names; a parent who no longer exists shows as *former user*.
   Bookings can be neither edited nor deleted. *Requires restart.*
 - *Activity* also shows the apps a child used today, for children with a
   tablet: the five most used with a bar and their minutes, the others after
   *Show all*, and the apps that Family Link always allows folded away with
-  their sum. Where the tablet does not say, the page says so instead of
+  their sum behind a line with an arrow. Where the tablet does not say, the page says so instead of
   showing 0 minutes. A child sees only their own apps. Lares neither stores
   nor logs anything about apps. *Requires restart.*
 - A child can be given a tablet in their settings, chosen from the devices of
@@ -104,7 +110,8 @@ release notes.
   Nuces per day of every child, with what each child would have after 30 days
   of saving everything. A new value applies to later bookings; balances and
   past bookings stay as they are, and new Nuces per day come from the next
-  midnight. A release beyond the limit of the day is refused and says how
+  midnight. On a wide screen in two columns, one row per child with its
+  field. A release beyond the limit of the day is refused and says how
   much is left; the limit counts what was released today, and stopping early
   gives nothing back. A use that is off has no button on *Today* and is
   refused by the actions too. Everybody else sees the rules without a way to

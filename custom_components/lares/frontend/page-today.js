@@ -205,20 +205,34 @@ export function cardFacts(child, texts, locale) {
 }
 
 /**
+ * How many tablets are on: with one the time it has left, with several when
+ * the first of them ends. Without the number it needs, only the count.
+ */
+export function runningText(running, texts, locale) {
+  const t = texts.today;
+  if (!running.length) return t.summaryIdle;
+  if (running.length === 1) {
+    const left = running[0].tablet.time_left;
+    return left === null || left === undefined
+      ? t.summaryOneOn
+      : fill(t.summaryOne, { left: formatMinutes(left, texts) });
+  }
+  const first = running
+    .map((child) => new Date(child.tablet.ends_at))
+    .filter((date) => !Number.isNaN(date.getTime()))
+    .sort((a, b) => a - b)[0];
+  const n = running.length;
+  return first ? fill(t.summaryMany, { n, time: formatClock(first.toISOString(), locale) }) : fill(t.summaryManyOn, { n });
+}
+
+/**
  * The second line of the status field: what runs, and who has no Nuces. A
  * child without Nuces is normal, not something that needs a parent.
  */
 export function summaryText(children, texts, locale) {
   const t = texts.today;
   const parts = [];
-  if (children.some((child) => child.tablet)) {
-    const running = children.filter(timeRunning).map((child) => child.name);
-    parts.push(
-      running.length
-        ? fill(t.summaryRunning, { names: formatList(running, locale) })
-        : t.summaryIdle,
-    );
-  }
+  if (children.some((child) => child.tablet)) parts.push(runningText(children.filter(timeRunning), texts, locale));
   const empty = children.filter((child) => sliderMax(child.balance) < 1).map((child) => child.name);
   if (empty.length) parts.push(fill(t.summaryEmpty, { names: formatList(empty, locale) }));
   return parts.join(' ');
@@ -239,6 +253,39 @@ export function barShare(tablet) {
     return null;
   }
   return Math.min(1, Math.max(0, tablet.time_left / length));
+}
+
+/**
+ * The bar of a card: empty while no time runs, so the boxes of children with
+ * a tablet look alike; null without a tablet, while the time left is unknown
+ * (an empty bar would say 0), or when the length of the running release is
+ * not known.
+ */
+export function cardBar(child) {
+  const left = child?.tablet?.time_left;
+  if (left === null || left === undefined) return null;
+  return timeRunning(child) ? barShare(child.tablet) : 0;
+}
+
+/**
+ * The box This week of Today: what all children together received and spent
+ * on what, from the answer of `lares/week`. Null while it loads; a line that
+ * says so when it failed.
+ */
+export function weekBox(week, texts) {
+  const t = texts.today;
+  if (week === undefined) return null;
+  if (week === null) return { title: t.weekTitle, rows: [], failed: t.weekFailed };
+  const sum = (key) => (week.children ?? []).reduce((total, entry) => total + (Number(entry[key]) || 0), 0);
+  return {
+    title: t.weekTitle,
+    rows: [
+      { key: 'received', label: t.weekReceived, value: nucesText(sum('received'), texts) },
+      { key: 'tablet', label: t.weekTablet, value: nucesText(sum('spent'), texts) },
+      { key: 'pocket_money', label: t.weekPocketMoney, value: nucesText(sum('paid_out'), texts) },
+    ],
+    failed: null,
+  };
 }
 
 /** A tablet that says nothing at all: every value unknown. */
@@ -342,6 +389,7 @@ export const INITIAL_STATE = Object.freeze({
   busy: Object.freeze({}),
   confirm: null,
   status: Object.freeze({}),
+  week: undefined, // the answer of lares/week; undefined while loading, null when it failed
 });
 
 const isBusy = (state, childId) => Boolean(state.busy?.[childId]);
@@ -396,8 +444,7 @@ export function todayModel(view, state, texts, locale, since = null) {
         label: fact('balance').value,
       },
       timeLeft: fact('timeLeft'),
-      // Only while a release runs and its length is known.
-      bar: barShare(child.tablet),
+      bar: cardBar(child),
       lines: [fact('screenTime'), fact('bedtime')]
         .filter(Boolean)
         .map((f) => fill(t.fact, { label: f.label, value: f.value })),
@@ -434,6 +481,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
     panel: chosen ? panelModel(chosen, view.nux ?? {}, rules, state, texts, locale) : null,
+    week: weekBox(state.week, texts),
     busy: children.some((child) => isBusy(state, child.id)),
   };
 }
@@ -701,6 +749,21 @@ export function element(tag, className) {
   return el;
 }
 
+/**
+ * Short text for the eye, whole words for screen readers: "+1" is shown and
+ * "+1 Nux" is read (the class sr of style.js keeps it out of sight).
+ */
+export function spoken(className, shownText, saidText) {
+  const el = element('span', className);
+  const seen = element('span');
+  seen.setAttribute('aria-hidden', 'true');
+  seen.textContent = shownText;
+  const said = element('span', 'sr');
+  said.textContent = saidText;
+  el.append(seen, said);
+  return el;
+}
+
 export function button(className, onClick) {
   const el = element('button', className);
   el.type = 'button';
@@ -834,8 +897,24 @@ export class TodayView {
     this._buildNeeds();
     this._kids = element('div', 'kids');
     this._buildPanel();
-    this.root.append(this._placeholder.el, this._empty.el, this._status, this._needs, this._kids, this._panel);
+    this._buildWeek();
+    // Below the children: the box to use Nuces and the week, beside each
+    // other while both fit (style.js).
+    this._bottom = element('div', 'bottom');
+    this._bottom.append(this._panel, this._week);
+    this._weekRequests = 0;
+    this.root.append(this._placeholder.el, this._empty.el, this._status, this._needs, this._kids, this._bottom);
     container.append(this.root);
+  }
+
+  _buildWeek() {
+    this._week = element('section', 'box week');
+    this._weekTitle = element('h2');
+    this._weekTitle.id = 'week-title';
+    this._week.setAttribute('aria-labelledby', 'week-title');
+    this._weekFailed = element('p', 'small');
+    this._weekRows = element('div');
+    this._week.append(this._weekTitle, this._weekFailed, this._weekRows);
   }
 
   /** The number of entries under Needs you, for the tab. */
@@ -919,13 +998,37 @@ export class TodayView {
     this._panel.append(this._panelTitle, this._sliderRow, this._note, this._uses, this._confirm, this._panelStatus);
   }
 
-  /** ``extra``: ``narrow`` as Home Assistant says it, ``since`` when the view is old. */
+  /**
+   * ``extra``: ``narrow`` as Home Assistant says it, ``since`` when the view
+   * is old, ``active`` while the tab is shown and ``firstDay`` of the week.
+   */
   update(view, texts, locale, extra = {}) {
+    const active = extra.active === true;
+    const firstDay = extra.firstDay ?? 1;
+    const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._narrow = Boolean(extra.narrow);
     this._since = extra.since ?? null;
+    this._active = active;
+    this._firstDay = firstDay;
+    this._render();
+    // As on Activity: only while the tab is open, and again with every view,
+    // so a booking shows up in the week.
+    if (active && changed && view?.children?.length) this._loadWeek();
+  }
+
+  async _loadWeek() {
+    const request = ++this._weekRequests;
+    let week;
+    try {
+      week = await this._callWS({ type: 'lares/week', first_day: this._firstDay });
+    } catch {
+      week = null;
+    }
+    if (request !== this._weekRequests) return;
+    this._state = { ...this._state, week };
     this._render();
   }
 
@@ -1000,6 +1103,8 @@ export class TodayView {
     this._renderCards(model.cards ?? []);
     this._renderPanel(model.panel);
     this._placePanel(model.panel);
+    this._renderWeek(model.week ?? null);
+    this._bottom.hidden = [...this._bottom.children].every((el) => el.hidden);
     this.root.setAttribute('aria-busy', String(Boolean(model.busy)));
   }
 
@@ -1067,18 +1172,41 @@ export class TodayView {
     });
   }
 
-  // On a wide screen the slider is a box below the children; on a narrow
-  // one directly below the child that was chosen. Moved only when its place
-  // changes, so the focus stays in it otherwise.
+  // On a wide screen the slider is a box below the children, beside the
+  // week; on a narrow one directly below the child that was chosen. Moved
+  // only when its place changes, so the focus stays in it otherwise.
   _placePanel(panel) {
     const chosen = panel && this._narrow ? this._cards.get(panel.child)?.el : null;
     if (chosen) {
       const siblings = [...this._kids.children];
       const next = siblings[siblings.indexOf(chosen) + 1] ?? null;
       if (next !== this._panel) this._kids.insertBefore(this._panel, next);
-    } else if (this._panel.parentNode !== this.root) {
-      this.root.append(this._panel);
+    } else if (this._panel.parentNode !== this._bottom) {
+      this._bottom.insertBefore(this._panel, this._week);
     }
+  }
+
+  _renderWeek(week) {
+    this._week.hidden = !week;
+    if (!week) return;
+    this._weekTitle.textContent = week.title;
+    this._weekFailed.hidden = !week.failed;
+    this._weekFailed.textContent = week.failed ?? '';
+    const key = JSON.stringify(week.rows);
+    if (key === this._weekKey) return;
+    this._weekKey = key;
+    this._weekRows.replaceChildren(
+      ...week.rows.map((spec) => {
+        const row = element('div', 'row');
+        row.dataset.week = spec.key;
+        const label = element('span', 'text');
+        label.textContent = spec.label;
+        const value = element('span', 'value');
+        value.textContent = spec.value;
+        row.append(label, value);
+        return row;
+      }),
+    );
   }
 
   _buildCard(id) {

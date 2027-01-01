@@ -22,8 +22,10 @@ import {
   formatMinutes,
   formatMoney,
   letterOf,
+  spoken,
   timeOptions,
 } from './page-today.js';
+import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
 export const BOOKINGS_PAGE = 20;
@@ -56,10 +58,15 @@ function nucesOf(n, texts) {
   return fill(n === 1 || n === -1 ? texts.today.nuxOne : texts.today.nuxOther, { n });
 }
 
+/** "+2" and "−1", the number of a booking as the row shows it. */
+export function signedNumber(amount) {
+  return `${amount < 0 ? '−' : '+'}${Math.abs(amount)}`;
+}
+
+/** "+2 Nuces" and "−1 Nux", what screen readers get for it. */
 function signed(amount, texts) {
   const n = Math.abs(amount);
-  const sign = amount < 0 ? '−' : '+';
-  return fill(n === 1 ? texts.today.nuxOne : texts.today.nuxOther, { n: `${sign}${n}` });
+  return fill(n === 1 ? texts.today.nuxOne : texts.today.nuxOther, { n: signedNumber(amount) });
 }
 
 /** Date and time of a booking, with the hour cycle of the user (hass.locale). */
@@ -162,7 +169,8 @@ export function bookingRows(entry, children, nux, texts, locale) {
       time,
       by,
       small: by ? fill(texts.activity.timeBy, { time, by }) : time,
-      amount: signed(line.amount, texts),
+      amount: signedNumber(line.amount),
+      amountLabel: signed(line.amount, texts),
     };
   });
 }
@@ -183,9 +191,10 @@ export function bookingDays(entries, children, nux, texts, locale, now) {
 }
 
 /**
- * The week of one child from the sums of the server: what was spent (on the
- * tablet and as pocket money) against what came in, both in words, and the
- * bar between them. Taken away is not spent.
+ * The week of one child from the sums of the server: a row with the Nuces
+ * spent (on the tablet and as pocket money) at the right, a bar of what was
+ * spent against what came in, and one small line with what came in and what
+ * it went to. Taken away is not spent.
  */
 export function weekRow(entry, children, texts) {
   const child = children.find((c) => c.id === entry.child);
@@ -196,6 +205,7 @@ export function weekRow(entry, children, texts) {
   const spent = tablet + money;
   const received = entry.received ?? 0;
   const detail = [
+    fill(a.weekReceived, { received: nucesOf(received, texts) }),
     spent > 0 ? fill(a.weekOn, { tablet: nucesOf(tablet, texts), money: nucesOf(money, texts) }) : a.weekNothing,
   ];
   if (entry.taken > 0) detail.push(fill(a.weekTaken, { taken: nucesOf(entry.taken, texts) }));
@@ -204,7 +214,8 @@ export function weekRow(entry, children, texts) {
     name,
     letter: letterOf(name),
     color: childColor(child?.color),
-    words: fill(a.weekSpent, { spent: nucesOf(spent, texts), received: nucesOf(received, texts) }),
+    value: nucesOf(spent, texts),
+    valueLabel: fill(a.weekSpent, { spent: nucesOf(spent, texts) }),
     share: received > 0 ? Math.min(1, spent / received) : spent > 0 ? 1 : 0,
     detail: detail.join(' · '),
   };
@@ -448,20 +459,21 @@ export class ActivityView {
     this._chips = element('div', 'chips');
     this._chips.setAttribute('role', 'group');
 
+    // No title of its own: the first day is the title of the box, the next
+    // days are titles of the same kind. Screen readers get its name.
     this._bookings = element('section', 'box bookings');
-    this._bookingsTitle = element('h2');
     this._error = new ErrorNote(() => this._retry());
     this._list = element('div', 'days');
     this._none = new EmptyState(options.icon, options.navigate);
     this._none.el.className = 'empty';
     this._moreButton = button('button plain more', () => this._load(false));
-    this._bookings.append(this._bookingsTitle, this._error.el, this._list, this._none.el, this._moreButton);
+    this._bookings.append(this._error.el, this._list, this._none.el, this._moreButton);
 
     // The week and the apps: one column beside the bookings.
     this._side = element('div', 'side');
     this._week = element('section', 'box week');
     this._weekTitle = element('h2');
-    this._weekList = element('div', 'groups');
+    this._weekList = element('div', 'week-list');
     this._week.append(this._weekTitle, this._weekList);
 
     this._apps = element('section', 'box apps');
@@ -572,7 +584,7 @@ export class ActivityView {
     // textContent, never innerHTML: names are not trusted markup.
     const ready = Boolean(model.rows);
     this._bookings.hidden = !ready && !model.error;
-    this._bookingsTitle.textContent = this._texts.activity.bookingsTitle;
+    this._bookings.setAttribute('aria-label', this._texts.activity.bookingsTitle);
     this._error.show(model.error ?? null);
     this._list.hidden = !ready;
     this._list.replaceChildren(...(model.days ?? []).map((day) => this._day(day)));
@@ -670,8 +682,11 @@ export class ActivityView {
     if (row.allowed) {
       // Closed, with the sum in the line that opens it.
       const details = element('details', 'allowed');
+      // The arrow shows that the line opens; it turns when it is open.
       const summary = element('summary');
-      summary.textContent = row.allowed.title;
+      const title = element('span');
+      title.textContent = row.allowed.title;
+      summary.append(symbol('chevron-right'), title);
       details.append(summary);
       for (const app of row.allowed.apps) details.append(valueRow(app.name, app.minutes));
       group.append(details);
@@ -686,7 +701,7 @@ export class ActivityView {
 
   _day(day) {
     const el = element('div', 'day');
-    const title = element('h3', 'day-title');
+    const title = element('h2', 'day-title');
     title.textContent = day.title;
     el.append(title, ...day.rows.map((row) => this._row(row)));
     return el;
@@ -702,25 +717,25 @@ export class ActivityView {
     time.title = row.full;
     time.textContent = row.small;
     text.append(use, time);
-    const amount = element('span', 'value');
-    amount.textContent = row.amount;
-    el.append(person(row, false), text, amount);
+    el.append(person(row, false), text, spoken('value', row.amount, row.amountLabel));
     return el;
   }
 
+  // A row per child: the letter, the name, a bar in the colour of the child
+  // and the Nuces spent; below it what came in and what it went to.
   _weekGroup(row) {
-    const group = element('div', 'group');
-    group.append(groupTop(row));
-    const words = element('p');
-    words.textContent = row.words;
+    const group = element('div', 'week-child');
+    const name = element('strong', 'name');
+    name.textContent = row.name;
     const bar = element('div', 'bar');
     bar.setAttribute('aria-hidden', 'true');
+    bar.style.setProperty('--bar', row.color);
     const part = element('i');
     part.style.setProperty('width', `${Math.round(row.share * 100)}%`);
     bar.append(part);
     const detail = element('p', 'small');
     detail.textContent = row.detail;
-    group.append(words, bar, detail);
+    group.append(person(row), name, bar, spoken('value', row.value, row.valueLabel), detail);
     return group;
   }
 }
