@@ -1,0 +1,375 @@
+"""The page's commands: the server decides what a user sees (ADR-0004)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import DATA_DISPATCHER
+from pytest_homeassistant_custom_component.common import (
+    CLIENT_ID,
+    MockConfigEntry,
+    MockUser,
+)
+
+from custom_components.lares.const import (
+    CONF_NUCES_PER_DAY,
+    CONF_PARENTS,
+    CONF_USER_ID,
+    DOMAIN,
+    NUX_MONEY_VALUE,
+    NUX_TABLET_MINUTES,
+    SUBENTRY_CHILD,
+)
+from custom_components.lares.page import SIGNAL_FAMILY_CHANGED
+from custom_components.lares.store import LaresStore
+
+from .conftest import Users
+
+
+def _child(child_id: str, name: str, user_id: str | None) -> ConfigSubentryData:
+    return ConfigSubentryData(
+        data={CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: 0},
+        subentry_id=child_id,
+        subentry_type=SUBENTRY_CHILD,
+        title=name,
+        unique_id=None,
+    )
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, users: Users) -> MockConfigEntry:
+    """Robin and Kim are parents, Alex, Sam and Mia children; Alex has 10."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: [users.robin.id, users.kim.id]},
+        subentries_data=[
+            _child("alex", "Alex", users.alex.id),
+            _child("sam", "Sam", users.sam.id),
+            _child("mia", "Mia", None),
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_book("alex", 10, "given", user=users.robin.id)
+    return entry
+
+
+@pytest.fixture
+def store(entry: MockConfigEntry) -> LaresStore:
+    return entry.runtime_data
+
+
+@pytest.fixture
+def connect(hass: HomeAssistant, hass_ws_client):
+    """A websocket client signed in as the given user."""
+
+    async def _connect(user: MockUser | None):
+        if user is None:
+            # The default client: an administrator who is no parent.
+            return await hass_ws_client(hass)
+        refresh = await hass.auth.async_create_refresh_token(user, CLIENT_ID)
+        return await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+
+    return _connect
+
+
+@pytest.fixture
+def wall(hass: HomeAssistant) -> MockUser:
+    """A wall tablet: signed in, neither parent nor child."""
+    return MockUser(name="Hallway").add_to_hass(hass)
+
+
+async def _send(client, **msg: Any) -> dict[str, Any]:
+    await client.send_json_auto_id(msg)
+    return await client.receive_json()
+
+
+def _all_children(alex: int = 10) -> list[dict[str, Any]]:
+    return [
+        {"id": "alex", "name": "Alex", "balance": alex, "color": 0},
+        {"id": "sam", "name": "Sam", "balance": 0, "color": 1},
+        {"id": "mia", "name": "Mia", "balance": 0, "color": 2},
+    ]
+
+
+NUX = {"minutes": NUX_TABLET_MINUTES, "money": NUX_MONEY_VALUE, "currency": "EUR"}
+
+
+def _ids(hass: HomeAssistant) -> set[str]:
+    return {user.id for user in hass.auth._store._users.values()}  # noqa: SLF001
+
+
+def _assert_no_user_id(hass: HomeAssistant, answer: Any) -> None:
+    text = repr(answer)
+    for user_id in _ids(hass):
+        assert user_id not in text
+
+
+# -- lares/family -------------------------------------------------------------
+
+
+async def test_a_parent_sees_everything_and_the_parents(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.kim)
+    answer = await _send(client, type="lares/family")
+    assert answer["success"]
+    assert answer["result"] == {
+        "parent": True,
+        "children": _all_children(),
+        "nux": NUX,
+        "parents": ["Kim", "Robin"],
+    }
+    _assert_no_user_id(hass, answer)
+
+
+@pytest.mark.parametrize("who", ["admin", "wall"])
+async def test_anybody_else_sees_all_children_and_no_parents(
+    hass: HomeAssistant, entry, users: Users, wall: MockUser, connect, who: str
+) -> None:
+    client = await connect(None if who == "admin" else wall)
+    answer = await _send(client, type="lares/family")
+    assert answer["result"] == {
+        "parent": False,
+        "children": _all_children(),
+        "nux": NUX,
+    }
+    _assert_no_user_id(hass, answer)
+
+
+async def test_a_child_sees_only_itself_in_its_own_colour(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.sam)
+    answer = await _send(client, type="lares/family")
+    assert answer["result"] == {
+        "parent": False,
+        "children": [{"id": "sam", "name": "Sam", "balance": 0, "color": 1}],
+        "nux": NUX,
+    }
+    # Nobody else is named, not even a sibling or a parent.
+    for name in ("Alex", "Mia", "Robin", "Kim"):
+        assert name not in repr(answer)
+    _assert_no_user_id(hass, answer)
+
+
+async def test_family_without_a_loaded_entry(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    answer = await _send(client, type="lares/family")
+    assert not answer["success"]
+    assert answer["error"]["code"] == "not_loaded"
+
+
+# -- lares/book ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("use", "delta", "kind"),
+    [("give", 3, "given"), ("take", -3, "taken"), ("pay_out", -3, "pocket_money")],
+)
+async def test_a_parent_books(
+    entry, store: LaresStore, users: Users, connect, use: str, delta: int, kind: str
+) -> None:
+    client = await connect(users.kim)
+    answer = await _send(client, type="lares/book", child="alex", use=use, nuces=3)
+    assert answer["success"]
+    assert answer["result"]["balance"] == 10 + delta
+    assert store.ledger.balance("alex") == 10 + delta
+    booking = store.ledger.bookings[-1]
+    assert (booking["user"], booking["kind"], booking["amount"]) == (
+        users.kim.id,
+        kind,
+        delta,
+    )
+
+
+@pytest.mark.parametrize("use", ["give", "take", "pay_out"])
+@pytest.mark.parametrize("who", ["alex", "sam", "admin", "wall"])
+async def test_everybody_else_is_unauthorized(
+    entry,
+    store: LaresStore,
+    users: Users,
+    wall: MockUser,
+    connect,
+    use: str,
+    who: str,
+) -> None:
+    user = {"alex": users.alex, "sam": users.sam, "admin": None, "wall": wall}[who]
+    client = await connect(user)
+    bookings = list(store.ledger.bookings)
+    answer = await _send(client, type="lares/book", child="alex", use=use, nuces=3)
+    assert not answer["success"]
+    assert answer["error"]["code"] == "unauthorized"
+    assert store.ledger.bookings == bookings
+
+
+async def test_book_is_unauthorized_without_a_loaded_entry(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    answer = await _send(client, type="lares/book", child="alex", use="give", nuces=1)
+    assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_book_refuses_what_the_ledger_refuses(
+    entry, store: LaresStore, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    answer = await _send(
+        client, type="lares/book", child="alex", use="pay_out", nuces=11
+    )
+    assert answer["error"]["code"] == "not_enough_nuces"
+    answer = await _send(client, type="lares/book", child="nobody", use="give", nuces=1)
+    assert answer["error"]["code"] == "not_found"
+    for bad in (0, 2.5, "x"):
+        answer = await _send(
+            client, type="lares/book", child="alex", use="give", nuces=bad
+        )
+        assert answer["error"]["code"] == "invalid_format"
+    answer = await _send(client, type="lares/book", child="alex", use="spend", nuces=1)
+    assert answer["error"]["code"] == "invalid_format"
+    assert store.ledger.balance("alex") == 10
+
+
+async def test_pay_out_answers_with_the_money(entry, users: Users, connect) -> None:
+    client = await connect(users.robin)
+    answer = await _send(
+        client, type="lares/book", child="alex", use="pay_out", nuces=4
+    )
+    assert answer["result"] == {
+        "nuces": 4,
+        "balance": 6,
+        "money": 1.0,
+        "value": NUX_MONEY_VALUE,
+    }
+
+
+# -- lares/subscribe ----------------------------------------------------------
+
+
+async def _subscribe(client) -> int:
+    await client.send_json_auto_id({"type": "lares/subscribe"})
+    answer = await client.receive_json()
+    assert answer["success"]
+    return answer["id"]
+
+
+async def _event(client, msg_id: int) -> Any:
+    msg = await client.receive_json()
+    assert msg["id"] == msg_id
+    assert msg["type"] == "event"
+    return msg["event"]
+
+
+async def test_subscribe_sends_the_view_and_again_after_a_booking(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    parent = await connect(users.robin)
+    child = await connect(users.alex)
+    parent_sub = await _subscribe(parent)
+    child_sub = await _subscribe(child)
+    assert (await _event(parent, parent_sub))["children"] == _all_children()
+    first = await _event(child, child_sub)
+    assert [c["balance"] for c in first["children"]] == [10]
+
+    await parent.send_json_auto_id(
+        {"type": "lares/book", "child": "alex", "use": "give", "nuces": 2}
+    )
+    # The event may come before or after the answer of the booking.
+    msgs = [await parent.receive_json(), await parent.receive_json()]
+    (answer,) = [m for m in msgs if m["type"] == "result"]
+    (event,) = [m["event"] for m in msgs if m["type"] == "event"]
+    assert answer["success"]
+    assert event["children"] == _all_children(alex=12)
+    child_event = await _event(child, child_sub)
+    assert child_event["children"] == [
+        {"id": "alex", "name": "Alex", "balance": 12, "color": 0}
+    ]
+    _assert_no_user_id(hass, child_event)
+
+
+async def test_a_parent_who_stops_being_one_gets_the_new_view(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.kim)
+    sub = await _subscribe(client)
+    assert (await _event(client, sub))["parent"] is True
+
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_PARENTS: [users.robin.id]}
+    )
+    await hass.async_block_till_done()
+    # While the entry reloads there is no view, then the new one.
+    assert await _event(client, sub) is None
+    view = await _event(client, sub)
+    assert view == {"parent": False, "children": _all_children(), "nux": NUX}
+
+    answer = await _send(client, type="lares/book", child="alex", use="give", nuces=1)
+    assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_a_child_who_stops_being_one_gets_the_new_view(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.sam)
+    sub = await _subscribe(client)
+    assert [c["id"] for c in (await _event(client, sub))["children"]] == ["sam"]
+
+    subentry = entry.subentries["sam"]
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, CONF_USER_ID: None}
+    )
+    await hass.async_block_till_done()
+    assert await _event(client, sub) is None
+    view = await _event(client, sub)
+    assert [c["id"] for c in view["children"]] == ["alex", "sam", "mia"]
+
+
+async def test_a_removed_entry_leaves_no_view(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    sub = await _subscribe(client)
+    await _event(client, sub)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await _event(client, sub) is None
+
+
+def _listeners(hass: HomeAssistant) -> int:
+    return len(hass.data.get(DATA_DISPATCHER, {}).get(SIGNAL_FAMILY_CHANGED, {}))
+
+
+async def test_unsubscribe_leaves_no_listener(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    sub = await _subscribe(client)
+    await _event(client, sub)
+    assert _listeners(hass) == 1
+
+    answer = await _send(client, type="unsubscribe_events", subscription=sub)
+    assert answer["success"]
+    assert _listeners(hass) == 0
+
+
+async def test_closing_the_connection_leaves_no_listener(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    sub = await _subscribe(client)
+    await _event(client, sub)
+    assert _listeners(hass) == 1
+
+    await client.close()
+    await hass.async_block_till_done()
+    assert _listeners(hass) == 0

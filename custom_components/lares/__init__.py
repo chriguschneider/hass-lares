@@ -9,7 +9,12 @@ from homeassistant.helpers.typing import ConfigType
 from .access import Family
 from .actions import async_setup_actions
 from .const import CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE
-from .page import async_register_page, async_unregister_page
+from .page import (
+    async_announce_store,
+    async_register_page,
+    async_setup_commands,
+    async_unregister_page,
+)
 from .store import LaresConfigEntry, LaresStore
 
 # Sensors only: a number, button, switch or select would let every signed-in
@@ -18,8 +23,9 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions for parents (they check the user themselves)."""
+    """Register the actions and the page's commands (they check the user)."""
     async_setup_actions(hass)
+    async_setup_commands(hass)
     return True
 
 
@@ -42,6 +48,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Last, so an open page only hears of an entry that is fully set up.
+    entry.async_on_unload(async_announce_store(hass, store))
     return True
 
 

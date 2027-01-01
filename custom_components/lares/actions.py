@@ -33,7 +33,7 @@ ATTR_DEVICE_ID = "device_id"
 ATTR_NUCES = "nuces"
 
 
-def _whole_nuces(value: Any) -> int:
+def whole_nuces(value: Any) -> int:
     """A positive whole number; 3.0 from a number field is fine, 2.5 is not."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise vol.Invalid("Nuces must be a whole number")
@@ -47,7 +47,7 @@ def _whole_nuces(value: Any) -> int:
 SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_DEVICE_ID): cv.string,
-        vol.Required(ATTR_NUCES): _whole_nuces,
+        vol.Required(ATTR_NUCES): whole_nuces,
     }
 )
 
@@ -70,6 +70,35 @@ def _child_id(hass: HomeAssistant, store: LaresStore, device_id: str) -> str:
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_child")
 
 
+async def async_book_use(
+    store: LaresStore, user: str | None, child_id: str, use: str, nuces: int
+) -> dict[str, Any]:
+    """Give, take or pay out for a parent; shared by the actions and the page.
+
+    Checks the user again, so no caller can forget it. Raises ``Unauthorized``
+    for anybody but a parent and ``NotEnoughNuces`` for a pay out the balance
+    does not cover.
+    """
+    if user is None or not store.family.is_parent(user):
+        raise Unauthorized(permission=use)
+    if use == SERVICE_GIVE:
+        await store.async_book(child_id, nuces, KIND_GIVEN, user=user)
+    elif use == SERVICE_TAKE:
+        await store.async_book(child_id, -nuces, KIND_TAKEN, user=user)
+    else:
+        await store.async_book(
+            child_id, -nuces, KIND_POCKET_MONEY, user=user, value=NUX_MONEY_VALUE
+        )
+    result: dict[str, Any] = {
+        "nuces": nuces,
+        "balance": store.ledger.balance(child_id),
+    }
+    if use == SERVICE_PAY_OUT:
+        result["money"] = round(nuces * NUX_MONEY_VALUE, 2)
+        result["value"] = NUX_MONEY_VALUE
+    return result
+
+
 async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     store = _loaded_store(hass)
     user = call.context.user_id
@@ -81,15 +110,7 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
     nuces: int = call.data[ATTR_NUCES]
 
     try:
-        if call.service == SERVICE_GIVE:
-            await store.async_book(child_id, nuces, KIND_GIVEN, user=user)
-            return None
-        if call.service == SERVICE_TAKE:
-            await store.async_book(child_id, -nuces, KIND_TAKEN, user=user)
-            return None
-        await store.async_book(
-            child_id, -nuces, KIND_POCKET_MONEY, user=user, value=NUX_MONEY_VALUE
-        )
+        result = await async_book_use(store, user, child_id, call.service, nuces)
     except NotEnoughNuces:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -99,12 +120,7 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
                 "available": str(max(store.ledger.balance(child_id), 0)),
             },
         ) from None
-    return {
-        "nuces": nuces,
-        "money": round(nuces * NUX_MONEY_VALUE, 2),
-        "value": NUX_MONEY_VALUE,
-        "balance": store.ledger.balance(child_id),
-    }
+    return result if call.service == SERVICE_PAY_OUT else None
 
 
 @callback
