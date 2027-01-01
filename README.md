@@ -84,9 +84,16 @@ is a booking with the user who made it.
 |---|---|
 | `lares.release` | Spends Nuces as time on the child's tablet, 5 minutes for a Nux, and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
 | `lares.stop_tablet` | Ends all time given on the child's tablet today. The account stays as it is: no Nuces come back. |
+| `lares.lock_tablet` | Locks the child's tablet. Nothing happens when it is locked already. |
+| `lares.unlock_tablet` | Unlocks the child's tablet. Nothing happens when it is not locked. |
 
-Both need a tablet chosen for the child and the Family Link integration, and
-both are for parents only, like the others. A release first gives the time and
+All of them need a tablet chosen for the child and the Family Link integration,
+and all are for parents only, like the others. Locking and unlocking change
+neither the account nor the time given. They follow the lock Family Link
+reports, not whether the tablet is off (it is off too when the time is used up
+or at bedtime); while the lock state is not known they change nothing. Each
+returns once the tablet reports the new state, or says after 90 seconds that
+it is not confirmed. A release first gives the time and
 books the Nuces only once the tablet shows more time left than before. It books
 nothing and says why when the tablet is locked, when the time left is not
 known, when Google refuses (for whatever reason), or when no more time shows
