@@ -4,35 +4,13 @@
 // than the screen, so a phone 320 px wide does not scroll sideways.
 
 export const STYLE = `
-/* The page is as high as the window, and only the content scrolls: head and
-   tabs stay, and the bar at the bottom of a narrow screen stays at the
-   bottom. ha-panel-custom has no height, so 100% would be the height of the
-   content (docs/upstream.md); dvh follows the bar of a phone's browser, vh
-   is for browsers without it. */
-:host {
-  display: block;
-  height: 100vh;
-  height: 100dvh;
-}
-.design {
-  height: 100%;
+/* Height, centring and dark come from design.js, with page and dark on the
+   host. Nothing may push the page sideways on a phone. */
+.frame {
   overflow-x: hidden;
-  color-scheme: light;
-}
-/* The slider, scroll bars and fields of the browser follow the theme too. */
-.design.dark {
-  color-scheme: dark;
-}
-[hidden] {
-  display: none !important;
 }
 .brand .menu {
   color: inherit;
-}
-/* Content begins at the left edge of the head, also on a very wide screen:
-   no centring, the width ends at max-width of design.js. */
-.content {
-  margin: 0;
 }
 .content:focus-visible {
   outline-offset: -2px;
@@ -92,11 +70,6 @@ export const STYLE = `
 .child > .actions {
   margin-top: auto;
 }
-/* The chosen child: a stronger line, and aria-pressed on its Use button. */
-.child[data-chosen='true'] {
-  border: 2px solid var(--accent);
-  padding: 15px;
-}
 .who {
   display: flex;
   align-items: center;
@@ -132,9 +105,6 @@ export const STYLE = `
   margin: 0;
   font-size: 13px;
   line-height: 1.3;
-}
-.amount > .answer:empty {
-  display: block;
 }
 .steps {
   display: flex;
@@ -176,54 +146,9 @@ export const STYLE = `
   grid-column: 1 / -1;
   font-weight: 600;
 }
-/* A track of its own, the same in light and dark: --soft-strong, the part
-   left of the thumb in --accent (--fill, set by page-today.js), a thumb of
-   24 px on a slider 44 px high to grab. */
-.slider input {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  min-width: 0;
-  min-height: var(--tap);
-  margin: 0;
-  background: none;
-  cursor: pointer;
-}
-.slider input::-webkit-slider-runnable-track {
-  height: 8px;
-  border-radius: 4px;
-  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--soft-strong) var(--fill, 0%));
-}
-.slider input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 24px;
-  height: 24px;
-  margin-top: -8px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.slider input::-moz-range-track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--soft-strong);
-}
-.slider input::-moz-range-progress {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--accent);
-}
-.slider input::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-}
 /* On a wide screen the box to use Nuces is no wider than it needs, and its
    buttons are as wide as their words. */
-.design:not(.narrow) .view > .use {
+:not(.narrow) > .frame .view > .use {
   max-width: 560px;
 }
 .use .actions .button {
@@ -242,32 +167,10 @@ export const STYLE = `
   min-width: 0;
   white-space: normal;
 }
-/* The pressed button turns while its command runs (design.js, .busy). */
-.button[data-busy='true']::before {
-  content: '';
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  animation: turn 1s linear infinite;
-}
-/* A round button has room for the turning mark only. */
-.button.round-only[data-busy='true'] .symbol {
-  display: none;
-}
-/* The answer to a button, right below it. */
+/* The answer to a button (design.js) stays clear of the edge when it is
+   scrolled into view. */
 .answer {
-  margin-top: var(--s2);
   scroll-margin-bottom: var(--s3);
-}
-.answer:empty {
-  display: none;
-}
-.answer[data-tone='error'] {
-  color: var(--error-color);
-  font-weight: 600;
 }
 
 /* Loading: quiet grey shapes of what is coming. */
@@ -386,12 +289,12 @@ export const STYLE = `
 .rules .group .field {
   margin-top: 12px;
 }
-.rules .field .error[hidden],
-.rules .field .small[hidden] {
-  display: none;
-}
 .rules > .actions,
 .rules > .answer {
   margin-top: 0;
+}
+/* In the grid of the view an empty answer would still add a gap. */
+.rules > .answer:empty {
+  display: none;
 }
 `;

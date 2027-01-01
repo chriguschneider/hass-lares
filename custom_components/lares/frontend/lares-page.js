@@ -211,7 +211,11 @@ export class LaresPage extends Base {
     const style = document.createElement('style');
     style.textContent = `${DESIGN}\n${STYLE}`;
 
-    this._design = element('div', 'design page');
+    // `page` and `dark` go on the host (design.js): only there the page is as
+    // high as the window and takes the family accent. `narrow` goes on this
+    // element around the frame.
+    this.classList.add('page');
+    this._shell = element('div');
     const frame = element('div', 'frame');
 
     const brand = element('div', 'brand');
@@ -264,8 +268,8 @@ export class LaresPage extends Base {
     this._setup = new SetupView(this._content, (msg) => this._hass.callWS(msg), options);
 
     frame.append(brand, this._tablist, this._content);
-    this._design.append(frame);
-    this._root.append(style, this._design);
+    this._shell.append(frame);
+    this._root.append(style, this._shell);
   }
 
   // Updates in place instead of building anew, so keyboard focus stays.
@@ -280,10 +284,8 @@ export class LaresPage extends Base {
       this._tab = tab;
       navigate(pathForTab(this._route?.prefix, tab), true);
     }
-    const dark = Boolean(this._hass?.themes?.darkMode);
-    this._design.className = ['design', 'page', dark && 'dark', this._narrow && 'narrow']
-      .filter(Boolean)
-      .join(' ');
+    this.classList.toggle('dark', Boolean(this._hass?.themes?.darkMode));
+    this._shell.className = this._narrow ? 'narrow' : '';
     // textContent, never innerHTML: names of children and apps are not
     // trusted markup.
     this._title.textContent = texts.title;

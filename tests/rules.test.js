@@ -269,7 +269,8 @@ describe('rules: the view', () => {
     save(rules).click();
     await Promise.resolve();
     await Promise.resolve();
-    expect(find(rules.root, (el) => el.className === 'answer').textContent).toBe(
+    // .answer.problem of design.js draws an error.
+    expect(find(rules.root, (el) => el.className === 'answer problem').textContent).toBe(
       'Not saved: Only a parent can do this.',
     );
     expect(inputs(rules.root)[0].value).toBe('7');

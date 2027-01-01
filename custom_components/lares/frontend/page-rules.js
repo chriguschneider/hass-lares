@@ -20,6 +20,7 @@ import {
   formatMoney,
   letterOf,
   setOff,
+  showAnswer,
 } from './page-today.js';
 import { fill } from './texts.js';
 
@@ -396,8 +397,7 @@ export class RulesView {
       this._save.textContent = model.save.text;
       setOff(this._save, model.save.disabled);
       this._save.dataset.busy = String(Boolean(model.save.busy));
-      this._answer.textContent = model.status?.text ?? '';
-      this._answer.dataset.tone = model.status?.tone ?? '';
+      showAnswer(this._answer, model.status);
     }
   }
 
