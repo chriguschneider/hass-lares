@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import pytest
+import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers.selector import SelectSelector
 
 from custom_components.lares.access import Family
 from custom_components.lares.const import (
@@ -110,6 +112,55 @@ async def test_only_active_people_are_offered(hass: HomeAssistant, users) -> Non
         await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_PARENTS: [users.system.id]}
         )
+
+
+def _defaults(schema) -> dict:
+    return {str(marker): marker.default for marker in schema.schema}
+
+
+def _assert_no_choice_filled_in(schema) -> None:
+    """A required select without a default gets its first option from the UI."""
+    for marker, selector in schema.schema.items():
+        if isinstance(marker, vol.Required) and isinstance(selector, SelectSelector):
+            assert marker.default is not vol.UNDEFINED, f"{marker} has no default"
+
+
+async def test_setup_preselects_nobody(hass: HomeAssistant, users) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    _assert_no_choice_filled_in(result["data_schema"])
+    assert _defaults(result["data_schema"])[CONF_PARENTS]() == []
+
+    # Refused, and the form comes back empty.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PARENTS: []}
+    )
+    assert result["errors"] == {CONF_PARENTS: "no_parent"}
+    _assert_no_choice_filled_in(result["data_schema"])
+    assert _defaults(result["data_schema"])[CONF_PARENTS]() == []
+
+
+async def test_options_show_the_parents_who_are_set(
+    hass: HomeAssistant, users
+) -> None:
+    entry = await _setup(hass, [users.robin.id])
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    _assert_no_choice_filled_in(result["data_schema"])
+    assert _defaults(result["data_schema"])[CONF_PARENTS]() == [users.robin.id]
+
+
+async def test_child_form_preselects_no_user(hass: HomeAssistant, users) -> None:
+    entry = await _setup(hass, [users.robin.id])
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_CHILD),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    _assert_no_choice_filled_in(result["data_schema"])
+    (marker,) = [m for m in result["data_schema"].schema if m == CONF_USER_ID]
+    assert isinstance(marker, vol.Optional)
+    assert marker.default is vol.UNDEFINED
+    assert not marker.description
 
 
 async def test_second_entry_is_refused(hass: HomeAssistant, users) -> None:
