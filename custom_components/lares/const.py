@@ -21,6 +21,8 @@ CONF_NAME = "name"
 CONF_USER_ID = "user_id"
 CONF_NUCES_PER_DAY = "nuces_per_day"
 DEFAULT_NUCES_PER_DAY = 6
+# Optional: the device ID of the child's tablet (ADR-0005).
+CONF_TABLET = "tablet"
 # Money a Nux is worth, in the currency of Home Assistant (ADR-0003). Not an
 # option yet: changing it is a later issue and will replace this constant.
 NUX_MONEY_VALUE = 0.25

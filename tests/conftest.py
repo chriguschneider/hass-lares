@@ -14,6 +14,9 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.lares.const import CONF_PARENTS, DOMAIN
+from custom_components.lares.tablets import DATA_ADAPTER
+
+from .fake_tablets import FakeTablets
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +58,14 @@ def config_entry(hass) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     return entry
+
+
+@pytest.fixture
+def tablets(hass) -> FakeTablets:
+    """A fake tablet adapter in place of the real one, with no tablets yet."""
+    fake = FakeTablets()
+    hass.data[DATA_ADAPTER] = fake
+    return fake
 
 
 @pytest.fixture

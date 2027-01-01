@@ -51,11 +51,13 @@
           "data": {
             "name": "Name",
             "user_id": "Home-Assistant-Benutzer des Kindes",
-            "nuces_per_day": "Nuces pro Tag"
+            "nuces_per_day": "Nuces pro Tag",
+            "tablet": "Tablet"
           },
           "data_description": {
             "user_id": "Optional. Ein Kind, das mit diesem Benutzer angemeldet ist, sieht nur sein eigenes Konto.",
-            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto."
+            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto.",
+            "tablet": "Optional. Bildschirmzeit und Restzeit dieses Tablets erscheinen beim Kind."
           }
         },
         "reconfigure": {
@@ -63,11 +65,13 @@
           "data": {
             "name": "Name",
             "user_id": "Home-Assistant-Benutzer des Kindes",
-            "nuces_per_day": "Nuces pro Tag"
+            "nuces_per_day": "Nuces pro Tag",
+            "tablet": "Tablet"
           },
           "data_description": {
             "user_id": "Optional. Ein Kind, das mit diesem Benutzer angemeldet ist, sieht nur sein eigenes Konto.",
-            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto."
+            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto.",
+            "tablet": "Optional. Bildschirmzeit und Restzeit dieses Tablets erscheinen beim Kind."
           }
         }
       },
@@ -75,7 +79,8 @@
         "no_name": "Einen Namen eingeben.",
         "not_whole": "Nur ganze Nuces, null oder mehr.",
         "child_is_parent": "Dieser Benutzer ist ein Elternteil und kann nicht zugleich Kind sein.",
-        "user_taken": "Dieser Benutzer gehört schon zu einem anderen Kind."
+        "user_taken": "Dieser Benutzer gehört schon zu einem anderen Kind.",
+        "tablet_taken": "Dieses Tablet gehört schon zu einem anderen Kind."
       }
     }
   },

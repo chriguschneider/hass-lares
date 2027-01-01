@@ -13,6 +13,7 @@ from custom_components.lares.const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_TABLET,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
     DOMAIN,
@@ -246,3 +247,84 @@ async def test_negative_nuces_are_refused(hass: HomeAssistant, users) -> None:
     with pytest.raises(InvalidData):
         await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_NUCES_PER_DAY: -1})
     assert not entry.subentries
+
+
+async def _child_form(hass: HomeAssistant, entry: ConfigEntry, child_id=None):
+    context = (
+        {"source": config_entries.SOURCE_USER}
+        if child_id is None
+        else {"source": config_entries.SOURCE_RECONFIGURE, "subentry_id": child_id}
+    )
+    return await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_CHILD), context=context
+    )
+
+
+async def test_no_tablet_offered_without_tablets(hass: HomeAssistant, users) -> None:
+    # Nothing but Home Assistant: the real adapter finds no tablet integration.
+    entry = await _setup(hass, [users.robin.id])
+    result = await _child_form(hass, entry)
+    assert CONF_TABLET not in result["data_schema"].schema
+
+    result = await _add_child(hass, entry, {CONF_NAME: "Alex"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (child,) = Family.from_entry(entry).children.values()
+    assert child.tablet is None
+
+
+async def test_child_gets_a_tablet(hass: HomeAssistant, users, tablets) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    tablets.add("tablet-2", "Green tablet")
+    entry = await _setup(hass, [users.robin.id])
+    result = await _child_form(hass, entry)
+    assert _offered(result["data_schema"], CONF_TABLET) == ["tablet-1", "tablet-2"]
+
+    result = await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (child_id,) = entry.subentries
+    assert Family.from_entry(entry).children[child_id].tablet == "tablet-1"
+
+    # Cleared in the form, the tablet is gone.
+    result = await _change_child(hass, entry, child_id, {CONF_NAME: "Alex"})
+    assert result["reason"] == "reconfigure_successful"
+    assert Family.from_entry(entry).children[child_id].tablet is None
+
+
+async def test_one_tablet_cannot_belong_to_two_children(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+
+    result = await _add_child(hass, entry, {CONF_NAME: "Sam", CONF_TABLET: "tablet-1"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_TABLET: "tablet_taken"}
+    assert len(entry.subentries) == 1
+
+    # The child that has it may keep it.
+    (child_id,) = entry.subentries
+    result = await _change_child(
+        hass, entry, child_id, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+
+
+async def test_tablet_is_kept_while_the_integration_is_away(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    (child_id,) = entry.subentries
+
+    tablets.connected = False
+    result = await _child_form(hass, entry, child_id)
+    assert CONF_TABLET not in result["data_schema"].schema
+    result = await _change_child(
+        hass, entry, child_id, {CONF_NAME: "Alex", CONF_NUCES_PER_DAY: 3}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    child = Family.from_entry(entry).children[child_id]
+    assert child.tablet == "tablet-1"
+    assert child.nuces_per_day == 3

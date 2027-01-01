@@ -32,3 +32,50 @@ Used by the tablet adapter (ADR-0005). Google has no public API for this.
   day.
 - **Not measured:** whether a tablet in use notices a second bonus at all, and
   what is reported as time left then (ADR-0005, *Not proven yet*).
+
+### Which entity carries which value
+
+- **Measured:** 2027-01-01, HAFamilyLink 2.11.0 on Home Assistant 2026.12, three
+  Android tablets: the entity registry, the live states, and the code of the
+  integration (`sensor.py`, `switch.py`, `client/api.py`).
+- **Two kinds of device.** The *account* of a child and each *tablet* are devices
+  of their own. **Both have switches**: the account has six (`bedtime`,
+  `school_time`, `daily_limit`, ...), each with a `translation_key`; a tablet has
+  one, **without** a `translation_key`. A switch alone therefore does not make a
+  tablet. Every tablet also has the sensor `device_active_bonus`, no account has.
+- **Other integrations can add entities to the same device**, so always filter by
+  the platform `familylink`.
+
+Entities of a tablet, found by `translation_key`:
+
+| Value | Entity | Format |
+|---|---|---|
+| Time left | sensor `device_screen_time_remaining` | whole minutes, `min`. The bonus while one runs, else what is left of the daily limit. `unknown` without a daily limit and without a bonus |
+| Bonus left | sensor `device_active_bonus` | whole minutes, `min`, rounded **up**; 0 without a bonus. Counted down from the creation time Google reports. Attribute `bonus_granted_minutes`: the length of the newest bonus |
+| Screen time today | sensor `device_daily_screen_time` | minutes with one decimal, `min` |
+| Bedtime | sensor `device_next_restriction`, **attributes only** | see below |
+| Locked | the switch without `translation_key`, attribute `locked` | `true`, `false` or `null` (not known) |
+
+- **No entity says when the time ends.** The end is the time of the last report of
+  `device_active_bonus` (`State.last_reported`) plus its minutes, at most one
+  minute late. Without a bonus there is no end by the clock: a daily limit runs by
+  use.
+- **The state of the switch is not the lock.** It is `off` too when the time is
+  used up, during bedtime and during school time. Only `locked` tells. Turning the
+  switch off locks the tablet, turning it on unlocks it.
+- **The state of `device_next_restriction` is a sentence in English**, never parse
+  it. Its attributes: `bedtime_active` (bool); `bedtime_start` and `bedtime_end`,
+  ISO 8601 with offset, of today's window, also after it has passed, missing when
+  there is none; `next_scheduled_type` (`bedtime` or `school_time`) and
+  `next_scheduled_start`, from tomorrow on. The next bedtime is `bedtime_start`
+  while it lies ahead, else `next_scheduled_start` if its type is `bedtime`, else
+  unknown.
+
+Entities of the account (for the apps):
+
+- Sensor `screen_time`: attribute `apps`, a list of `name`, `package`, `minutes`
+  (one decimal) and `time`, most used first, over all devices of the child.
+- Sensor `always_allowed_apps`: attribute `apps`, a list of `name` and `package`,
+  missing when there is none. These apps count in the screen time too.
+- Both lists may be cut to fit 16 KB; then the attribute `truncated` is `true`.
+- The device of the tablet points to the account with `via_device_id`.

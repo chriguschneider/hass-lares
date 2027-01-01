@@ -65,6 +65,9 @@ async def async_get_config_entry_diagnostics(
                 "children_with_user": sum(
                     1 for child in family.children.values() if child.user_id
                 ),
+                "children_with_tablet": sum(
+                    1 for child in family.children.values() if child.tablet
+                ),
                 "nuces_per_day": sorted(
                     child.nuces_per_day for child in family.children.values()
                 ),

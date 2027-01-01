@@ -38,12 +38,14 @@ from .const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
     CONF_SHOW_PAGE,
+    CONF_TABLET,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
     DEFAULT_SHOW_PAGE,
     DOMAIN,
     SUBENTRY_CHILD,
 )
+from .tablets import get_adapter
 
 
 async def _user_options(hass: HomeAssistant) -> list[SelectOptionDict]:
@@ -182,13 +184,36 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 CONF_NAME: child.name,
                 CONF_USER_ID: child.user_id,
                 CONF_NUCES_PER_DAY: child.nuces_per_day,
+                CONF_TABLET: child.tablet,
             }
+
+        # Without a tablet integration there is nothing to choose, and the
+        # field stays out of the form (ADR-0002, ADR-0005).
+        tablets = [
+            SelectOptionDict(value=tablet.device_id, label=tablet.name)
+            for tablet in get_adapter(self.hass).tablets(self.hass)
+        ]
 
         if user_input is not None:
             name = str(user_input.get(CONF_NAME, "")).strip()
             user_id = user_input.get(CONF_USER_ID) or None
             nuces = user_input[CONF_NUCES_PER_DAY]
+            # A tablet chosen before keeps its place while the integration
+            # behind it is away; clearing the field removes it.
+            tablet = (
+                user_input.get(CONF_TABLET) or None
+                if tablets
+                else current.get(CONF_TABLET)
+            )
             owner = family.child_of(user_id)
+            tablet_owner = next(
+                (
+                    other
+                    for other in family.children.values()
+                    if tablet is not None and other.tablet == tablet
+                ),
+                None,
+            )
             if not name:
                 errors[CONF_NAME] = "no_name"
             elif nuces < 0 or nuces != int(nuces):
@@ -197,8 +222,12 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_USER_ID] = "child_is_parent"
             elif owner is not None and owner.child_id != child_id:
                 errors[CONF_USER_ID] = "user_taken"
+            elif tablet_owner is not None and tablet_owner.child_id != child_id:
+                errors[CONF_TABLET] = "tablet_taken"
             else:
                 data = {CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: int(nuces)}
+                if tablet is not None:
+                    data[CONF_TABLET] = tablet
                 if child_id is None:
                     return self.async_create_entry(title=name, data=data)
                 return self.async_update_and_abort(
@@ -229,4 +258,22 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 ),
             }
         )
+        if tablets:
+            # A stored tablet that is no longer offered is not suggested: the
+            # selector would reject it and block the form.
+            tablet_key = (
+                vol.Optional(CONF_TABLET, description={"suggested_value": tid})
+                if (tid := current.get(CONF_TABLET))
+                in {option["value"] for option in tablets}
+                else vol.Optional(CONF_TABLET)
+            )
+            schema = schema.extend(
+                {
+                    tablet_key: SelectSelector(
+                        SelectSelectorConfig(
+                            options=tablets, mode=SelectSelectorMode.DROPDOWN
+                        )
+                    )
+                }
+            )
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
