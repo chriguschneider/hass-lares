@@ -12,6 +12,15 @@ release notes.
 ### Added
 
 - Icon: a winking python guards a hazelnut.
+- Setup asks who the parents are (at least one Home Assistant user; being an
+  administrator is not enough). Children are added under Lares in Devices &
+  services, each with a name, an optional Home Assistant user and Nuces per
+  day (6 by default). Renaming a child keeps their account. *Requires
+  restart.*
+
+### Removed
+
+- The *update interval* option: Lares fetches nothing. *Requires restart.*
 
 ## [v0.0.1] — 2027-01-01
 

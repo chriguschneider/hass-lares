@@ -3,8 +3,17 @@
     "step": {
       "user": {
         "title": "Lares",
-        "description": "Lares einrichten."
+        "description": "Wer sind die Eltern? Nur Eltern können Nuces geben, wegnehmen und ausgeben. Kinder werden danach hinzugefügt, unter Lares in Geräte & Dienste.",
+        "data": {
+          "parents": "Eltern"
+        },
+        "data_description": {
+          "parents": "Benutzer von Home Assistant. Wer nur Administrator ist, ist dadurch noch kein Elternteil."
+        }
       }
+    },
+    "error": {
+      "no_parent": "Mindestens ein Elternteil auswählen."
     },
     "abort": {
       "single_instance_allowed": "Bereits eingerichtet. Es ist nur eine Konfiguration möglich."
@@ -15,11 +24,56 @@
       "init": {
         "title": "Lares – Optionen",
         "data": {
-          "update_interval": "Aktualisierungsintervall (Minuten)"
+          "parents": "Eltern"
         },
         "data_description": {
-          "update_interval": "Wie oft die Daten abgerufen werden."
+          "parents": "Benutzer von Home Assistant. Wer nur Administrator ist, ist dadurch noch kein Elternteil."
         }
+      }
+    },
+    "error": {
+      "no_parent": "Mindestens ein Elternteil auswählen.",
+      "parent_is_child": "Dieser Benutzer gehört zu einem Kind und kann nicht zugleich Elternteil sein."
+    }
+  },
+  "config_subentries": {
+    "child": {
+      "entry_type": "Kind",
+      "initiate_flow": {
+        "user": "Kind hinzufügen",
+        "reconfigure": "Kind ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Kind hinzufügen",
+          "data": {
+            "name": "Name",
+            "user_id": "Home-Assistant-Benutzer des Kindes",
+            "nuces_per_day": "Nuces pro Tag"
+          },
+          "data_description": {
+            "user_id": "Optional. Ein Kind, das mit diesem Benutzer angemeldet ist, sieht nur sein eigenes Konto.",
+            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto."
+          }
+        },
+        "reconfigure": {
+          "title": "Kind ändern",
+          "data": {
+            "name": "Name",
+            "user_id": "Home-Assistant-Benutzer des Kindes",
+            "nuces_per_day": "Nuces pro Tag"
+          },
+          "data_description": {
+            "user_id": "Optional. Ein Kind, das mit diesem Benutzer angemeldet ist, sieht nur sein eigenes Konto.",
+            "nuces_per_day": "Kommen jeden Tag um Mitternacht aufs Konto."
+          }
+        }
+      },
+      "error": {
+        "no_name": "Einen Namen eingeben.",
+        "not_whole": "Nur ganze Nuces, null oder mehr.",
+        "child_is_parent": "Dieser Benutzer ist ein Elternteil und kann nicht zugleich Kind sein.",
+        "user_taken": "Dieser Benutzer gehört schon zu einem anderen Kind."
       }
     }
   }

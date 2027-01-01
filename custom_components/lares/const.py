@@ -6,8 +6,14 @@ DOMAIN = "lares"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.0.1"
 
-# Options (Settings -> Devices & services -> Lares -> Configure).
-CONF_UPDATE_INTERVAL = "update_interval"
-DEFAULT_UPDATE_INTERVAL = 30  # minutes
-MIN_UPDATE_INTERVAL = 5
-MAX_UPDATE_INTERVAL = 1440
+# Options (Settings -> Devices & services -> Lares -> Configure): the Home
+# Assistant users who are parents (ADR-0004).
+CONF_PARENTS = "parents"
+
+# A child is a config subentry; its subentry_id is the child's ID and stays
+# the same when the child is renamed.
+SUBENTRY_CHILD = "child"
+CONF_NAME = "name"
+CONF_USER_ID = "user_id"
+CONF_NUCES_PER_DAY = "nuces_per_day"
+DEFAULT_NUCES_PER_DAY = 6

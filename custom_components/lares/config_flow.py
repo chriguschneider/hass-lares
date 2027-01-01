@@ -1,4 +1,10 @@
-"""Config and options flow for Lares."""
+"""Config flow, options and child subentries for Lares.
+
+Setup asks for the parents (ADR-0004: without one nobody can book). Children
+are subentries of type ``child``; the subentry ID is the child's ID, so a
+rename keeps the account. Parents stay in the options, where only
+administrators of Home Assistant can change them.
+"""
 
 from __future__ import annotations
 
@@ -9,56 +15,210 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentryFlow,
     OptionsFlow,
+    SubentryFlowResult,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
 
+from .access import Family
 from .const import (
-    CONF_UPDATE_INTERVAL,
-    DEFAULT_UPDATE_INTERVAL,
+    CONF_NAME,
+    CONF_NUCES_PER_DAY,
+    CONF_PARENTS,
+    CONF_USER_ID,
+    DEFAULT_NUCES_PER_DAY,
     DOMAIN,
-    MAX_UPDATE_INTERVAL,
-    MIN_UPDATE_INTERVAL,
+    SUBENTRY_CHILD,
 )
 
 
-class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle the UI setup. The scaffold asks nothing; issues add fields."""
+async def _user_options(hass: HomeAssistant) -> list[SelectOptionDict]:
+    """People who can sign in: active users that are not system-generated."""
+    users = await hass.auth.async_get_users()
+    return [
+        SelectOptionDict(value=user.id, label=user.name or user.id)
+        for user in users
+        if user.is_active and not user.system_generated
+    ]
+
+
+def _parents_schema(
+    options: list[SelectOptionDict], current: list[str] | None = None
+) -> vol.Schema:
+    # No default on a required field: the UI treats an empty default as "not
+    # filled in", and the list of parents must not be empty anyway.
+    key = (
+        vol.Required(CONF_PARENTS)
+        if current is None
+        else vol.Required(CONF_PARENTS, default=current)
+    )
+    return vol.Schema(
+        {
+            key: SelectSelector(
+                SelectSelectorConfig(
+                    options=options, multiple=True, mode=SelectSelectorMode.DROPDOWN
+                )
+            )
+        }
+    )
+
+
+class LaresConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Set up Lares with at least one parent."""
 
     VERSION = 1
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="Lares", data={})
-        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
+            parents = list(user_input.get(CONF_PARENTS) or [])
+            if not parents:
+                errors[CONF_PARENTS] = "no_parent"
+            else:
+                return self.async_create_entry(
+                    title="Lares", data={}, options={CONF_PARENTS: parents}
+                )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_parents_schema(await _user_options(self.hass)),
+            errors=errors,
+        )
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Return the options flow."""
-        return IntegrationOptionsFlow()
+        return LaresOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Children are subentries."""
+        return {SUBENTRY_CHILD: ChildSubentryFlow}
 
 
-class IntegrationOptionsFlow(OptionsFlow):
-    """Change options after setup; the update listener reloads the entry."""
+class LaresOptionsFlow(OptionsFlow):
+    """Change the parents; the update listener reloads the entry."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        current = list(self.config_entry.options.get(CONF_PARENTS, []))
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            parents = list(user_input.get(CONF_PARENTS) or [])
+            family = Family.from_entry(self.config_entry)
+            if not parents:
+                errors[CONF_PARENTS] = "no_parent"
+            elif any(family.child_of(user_id) for user_id in parents):
+                errors[CONF_PARENTS] = "parent_is_child"
+            else:
+                return self.async_create_entry(
+                    data={**self.config_entry.options, CONF_PARENTS: parents}
+                )
+            current = parents
+        return self.async_show_form(
+            step_id="init",
+            data_schema=_parents_schema(await _user_options(self.hass), current),
+            errors=errors,
+        )
 
-        current = self.config_entry.options.get(
-            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+
+class ChildSubentryFlow(ConfigSubentryFlow):
+    """Add or change a child."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step_child("user", None, user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step_child(
+            "reconfigure", self._reconfigure_subentry_id, user_input
+        )
+
+    async def _async_step_child(
+        self,
+        step_id: str,
+        child_id: str | None,
+        user_input: dict[str, Any] | None,
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        family = Family.from_entry(entry)
+        errors: dict[str, str] = {}
+
+        if child_id is None:
+            current: dict[str, Any] = {
+                CONF_NUCES_PER_DAY: DEFAULT_NUCES_PER_DAY,
+            }
+        else:
+            child = family.children[child_id]
+            current = {
+                CONF_NAME: child.name,
+                CONF_USER_ID: child.user_id,
+                CONF_NUCES_PER_DAY: child.nuces_per_day,
+            }
+
+        if user_input is not None:
+            name = str(user_input.get(CONF_NAME, "")).strip()
+            user_id = user_input.get(CONF_USER_ID) or None
+            nuces = user_input[CONF_NUCES_PER_DAY]
+            owner = family.child_of(user_id)
+            if not name:
+                errors[CONF_NAME] = "no_name"
+            elif nuces < 0 or nuces != int(nuces):
+                errors[CONF_NUCES_PER_DAY] = "not_whole"
+            elif family.is_parent(user_id):
+                errors[CONF_USER_ID] = "child_is_parent"
+            elif owner is not None and owner.child_id != child_id:
+                errors[CONF_USER_ID] = "user_taken"
+            else:
+                data = {CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: int(nuces)}
+                if child_id is None:
+                    return self.async_create_entry(title=name, data=data)
+                return self.async_update_and_abort(
+                    entry, entry.subentries[child_id], title=name, data=data
+                )
+            current = {**current, **user_input}
+
+        user_id_key = (
+            vol.Optional(CONF_USER_ID, description={"suggested_value": uid})
+            if (uid := current.get(CONF_USER_ID))
+            else vol.Optional(CONF_USER_ID)
         )
         schema = vol.Schema(
             {
-                vol.Required(CONF_UPDATE_INTERVAL, default=current): vol.All(
-                    vol.Coerce(int),
-                    vol.Range(min=MIN_UPDATE_INTERVAL, max=MAX_UPDATE_INTERVAL),
+                vol.Required(
+                    CONF_NAME, default=current.get(CONF_NAME, vol.UNDEFINED)
+                ): TextSelector(),
+                user_id_key: SelectSelector(
+                    SelectSelectorConfig(
+                        options=await _user_options(self.hass),
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
+                    CONF_NUCES_PER_DAY, default=current[CONF_NUCES_PER_DAY]
+                ): NumberSelector(
+                    NumberSelectorConfig(min=0, step=1, mode=NumberSelectorMode.BOX)
                 ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
