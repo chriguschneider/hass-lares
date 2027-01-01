@@ -121,6 +121,40 @@ As the owner asked in #48, after a look in a real browser at the pictures
   thirds, the week and the apps in one; on a narrow screen the week comes
   before the bookings, in the order that is read too.
 
+## Amendment 2027-01-01: all four tabs as in the mockups
+
+As the owner asked in #59, after the pictures `lares-today.png`,
+`lares-activity.png` and `lares-setup.png` of repo-standard at commit 6ae30dc:
+
+- **Today** has the box *This week* for all children together (received,
+  for the tablet, as pocket money, from `lares/week`) below the children,
+  beside the slider while both fit, below it on a narrow screen. It is asked
+  for only while Today is shown. The status field counts the tablets that are
+  on: with one its time left, with several when the first ends. A child with
+  a tablet has a bar also when no time runs, empty, so the boxes look alike;
+  none while the time left is unknown. The buttons of a box are as wide as
+  their words.
+- **Activity**: the first chip says *All*; the bookings box has no title of
+  its own, each day is a title of the box. The amount shows *+1* and *−1*,
+  and screen readers get *+1 Nux*. The week has one row per child with the
+  letter, the name, a bar in the colour of the child and the Nuces spent;
+  what came in and what it went to is a small line below. The folded line of
+  the always allowed apps has an arrow.
+- **Rules** has two columns on a wide screen: the worth and the uses at the
+  left, the limit and the Nuces per day at the right. Number fields are
+  about 140 px wide, never wider than their box. A child is one row with
+  letter, name and field; the name of the field is only for screen readers.
+- **Setup** has two columns on a wide screen: the box *Areas* with the rows
+  *Children*, *Tablets* and *Who may book?*, each a symbol in a circle, a
+  title and a small line; for administrators the whole row leads to the
+  settings and has an arrow, for others it is a row without one. Beside it
+  the box *Family Link* with the last value and that Lares has no other
+  connection. Where the mockup shows a switch for the sidebar or a choice of
+  who may change something, the page has neither: that is the option
+  *show_page* and ADR-0004.
+- The table above stays true; *Activity* shows the week and the apps, and
+  *Setup* who may book and where the data comes from.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.
