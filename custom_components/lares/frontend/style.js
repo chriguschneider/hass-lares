@@ -161,6 +161,10 @@ export const STYLE = `
   border-right-color: transparent;
   animation: turn 1s linear infinite;
 }
+/* A round button has room for the turning mark only. */
+.button.round-only[data-busy='true'] {
+  font-size: 0;
+}
 /* The answer to a button, right below it. */
 .answer {
   margin-top: var(--s2);
