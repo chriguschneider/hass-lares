@@ -301,6 +301,7 @@ export class LaresPage extends Base {
       locale,
       tab === 'activity',
       firstDayOf(this._hass, this._language),
+      { narrow: this._narrow },
     );
     this._rules.root.hidden = tab !== 'rules';
     this._rules.update(this._view, texts, locale);
