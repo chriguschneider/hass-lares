@@ -257,14 +257,14 @@ describe('texts', () => {
 });
 
 describe('the design of the family', () => {
-  // design.css of repo-standard at 8cbc018, as the owner approved it. A new
+  // design.css of repo-standard at d6f1e4f, as the owner approved it. A new
   // version is copied in whole, with this hash and the first line changed.
-  const DESIGN_SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
+  const DESIGN_SHA256 = '0f658d67703c0c0adaccc1c08bbc823070eab2b23b48fe2e4fa8d816f54837bc';
 
   it('goes in unchanged', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(DESIGN_SHA256);
     expect(read(`${FRONTEND}/design.js`).split('\n')[0]).toMatch(
-      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit 8cbc018/,
+      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit d6f1e4f/,
     );
   });
 
@@ -1039,7 +1039,7 @@ describe('today: the view in a page', () => {
     buttons(today).filter((el) => isGive(el))[1].click();
     const amount = amountOf(today, 'Mia');
     // Balance, answer, − and +: the answer between them, beside the balance.
-    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
     const answer = amount.children[1];
     expect(answer.getAttribute('role')).toBe('status');
     expect(answer.textContent).toBe('Booking…');
@@ -1376,7 +1376,7 @@ describe('today: the view in a page', () => {
     expect(shown.find((el) => el.className === 'person').textContent).toBe('A');
     expect(shown.find((el) => el.className === 'person').style['--person']).toBe(childColor(0));
     const amount = shown.find((el) => el.className === 'amount');
-    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
     const [balance, , steps] = amount.children;
     expect(balance.children.map((el) => el.textContent)).toEqual(['10', 'Nuces']);
     expect(shown.filter((el) => el.className === 'number').map((el) => el.textContent)).toEqual(['10']);
@@ -1384,7 +1384,7 @@ describe('today: the view in a page', () => {
     expect(steps.children.map((el) => el.getAttribute('aria-label'))).toEqual(['Take 1 Nux from Alex', 'Give Alex 1 Nux']);
     expect(steps.children.map((el) => el.textContent)).toEqual(['', '']);
     expect(steps.children.map((el) => el.children[0].children[0].getAttribute('d'))).toEqual([SYMBOLS.minus, SYMBOLS.plus]);
-    expect(STYLE).toMatch(/\.steps \.symbol\s*{\s*width:\s*24px;\s*height:\s*24px;/);
+    expect(STYLE).toMatch(/\.plus-minus \.symbol\s*{\s*width:\s*24px;\s*height:\s*24px;/);
     expect(STYLE).toMatch(/\.amount\s*{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/);
     expect(Object.values(TEXTS).every((tx) => !('take' in tx.today) && !('give' in tx.today))).toBe(true);
     // Screen time and bedtime as small lines.
@@ -1485,13 +1485,13 @@ describe('today: the view in a page', () => {
     // Too little room beside the number: a line of its own below, always kept.
     expect(STYLE).toMatch(/\.child\s*{[^}]*container:\s*child \/ inline-size;/);
     expect(STYLE).toMatch(
-      /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. steps" "answer answer answer";/,
+      /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. plus-minus" "answer answer answer";/,
     );
     expect(STYLE).toMatch(/\.amount > \.answer\s*{[^}]*min-height:\s*1\.3em;/);
     // An empty answer is out of the flow: the line below the balance is a row of the grid.
-    expect(STYLE).toMatch(/grid-template-areas:\s*"balance \. steps" "answer answer answer";\s*grid-template-rows:\s*auto 1\.3em;/);
+    expect(STYLE).toMatch(/grid-template-areas:\s*"balance \. plus-minus" "answer answer answer";\s*grid-template-rows:\s*auto 1\.3em;/);
     // The answer is still the one element between balance and − and +.
-    expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
+    expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
   });
 
   it('marks an error with a cross and a good answer with a check mark, never by colour alone', async () => {

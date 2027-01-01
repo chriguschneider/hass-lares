@@ -118,7 +118,7 @@ export const STYLE = `
 .amount {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "balance answer steps";
+  grid-template-areas: "balance answer plus-minus";
   align-items: center;
   gap: var(--s2);
   margin: var(--s2) 0;
@@ -139,8 +139,8 @@ export const STYLE = `
   line-height: 1.3;
   overflow-wrap: break-word;
 }
-.steps {
-  grid-area: steps;
+.plus-minus {
+  grid-area: plus-minus;
   display: flex;
   gap: var(--s2);
 }
@@ -148,11 +148,11 @@ export const STYLE = `
    65 px of answer, − and +) keeps a line below them free for it. */
 @container child (max-width: 259px) {
   .amount {
-    grid-template-areas: "balance . steps" "answer answer answer";
+    grid-template-areas: "balance . plus-minus" "answer answer answer";
     grid-template-rows: auto 1.3em;
   }
 }
-.steps .symbol {
+.plus-minus .symbol {
   width: 24px;
   height: 24px;
 }
