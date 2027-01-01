@@ -147,36 +147,34 @@ describe('rules: what is shown', () => {
 });
 
 describe('today: the rules', () => {
-  const state = { chosen: 'alex', nuces: 2, busy: {}, status: {}, confirm: null };
+  const state = { nuces: { alex: 2 }, busy: {}, status: {}, confirm: null };
+  const spendOf = (model, id) => model.cards.find((card) => card.id === id).spend;
 
   it('draws no button for a use that is off', () => {
-    const uses = (rules) => todayModel(view({ rules }), state, en, 'en').panel.uses.map((u) => u.use);
+    const uses = (rules) => spendOf(todayModel(view({ rules }), state, en, 'en'), 'alex').uses.map((u) => u.use);
     expect(uses(RULES)).toEqual(['release', 'pay_out']);
     expect(uses({ ...RULES, tablet: false })).toEqual(['pay_out']);
     expect(uses({ ...RULES, pocket_money: false })).toEqual(['release']);
   });
 
-  it('draws no Use button and no box when both uses are off', () => {
-    // Seen in a browser: Use led to a box with nothing in it but a note.
+  it('draws no slider and no use button when both uses are off', () => {
+    // Seen in a browser: a box with nothing in it but a note.
     const none = todayModel(view({ rules: { ...RULES, tablet: false, pocket_money: false } }), state, en, 'en');
-    expect(none.panel).toBeNull();
-    expect(none.cards.map((card) => card.controls.use)).toEqual([null, null]);
-    expect(none.cards.map((card) => card.chosen)).toEqual([false, false]);
-    // − and + and Lock stay.
+    expect(none.cards.map((card) => card.spend)).toEqual([null, null]);
+    // − and + stay.
     expect(none.cards.every((card) => card.controls.take && card.controls.give)).toBe(true);
     for (const texts of Object.values(TEXTS)) expect(texts.today).not.toHaveProperty('noUse');
   });
 
-  it('offers Use only to a child that has a use left', () => {
+  it('draws no slider for a child without a use left', () => {
     // Tablet on, pocket money off: Sam has no tablet, so nothing to use.
-    const model = todayModel(view({ rules: { ...RULES, pocket_money: false } }), { ...state, chosen: 'sam' }, en, 'en');
-    expect(model.cards.map((card) => Boolean(card.controls.use))).toEqual([true, false]);
-    expect(model.panel.child).toBe('alex');
+    const model = todayModel(view({ rules: { ...RULES, pocket_money: false } }), state, en, 'en');
+    expect(model.cards.map((card) => Boolean(card.spend))).toEqual([true, false]);
   });
 
   it('uses the worth of a Nux from the server', () => {
-    const panel = todayModel(view({ nux: { minutes: 10, money: 1, currency: 'EUR' } }), state, en, 'en').panel;
-    expect(panel.uses.map((u) => u.text)).toEqual(['Tablet: 20 min', 'Pocket money: €2.00']);
+    const spend = spendOf(todayModel(view({ nux: { minutes: 10, money: 1, currency: 'EUR' } }), state, en, 'en'), 'alex');
+    expect(spend.uses.map((u) => u.text)).toEqual(['Tablet: 20 min', 'Pocket money: €2.00']);
   });
 
   it('says how much is left of the limit of the day', () => {
