@@ -6,9 +6,11 @@
 // runs. Pure helpers are exported so vitest can test them in Node, where
 // HTMLElement and customElements do not exist.
 
+import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
-import { TodayView } from './page-today.js';
+import { EmptyState, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
+import { symbol } from './symbols.js';
 import { textsFor } from './texts.js';
 
 export const PAGE_VERSION = '0.0.1';
@@ -18,6 +20,29 @@ export const PAGE_PREFIX = '/lares';
 // Every tab has an address of its own: /lares/<tab>.
 export const TABS = ['today', 'activity', 'rules', 'setup'];
 export const DEFAULT_TAB = 'today';
+// The symbols of the tabs, as the family design names them.
+export const TAB_SYMBOLS = {
+  today: 'calendar-today',
+  activity: 'history',
+  rules: 'tune-variant',
+  setup: 'cog',
+};
+// The colour icon, the same drawing as docs/images/icon.svg.
+export const ICON_URL = new URL('./icon.svg', import.meta.url).href;
+
+// The server sends the view every minute (page.py, TABLET_REFRESH); when
+// three in a row are missing, what is shown is old and the status says so.
+export const STALE_AFTER = 3 * 60 * 1000;
+const CHECK_STALE = 30 * 1000;
+
+/** The time of the last view when it is old, else null. */
+export function staleSince(received, now) {
+  return received && now - received > STALE_AFTER ? new Date(received) : null;
+}
+
+// What outlives an element: Home Assistant may build the page again, and
+// the chosen child, the slider and the filter stay as they were.
+const MEMORY = {};
 
 /** The tab a route path such as "/rules" points to, or null. */
 export function tabFromPath(path) {
@@ -77,10 +102,9 @@ const Base = globalThis.HTMLElement ?? class {};
 export class LaresPage extends Base {
   set hass(hass) {
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     this._subscribe();
     const locale = localeOf(hass);
-    const key = JSON.stringify(locale);
+    const key = JSON.stringify([locale, Boolean(hass?.themes?.darkMode)]);
     if (key !== this._localeKey) {
       this._localeKey = key;
       this._locale = locale;
@@ -97,6 +121,7 @@ export class LaresPage extends Base {
       .subscribeMessage(
         (view) => {
           this._view = view;
+          this._received = Date.now();
           this._update();
         },
         { type: 'lares/subscribe' },
@@ -110,14 +135,17 @@ export class LaresPage extends Base {
   }
 
   disconnectedCallback() {
+    clearInterval(this._staleTimer);
+    this._staleTimer = null;
     const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
     unsubscribe?.then((stop) => stop()).catch(() => {});
   }
 
   set narrow(narrow) {
-    this._narrow = narrow;
-    if (this._menu) this._menu.narrow = narrow;
+    if (Boolean(narrow) === this._narrow) return;
+    this._narrow = Boolean(narrow);
+    this._update();
   }
 
   // Set by Home Assistant on every change of the address, also for the back
@@ -142,6 +170,8 @@ export class LaresPage extends Base {
   connectedCallback() {
     this._build();
     this._subscribe();
+    // An old view says so even when nothing else arrives.
+    this._staleTimer ??= setInterval(() => this._update(), CHECK_STALE);
     this._update();
   }
 
@@ -154,7 +184,14 @@ export class LaresPage extends Base {
   _open(tab, focus) {
     if (tab !== this._tab) navigate(pathForTab(this._route?.prefix, tab), false);
     this._select(tab);
-    if (focus) this._tabs?.[tab]?.focus();
+    if (focus) this._tabs?.[tab]?.button.focus();
+  }
+
+  // Where a button that leads on goes: a tab of the page, or a page of Home
+  // Assistant.
+  _lead(action) {
+    if (action?.tab) this._open(action.tab, false);
+    else if (action?.path) navigate(action.path, false);
   }
 
   _build() {
@@ -162,30 +199,41 @@ export class LaresPage extends Base {
     this._root = this.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
-    style.textContent = STYLE;
+    style.textContent = `${DESIGN}\n${STYLE}`;
 
-    const header = document.createElement('header');
-    const toolbar = document.createElement('div');
-    toolbar.className = 'toolbar';
-    // The button that opens the sidebar on a narrow screen; an element of
-    // the frontend of Home Assistant.
-    this._menu = document.createElement('ha-menu-button');
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
-    this._title = document.createElement('h1');
-    toolbar.append(this._menu, this._title);
+    this._design = element('div', 'design page');
+    const frame = element('div', 'frame');
 
-    this._tablist = document.createElement('div');
+    const brand = element('div', 'brand');
+    // A button of its own: ha-menu-button is not a public interface and may
+    // be missing when the page is opened directly.
+    this._menu = element('button', 'menu');
+    this._menu.type = 'button';
+    this._menu.append(symbol('menu'));
+    this._menu.addEventListener('click', () => {
+      this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }));
+    });
+    const icon = element('img');
+    icon.src = ICON_URL;
+    icon.alt = '';
+    this._title = element('span');
+    brand.append(this._menu, icon, this._title);
+
+    this._tablist = element('div', 'tabs');
     this._tablist.setAttribute('role', 'tablist');
     this._tabs = {};
     for (const tab of TABS) {
-      const button = document.createElement('button');
+      const button = element('button');
       button.type = 'button';
       button.id = `tab-${tab}`;
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-controls', 'panel');
       button.addEventListener('click', () => this._open(tab, false));
-      this._tabs[tab] = button;
+      const word = element('span');
+      const count = element('span', 'count');
+      count.hidden = true;
+      button.append(symbol(TAB_SYMBOLS[tab]), word, count);
+      this._tabs[tab] = { button, word, count };
       this._tablist.append(button);
     }
     this._tablist.addEventListener('keydown', (event) => {
@@ -194,20 +242,22 @@ export class LaresPage extends Base {
       event.preventDefault();
       this._open(tab, true);
     });
-    header.append(toolbar, this._tablist);
 
-    this._panelEl = document.createElement('section');
-    this._panelEl.id = 'panel';
-    this._panelEl.setAttribute('role', 'tabpanel');
-    this._panelEl.tabIndex = 0;
-    this._heading = document.createElement('h2');
-    this._empty = document.createElement('p');
-    this._empty.className = 'empty';
-    this._panelEl.append(this._heading, this._empty);
-    this._today = new TodayView(this._panelEl, (msg) => this._hass.callWS(msg));
-    this._activity = new ActivityView(this._panelEl, (msg) => this._hass.callWS(msg));
+    this._content = element('div', 'content');
+    this._content.id = 'panel';
+    this._content.setAttribute('role', 'tabpanel');
+    this._content.tabIndex = 0;
+    const options = { navigate: (action) => this._lead(action), icon: ICON_URL, memory: MEMORY };
+    this._today = new TodayView(this._content, (msg) => this._hass.callWS(msg), options);
+    this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
+    // Rules and Setup come later (#16, #17).
+    this._later = new EmptyState(ICON_URL, null);
+    this._later.el.classList.add('wide');
+    this._content.append(this._later.el);
 
-    this._root.append(style, header, this._panelEl);
+    frame.append(brand, this._tablist, this._content);
+    this._design.append(frame);
+    this._root.append(style, this._design);
   }
 
   // Updates in place instead of building anew, so keyboard focus stays.
@@ -215,34 +265,45 @@ export class LaresPage extends Base {
     if (!this._root) return;
     const texts = textsFor(this._language);
     const tab = this._tab ?? DEFAULT_TAB;
+    const dark = Boolean(this._hass?.themes?.darkMode);
+    this._design.className = ['design', 'page', dark && 'dark', this._narrow && 'narrow']
+      .filter(Boolean)
+      .join(' ');
     // textContent, never innerHTML: names of children and apps are not
     // trusted markup.
     this._title.textContent = texts.title;
+    this._menu.setAttribute('aria-label', texts.menu);
     this._tablist.setAttribute('aria-label', texts.tabsLabel);
+
+    const locale = this._locale ?? this._language;
+    const since = staleSince(this._received, Date.now());
+    this._today.root.hidden = tab !== 'today';
+    this._today.update(this._view, texts, locale, { narrow: this._narrow, since });
+    this._activity.root.hidden = tab !== 'activity';
+    this._activity.update(
+      this._view,
+      texts,
+      locale,
+      tab === 'activity',
+      firstDayOf(this._hass, this._language),
+    );
+    this._later.show(tab === 'rules' || tab === 'setup' ? { text: texts.empty } : null);
+
+    // A number on a tab is the number of entries under Needs you.
+    const needs = this._today.needsCount;
     for (const name of TABS) {
-      const button = this._tabs[name];
+      const { button, word, count } = this._tabs[name];
       const selected = name === tab;
-      button.textContent = texts.tabs[name];
+      word.textContent = texts.tabs[name];
+      count.hidden = name !== 'today' || !needs;
+      count.textContent = name === 'today' && needs ? String(needs) : '';
       button.setAttribute('aria-selected', String(selected));
       // Roving tabindex: Tab enters the tab list at the selected tab, the
       // arrow keys move inside it.
       button.tabIndex = selected ? 0 : -1;
     }
-    this._panelEl.setAttribute('aria-labelledby', `tab-${tab}`);
-    this._panelEl.dataset.tab = tab;
-    this._heading.textContent = texts.tabs[tab];
-    this._empty.textContent = texts.empty;
-    this._empty.hidden = tab === 'today' || tab === 'activity';
-    this._today.root.hidden = tab !== 'today';
-    this._today.update(this._view, texts, this._locale ?? this._language);
-    this._activity.root.hidden = tab !== 'activity';
-    this._activity.update(
-      this._view,
-      texts,
-      this._locale ?? this._language,
-      tab === 'activity',
-      firstDayOf(this._hass, this._language),
-    );
+    this._content.setAttribute('aria-labelledby', `tab-${tab}`);
+    this._content.dataset.tab = tab;
   }
 }
 
