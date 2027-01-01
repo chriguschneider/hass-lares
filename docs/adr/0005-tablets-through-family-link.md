@@ -51,12 +51,11 @@ use a fake adapter.
 
 ## Not proven yet
 
-**That adding time leaves a running tablet alone has not been confirmed on a
-real device.** It follows from how bonuses were seen to behave. Also open: that
-the time left after two bonuses on top of each other is the one intended, and
-not their sum. Both need one check on a real tablet: release 2 Nuces, a little
-later 1 more, and watch the screen and the time left. Until then nothing may
-present this as working, and no existing setup is moved to Lares.
+**That somebody using the tablet notices nothing when time is added has not been
+confirmed.** The values say so (see the amendment for #18), but the screen was off
+during that check. It needs somebody watching the screen: release 2 Nuces, a
+little later 1 more. Until then nothing may present this as working, and no
+existing setup is moved to Lares.
 
 If the check fails, this ADR is amended before any release.
 
@@ -79,3 +78,14 @@ is unknown or already as wanted, and there is no toggle: the actions
 answer waits up to 90 s for the tablet to report the new state, otherwise it
 says that it is not confirmed. Locking changes neither the account (ADR-0003)
 nor a bonus. Decided by: owner (#22).
+
+## Amendment 2027-01-01 (#18)
+
+Checked on a real tablet with its screen off
+([measured](../upstream.md#measured-on-a-real-tablet)). Confirmed: the time left
+after a second bonus is the one intended, not the sum, and the tablet is never
+reported as closed in between.
+
+Wrong in the amendment above: **locking does end the running bonus**, and
+**unlocking also lifts the daily limit**. The account stays untouched in both
+cases. What Lares does about it is decided in the issue that follows from this.

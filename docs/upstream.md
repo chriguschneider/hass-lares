@@ -79,8 +79,8 @@ Used by the tablet adapter (ADR-0005). Google has no public API for this.
   `homeassistant.update_entity` asks for fresh ones. A change takes 5 to 25 s to
   show. Entities become unavailable for seconds to half a minute several times a
   day.
-- **Not measured:** whether a tablet in use notices a second bonus at all, and
-  what is reported as time left then (ADR-0005, *Not proven yet*).
+- **Not measured:** whether somebody using the tablet notices a second bonus
+  (ADR-0005, *Not proven yet*).
 
 ### Which entity carries which value
 
@@ -111,7 +111,8 @@ Entities of a tablet, found by `translation_key`:
   use.
 - **The state of the switch is not the lock.** It is `off` too when the time is
   used up, during bedtime and during school time. Only `locked` tells. Turning the
-  switch off locks the tablet, turning it on unlocks it.
+  switch off locks the tablet, turning it on unlocks it. Both do more than that,
+  see *Measured on a real tablet*.
 - **The state of `device_next_restriction` is a sentence in English**, never parse
   it. Its attributes: `bedtime_active` (bool); `bedtime_start` and `bedtime_end`,
   ISO 8601 with offset, of today's window, also after it has passed, missing when
@@ -145,3 +146,27 @@ Entities of the account (for the apps):
 - **Who may call them:** a call without a user is trusted. A user who is no
   administrator is refused when the option *Users allowed to control Family Link*
   lists others.
+
+### Measured on a real tablet
+
+- **Measured:** 2027-01-01, HAFamilyLink 2.11.0, one Android tablet with a daily
+  limit of 0 minutes, outside bedtime, the screen off all the time. Read from the
+  entities, nobody watched the screen.
+- **A second bonus replaces the time left, it is not added to it.** With 8 minutes
+  left, a new bonus of 13 showed 13. In between the tablet was never reported as
+  closed. Each bonus showed after about 10 s.
+- **Locking ends the running bonus.** The integration deletes the newest bonus and
+  then locks; the time left is 0 and does not come back with the unlock. An older
+  bonus is not deleted.
+- **A bonus on a locked tablet opens it while it runs**, `locked` is `false` then.
+  When it ends, the lock is back.
+- **Unlocking opens more than the lock had closed.** The daily limit no longer
+  applied afterwards: the switch was `on`, `daily_limit_enabled` of the time left
+  `false`, `restriction_reason` `none`, although the tablet had been closed by its
+  limit before the lock. No attribute shows that it was an unlock
+  (`lock_override_code` is empty).
+- **Setting today's limit again puts it back:** `familylink.set_daily_limit` with
+  the `entity_id` of the switch and the same `daily_minutes` as before. The tablet
+  was closed by its limit again after about 10 s, without a lock.
+- **Not measured:** unlocking during bedtime, a limit above 0, and how long the
+  effect of an unlock lasts when nothing is set.
