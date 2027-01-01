@@ -56,6 +56,9 @@ export class FakeElement {
   focus() {
     globalThis.document.activeElement = this;
   }
+  scrollIntoView(options) {
+    (globalThis.document.scrolledTo ??= []).push({ el: this, options });
+  }
   *visible() {
     if (this.hidden) return;
     yield this;

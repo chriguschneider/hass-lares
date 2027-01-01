@@ -386,15 +386,21 @@ function panelModel(child, nux, rules, state, texts, locale) {
   const nuces = clampNuces(state.nuces, child.balance);
   const busy = isBusy(state, child.id);
   const uses = [];
+  // A release counts only once the tablet shows more time than before
+  // (ADR-0005), so without a known time left the server refuses it
+  // (time_left_unknown): the button is off and the note says why.
+  let tabletOff = false;
   // Nothing to spend: no use buttons at all, the note says why.
   if (max >= 1) {
     // Without a tablet, or with the use off in the rules, there is no tablet
     // button at all, not a dead one. The server refuses it all the same.
     if (child.tablet && rules.tablet !== false) {
+      tabletOff = child.tablet.time_left === null || child.tablet.time_left === undefined;
       uses.push({
         use: 'release',
         text: fill(t.useTablet, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts) }),
-        disabled: busy,
+        disabled: busy || tabletOff,
+        explained: tabletOff,
       });
     }
     if (rules.pocket_money !== false) {
@@ -427,11 +433,18 @@ function panelModel(child, nux, rules, state, texts, locale) {
       max < 1 || !uses.length
         ? null
         : { label: t.slider, min: 1, max, value: nuces, valueText: nucesText(nuces, texts), disabled: busy },
-    note: max < 1 ? fill(t.nothingToUse, { name: child.name }) : uses.length ? null : t.noUse,
+    note:
+      max < 1
+        ? fill(t.nothingToUse, { name: child.name })
+        : !uses.length
+          ? t.noUse
+          : tabletOff
+            ? fill(t.tabletNoTimeLeft, { name: child.name })
+            : null,
     uses,
     stop: child.tablet && timeRunning(child) ? { text: t.stop, disabled: busy } : null,
     confirm,
-    // An old answer does not stand under the question.
+    // The question cleared the old answer (askedState); none stands under it.
     status: confirm ? null : statusAt(state, child.id, 'panel'),
     busy,
     pressed: state.busy?.[child.id] ?? null,
@@ -568,6 +581,16 @@ export function finishedState(state, kind, childId, status, ok) {
     nuces: reset ? 1 : state.nuces,
     status: { ...state.status, [childId]: status },
   };
+}
+
+/**
+ * The state once the question before paying out is asked. It clears the old
+ * answer of the panel, which would otherwise be back after Cancel.
+ */
+export function askedState(state, childId, nuces) {
+  const status = { ...state.status };
+  if (status[childId]?.place === 'panel') delete status[childId];
+  return { ...state, confirm: { child: childId, nuces }, status };
 }
 
 /** The state once a parent picks a child with Use: another child starts at 1. */
@@ -765,6 +788,7 @@ export class TodayView {
     this._sliderRow.append(this._sliderLabel, this._slider, this._sliderValue);
 
     this._note = element('p', 'small');
+    this._note.id = 'use-note';
     this._uses = element('div', 'actions');
     this._useButtons = {};
     for (const use of ['release', 'pay_out']) {
@@ -820,11 +844,20 @@ export class TodayView {
     if (!slider) return;
     if (use === 'pay_out') {
       // Money leaves the house: asked once before it is booked.
-      this._set({ confirm: { child, nuces: slider.value } });
+      this._state = askedState(this._state, child, slider.value);
+      this._render();
       this._confirmYes.focus();
       return;
     }
     this._run(use, child, slider.value);
+  }
+
+  // The answer line of a command, scrolled into view when it is not: on a
+  // phone the button may sit right above the bar, and its answer below it.
+  _reveal(kind, childId) {
+    if (this.root.hidden) return;
+    const el = placeOf(kind) === 'card' ? this._cards.get(childId)?.status : this._panelStatus;
+    if (el && !el.hidden && el.textContent) el.scrollIntoView?.({ block: 'nearest' });
   }
 
   async _run(kind, childId, nuces) {
@@ -834,6 +867,7 @@ export class TodayView {
     const started = busyStatus(kind, child, nuces, this._texts, this._locale, nux);
     this._state = startedState(this._state, kind, childId, started);
     this._render();
+    this._reveal(kind, childId);
     let detail;
     try {
       detail = { result: await this._callWS(commandMessage(kind, childId, nuces)) };
@@ -843,6 +877,8 @@ export class TodayView {
     const status = resultStatus(kind, child, detail, this._texts, this._locale, nux);
     this._state = finishedState(this._state, kind, childId, status, !detail.error);
     this._render();
+    // The answer may be longer than the line while it ran.
+    this._reveal(kind, childId);
   }
 
   _render() {
@@ -1072,10 +1108,11 @@ export class TodayView {
     this._note.hidden = !panel.note;
     this._note.textContent = panel.note ?? '';
 
-    // One filled button per box: the first use, the one most likely wanted.
-    panel.uses.forEach((spec, index) => {
-      const el = this._useButtons[spec.use];
-      el.className = index === 0 ? 'button main' : 'button';
+    // One filled button per box: the first use that can be had, the one most
+    // likely wanted.
+    const main = panel.uses.find((spec) => !spec.explained);
+    panel.uses.forEach((spec) => {
+      this._useButtons[spec.use].className = spec === main ? 'button main' : 'button';
     });
     for (const [use, el] of Object.entries(this._useButtons)) {
       const spec = panel.uses.find((u) => u.use === use);
@@ -1083,6 +1120,8 @@ export class TodayView {
       if (!spec) continue;
       el.textContent = spec.text;
       setOff(el, spec.disabled);
+      // A button that is off for a reason reads the note that gives it.
+      el.setAttribute('aria-describedby', spec.explained ? this._note.id : '');
       setBusy(el, panel.pressed === use);
     }
     this._stop.hidden = !panel.stop;

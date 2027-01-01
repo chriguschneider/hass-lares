@@ -43,6 +43,13 @@ to tell a lost connection from an error of the server.
   own menu button for it, as `ha-menu-button` is not a public interface.
 - **Dark or light:** `hass.themes.darkMode` is `true` while the dark theme is
   shown.
+- **The panel has no height.** Measured 2027-01-01 in a browser on Home
+  Assistant 2026.12.4 (#47): `ha-panel-custom`, which holds the page, is as
+  high as its content, so `height: 100%` on the page does nothing and the
+  whole document scrolls. At 360 × 700 the bar of the tabs lay at 1152 to
+  5543 px; with `height: 100dvh` on the page it lay at 636 to 700 px and only
+  the content scrolled. The page sets `100vh` first, for browsers without
+  `dvh`.
 - **The page of an integration** is `/config/integrations/integration/<domain>`
   (the frontend links to it so, for example for `bluetooth`); the page links
   to it for `lares` and for `familylink`.
