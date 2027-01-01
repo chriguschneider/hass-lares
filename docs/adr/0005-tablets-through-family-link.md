@@ -108,3 +108,13 @@ fails too, it says that the tablet may be open.
 the tap, while time runs, that the time left ends and the Nuces stay booked,
 and the description of `lares.lock_tablet` says it too. Neither path changes
 the account (ADR-0003). Decided by: owner (#18, #52).
+
+## Amendment 2027-01-01 (#55)
+
+**An unlock that is not confirmed still gets its limit.** Google may carry out
+an unlock after the 90 s, and the tablet would then stand open without its
+daily limit. So once `switch.turn_on` was sent and the limit was on, the
+adapter calls `familylink.set_daily_limit` also when the unlock was not
+confirmed, and the parent reads that the state is not confirmed. If the call
+fails, it locks again as in #52. A refused `switch.turn_on` sends nothing more.
+Decided by: owner (#55).

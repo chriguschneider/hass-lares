@@ -819,13 +819,15 @@ class Tablet:
     unlock lifts the daily limit, set_daily_limit puts it on again.
 
     Every call goes into ``calls`` in order. ``limit`` False refuses
-    set_daily_limit with an error, None accepts it but nothing shows."""
+    set_daily_limit with an error, None accepts it but nothing shows.
+    ``unlock`` False refuses turn_on, None accepts it but nothing shows."""
 
     hass: HomeAssistant
     switch: str
     time_left: str
     limit: bool | None = True
     relock: bool = True
+    unlock: bool | None = True
     calls: list[tuple[str, dict]] = field(default_factory=list)
 
     def _limit_enabled(self, enabled: bool) -> None:
@@ -837,9 +839,12 @@ class Tablet:
         )
 
     async def turn_on(self, call: ServiceCall) -> None:
+        if self.unlock is False:
+            raise HomeAssistantError("Google said no")
         self.calls.append(("turn_on", dict(call.data)))
-        self.hass.states.async_set(self.switch, "on", {"locked": False})
-        self._limit_enabled(False)
+        if self.unlock:
+            self.hass.states.async_set(self.switch, "on", {"locked": False})
+            self._limit_enabled(False)
 
     async def turn_off(self, call: ServiceCall) -> None:
         self.calls.append(("turn_off", dict(call.data)))
@@ -1036,3 +1041,76 @@ async def test_a_failed_lock_again_says_the_tablet_may_be_open(
         "set_daily_limit",
         "turn_off",
     ]
+
+
+async def test_an_unlock_not_confirmed_still_sets_the_limit(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    # Google may carry the unlock out after the 90 s; without the limit the
+    # tablet would then stand open (#55).
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(hass, family_link_entry, device, minutes=20)
+    tablet.unlock = None
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert err.value.reason == LOCK_NOT_CONFIRMED
+    assert tablet.calls == [
+        ("turn_on", {"entity_id": tablet.switch}),
+        ("set_daily_limit", {"entity_id": tablet.switch, "daily_minutes": 20}),
+    ]
+
+
+async def test_an_unlock_not_confirmed_without_a_limit_sets_none(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(
+        hass, family_link_entry, device, enabled=False, minutes=None
+    )
+    tablet.unlock = None
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert err.value.reason == LOCK_NOT_CONFIRMED
+    assert tablet.calls == [("turn_on", {"entity_id": tablet.switch})]
+
+
+@pytest.mark.parametrize(
+    ("relock", "reason"), [(True, LIMIT_NOT_SET), (False, MAYBE_OPEN)]
+)
+async def test_an_unlock_not_confirmed_and_a_refused_limit_locks_again(
+    hass: HomeAssistant, family_link_entry, fast, relock, reason
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(hass, family_link_entry, device, minutes=20)
+    tablet.unlock = None
+    tablet.limit = False
+    tablet.relock = relock
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert err.value.reason == reason
+    assert [name for name, _ in tablet.calls] == [
+        "turn_on",
+        "set_daily_limit",
+        "turn_off",
+    ]
+    assert hass.states.get(tablet.switch).attributes["locked"] is True
+
+
+async def test_a_refused_unlock_sends_nothing_more(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(hass, family_link_entry, device, minutes=20)
+    tablet.unlock = False
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert err.value.reason == TABLET_REFUSED
+    assert tablet.calls == []

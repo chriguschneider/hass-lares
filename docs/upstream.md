@@ -107,9 +107,10 @@ Entities of a tablet, found by `translation_key`:
 
 - **Today's daily limit** is in two attributes of the time left:
   `daily_limit_enabled` (bool) and `daily_limit_minutes` (whole minutes). They
-  are reported while the tablet is locked too. Source: the owner in #52;
-  `daily_limit_enabled` also shows in *Measured on a real tablet* below. Lares
-  reads them before an unlock (ADR-0005, amendment #52).
+  are reported while the tablet is locked too. Source: measured on the locked
+  tablet on 2027-01-01, `daily_limit_enabled` `true` and `daily_limit_minutes`
+  the minutes of today (#55). Lares reads them before an unlock (ADR-0005,
+  amendment #52).
 - **No entity says when the time ends.** The end is the time of the last report of
   `device_active_bonus` (`State.last_reported`) plus its minutes, at most one
   minute late. Without a bonus there is no end by the clock: a daily limit runs by

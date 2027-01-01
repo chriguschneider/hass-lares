@@ -554,23 +554,46 @@ class FamilyLinkAdapter:
         ):
             raise TabletError(UNLOCK_IN_BEDTIME)
 
-        reading = await self._async_switch(hass, device_id, False)
+        domain, service = SERVICE_UNLOCK
+        # A refused unlock sent nothing that could open the tablet.
+        await self._async_call(hass, device_id, service, {}, domain=domain)
+        try:
+            reading = await self._async_wait(
+                hass,
+                device_id,
+                lambda r: r.locked is False,
+                WAIT_FOR_LOCK,
+                LOCK_NOT_CONFIRMED,
+            )
+        except TabletError:
+            if limit is None:
+                raise
+            reading = None
         if limit is None:
             return reading
         try:
-            # After the unlock, never before: the unlock is what lifts it.
+            # After the unlock, never before: the unlock is what lifts it. Also
+            # when it was not confirmed: Google may carry it out later, and
+            # the tablet would then stand open (#55).
             await self._async_call(
                 hass, device_id, SERVICE_SET_DAILY_LIMIT, {ATTR_DAILY_MINUTES: limit}
             )
-            return await self._async_wait(
-                hass,
-                device_id,
-                lambda r: r.locked is False and _limit_on(time_left()),
-                WAIT_FOR_LOCK,
-                LIMIT_NOT_SET,
-            )
         except TabletError:
             pass
+        else:
+            # Whether the limit is on cannot be told before the unlock shows.
+            if reading is None:
+                raise TabletError(LOCK_NOT_CONFIRMED)
+            try:
+                return await self._async_wait(
+                    hass,
+                    device_id,
+                    lambda r: r.locked is False and _limit_on(time_left()),
+                    WAIT_FOR_LOCK,
+                    LIMIT_NOT_SET,
+                )
+            except TabletError:
+                pass
         # Without its limit the tablet would stay open: lock it again.
         try:
             await self._async_switch(hass, device_id, True)
