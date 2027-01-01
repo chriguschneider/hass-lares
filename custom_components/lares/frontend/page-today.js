@@ -749,6 +749,21 @@ export function element(tag, className) {
   return el;
 }
 
+/**
+ * Short text for the eye, whole words for screen readers: "+1" is shown and
+ * "+1 Nux" is read (the class sr of style.js keeps it out of sight).
+ */
+export function spoken(className, shownText, saidText) {
+  const el = element('span', className);
+  const seen = element('span');
+  seen.setAttribute('aria-hidden', 'true');
+  seen.textContent = shownText;
+  const said = element('span', 'sr');
+  said.textContent = saidText;
+  el.append(seen, said);
+  return el;
+}
+
 export function button(className, onClick) {
   const el = element('button', className);
   el.type = 'button';

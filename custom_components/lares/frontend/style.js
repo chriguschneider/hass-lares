@@ -322,16 +322,47 @@ export const STYLE = `
   flex: none;
   max-width: 50%;
 }
+/* The days are the titles of the box, each one like the title of a box. */
 .day + .day {
-  margin-top: var(--s3);
+  margin-top: var(--s4);
 }
 .day-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--secondary-text-color);
+  margin-bottom: var(--s2);
 }
 .day-title + .row {
   border-top: 0;
+}
+/* Read by screen readers, not seen: "+1 Nux" for the "+1" shown. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* This week: per child the letter, the name, a bar in its colour and the
+   Nuces spent; the small line below from the name on. */
+.week-list {
+  display: grid;
+  gap: 12px;
+}
+.week-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+.week-child > .name {
+  overflow-wrap: anywhere;
+}
+.week-child > .value {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.week-child > .small {
+  grid-column: 2 / -1;
 }
 .booking time {
   display: block;
@@ -365,12 +396,24 @@ export const STYLE = `
 .group > .more {
   justify-self: start;
 }
+/* The folded line shows an arrow that it opens, turned down when open. */
 .allowed summary {
   min-height: var(--tap);
   display: flex;
   align-items: center;
+  gap: var(--s2);
   cursor: pointer;
   font-weight: 600;
+  list-style: none;
+}
+.allowed summary::-webkit-details-marker {
+  display: none;
+}
+.allowed summary .symbol {
+  color: var(--secondary-text-color);
+}
+.allowed[open] summary .symbol {
+  transform: rotate(90deg);
 }
 .problem-box strong {
   display: block;

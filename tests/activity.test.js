@@ -21,6 +21,7 @@ import {
 } from '../custom_components/lares/frontend/page-activity.js';
 import { childColor, formatClock } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
+import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument } from './fake-dom.js';
 
@@ -196,14 +197,17 @@ describe('activity: the list', () => {
       ['A', 'Alex', childColor(0)],
       ['S', 'Sam', childColor(1)],
     ]);
-    expect(rows.map((r) => r.amount)).toEqual(['+2 Nuces', '+2 Nuces']);
+    // +2 at the right, and the word for screen readers.
+    expect(rows.map((r) => r.amount)).toEqual(['+2', '+2']);
+    expect(rows.map((r) => r.amountLabel)).toEqual(['+2 Nuces', '+2 Nuces']);
     expect(rows.map((r) => r.by)).toEqual(['', '']);
   });
 
   it('says what a use was worth, when, and who did it', () => {
     const [row] = bookingRows(tablet, CHILDREN, VIEW.nux, en, { language: 'en', time_format: '24' });
     expect(row.use).toBe('Tablet, 10 min');
-    expect(row.amount).toBe('−2 Nuces');
+    expect(row.amount).toBe('−2');
+    expect(row.amountLabel).toBe('−2 Nuces');
     expect(row.by).toBe('Kim');
     expect(row.small).toBe(`${formatClock(tablet.time, { language: 'en', time_format: '24' })} · Kim`);
     const [money] = bookingRows(
@@ -264,9 +268,10 @@ describe('activity: the list', () => {
 });
 
 describe('activity: the filter', () => {
-  it('lists every child the server sent, and All children', () => {
+  it('lists every child the server sent, after All', () => {
     const { filter } = activityModel(VIEW, loaded(), en, 'en');
-    expect(filter.options.map((o) => o.text)).toEqual(['All children', 'Alex', 'Sam']);
+    expect(filter.options.map((o) => o.text)).toEqual(['All', 'Alex', 'Sam']);
+    expect(activityModel(VIEW, loaded(), de, 'de').filter.options[0].text).toBe('Alle');
   });
 
   it('is left out for a child, who has nobody to choose', () => {
@@ -281,25 +286,28 @@ describe('activity: the filter', () => {
 });
 
 describe('activity: the week', () => {
-  it('shows per child what was spent against what came in, in words and as a bar', () => {
+  it('shows per child the Nuces spent, a bar against what came in, and a small line', () => {
     const model = activityModel(VIEW, loaded(), en, 'en');
     expect(model.week.map((w) => [w.letter, w.name])).toEqual([['A', 'Alex'], ['S', 'Sam']]);
     const [alex, sam] = model.week;
     // Spent is the tablet and the pocket money: 2 + 1 of 5.
-    expect(alex.words).toBe('3 Nuces spent, 5 Nuces received');
+    expect(alex.value).toBe('3 Nuces');
+    expect(alex.valueLabel).toBe('3 Nuces spent');
     expect(alex.share).toBe(0.6);
-    expect(alex.detail).toBe('Tablet 2 Nuces · Pocket money 1 Nux');
-    expect(sam.words).toBe('0 Nuces spent, 1 Nux received');
+    expect(alex.color).toBe(childColor(0));
+    expect(alex.detail).toBe('Received 5 Nuces · Tablet 2 Nuces · Pocket money 1 Nux');
+    expect(sam.value).toBe('0 Nuces');
     expect(sam.share).toBe(0);
-    expect(sam.detail).toBe('Nothing spent yet');
+    expect(sam.detail).toBe('Received 1 Nux · Nothing spent yet');
     expect(model.weekTitle).toContain('2027');
   });
 
   it('says what was taken away, and fills the bar when more went than came', () => {
     const row = weekRow({ child: 'alex', received: 0, taken: 1, spent: 2, paid_out: 0 }, CHILDREN, de);
-    expect(row.words).toBe('2 Nuces eingesetzt, 0 Nuces erhalten');
+    expect(row.value).toBe('2 Nuces');
+    expect(row.valueLabel).toBe('2 Nuces eingesetzt');
     expect(row.share).toBe(1);
-    expect(row.detail).toBe('Tablet 2 Nuces · Sackgeld 0 Nuces · Weggenommen 1 Nux');
+    expect(row.detail).toBe('Erhalten 0 Nuces · Tablet 2 Nuces · Sackgeld 0 Nuces · Weggenommen 1 Nux');
     expect(weekRow({ child: 'alex', received: 2, taken: 0, spent: 5, paid_out: 0 }, CHILDREN, en).share).toBe(1);
   });
 });
@@ -503,7 +511,12 @@ describe('activity: the view in a page', () => {
     const days = shown(view).filter((el) => el.className === 'day');
     // Both on 5 January 2027, long before today.
     expect(days.length).toBe(1);
+    // The day is the title of the box; there is no Bookings above it.
     expect(days[0].children[0].className).toBe('day-title');
+    expect(days[0].children[0].tagName).toBe('H2');
+    const box = shown(view).find((el) => el.className === 'box bookings');
+    expect(box.children.some((el) => el.tagName === 'H2')).toBe(false);
+    expect(box.getAttribute('aria-label')).toBe('Bookings');
     expect(days[0].children[0].textContent).toBe(dayTitle(dayKey(tablet.time), new Date(), en, 'en'));
     const rows = days[0].children.filter((el) => el.className === 'row booking');
     expect(rows.length).toBe(3);
@@ -516,7 +529,13 @@ describe('activity: the view in a page', () => {
     expect(mark.getAttribute('aria-label')).toBe('Alex');
     expect(text.children[0].textContent).toBe('Tablet, 10 min');
     expect(text.children[1].textContent).toMatch(/ · Kim$/);
-    expect(amount.textContent).toBe('−2 Nuces');
+    // −2 is seen, −2 Nuces is read.
+    const [seen, said] = amount.children;
+    expect(seen.textContent).toBe('−2');
+    expect(seen.getAttribute('aria-hidden')).toBe('true');
+    expect(said.className).toBe('sr');
+    expect(said.textContent).toBe('−2 Nuces');
+    expect(STYLE).toMatch(/\.sr\s*{\s*position:\s*absolute;\s*width:\s*1px;\s*height:\s*1px;\s*overflow:\s*hidden;/);
     expect(rows.map((row) => row.children[0].textContent)).toEqual(['A', 'A', 'S']);
   });
 
@@ -532,17 +551,23 @@ describe('activity: the view in a page', () => {
     expect(calls.at(-1)).toEqual({ type: 'lares/bookings', limit: 20, before: 'c' });
   });
 
-  it('draws the week as a bar with both numbers in words', async () => {
+  it('draws the week as a row per child: letter, name, a bar in its colour and the Nuces spent', async () => {
     const view = mount();
     await load(view);
     const group = shown(view).find((el) => el.className === 'box week').children[1].children[0];
-    const [top, words, bar, detail] = group.children;
-    expect(top.className).toBe('top');
-    expect(words.textContent).toBe('3 Nuces spent, 5 Nuces received');
+    const [mark, name, bar, value, detail] = group.children;
+    expect(group.className).toBe('week-child');
+    expect(mark.className).toBe('person');
+    expect(mark.textContent).toBe('A');
+    expect(name.textContent).toBe('Alex');
     expect(bar.className).toBe('bar');
     expect(bar.getAttribute('aria-hidden')).toBe('true');
+    expect(bar.style['--bar']).toBe(childColor(0));
     expect(bar.children[0].style.width).toBe('60%');
-    expect(detail.textContent).toBe('Tablet 2 Nuces · Pocket money 1 Nux');
+    // Never the bar alone: its numbers stand beside and below it.
+    expect(value.children.map((el) => el.textContent)).toEqual(['3 Nuces', '3 Nuces spent']);
+    expect(detail.textContent).toBe('Received 5 Nuces · Tablet 2 Nuces · Pocket money 1 Nux');
+    expect(STYLE).toMatch(/\.week-child > \.small\s*{\s*grid-column:\s*2 \/ -1;/);
   });
 
   it('shows the five most used apps with a bar, the others after Show all, the allowed ones closed', async () => {
@@ -569,15 +594,21 @@ describe('activity: the view in a page', () => {
     // Always allowed: closed, with the sum in the line that opens it.
     const details = [...apps().visible()].find((el) => el.tagName === 'DETAILS');
     expect(details.open).toBeUndefined();
-    expect(details.children[0].tagName).toBe('SUMMARY');
-    expect(details.children[0].textContent).toBe('Always allowed apps, together 10 min');
+    const summary = details.children[0];
+    expect(summary.tagName).toBe('SUMMARY');
+    // An arrow shows that it opens, and turns when it is open.
+    const [arrow, words] = summary.children;
+    expect(arrow.children[0].getAttribute('d')).toBe(SYMBOLS['chevron-right']);
+    expect(arrow.getAttribute('aria-hidden')).toBe('true');
+    expect(words.textContent).toBe('Always allowed apps, together 10 min');
+    expect(STYLE).toMatch(/\.allowed\[open\] summary \.symbol\s*{\s*transform:\s*rotate\(90deg\);/);
   });
 
   it('filters with chips, the chosen one pressed', async () => {
     const view = mount();
     await load(view);
     expect(chips(view).map((el) => [el.textContent, el.getAttribute('aria-pressed')])).toEqual([
-      ['All children', 'true'],
+      ['All', 'true'],
       ['Alex', 'false'],
       ['Sam', 'false'],
     ]);
