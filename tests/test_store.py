@@ -308,3 +308,64 @@ async def test_unload_stops_the_midnight_timer(
     await hass.async_block_till_done()
 
     assert _stored(hass_storage)["accounts"]["alex"]["balance"] == 0
+
+
+async def _midnight(hass: HomeAssistant, freezer: FrozenDateTimeFactory, day: str):
+    freezer.move_to(f"{day} 00:00:00+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_days_without_nuces_are_not_credited_later(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage,
+) -> None:
+    await hass.config.async_set_time_zone(TZ)
+    freezer.move_to("2027-01-05 12:00:00+01:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: ["robin-id"]},
+        subentries_data=[_child("alex", "Alex", 0), _child("sam", "Sam", 0)],
+    )
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+
+    for day in ("2027-01-06", "2027-01-07", "2027-01-08"):
+        await _midnight(hass, freezer, day)
+    # The days that passed are on disk, not only in memory.
+    assert _stored(hass_storage)["accounts"]["alex"]["last_daily"] == "2027-01-08"
+
+    subentry = entry.subentries["alex"]
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, CONF_NUCES_PER_DAY: 5}
+    )
+    await hass.async_block_till_done()
+    freezer.move_to("2027-01-08 12:00:00+01:00")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.ledger.balance("alex") == 0
+
+    await _midnight(hass, freezer, "2027-01-09")
+    assert entry.runtime_data.ledger.balance("alex") == 5
+
+
+async def test_failed_write_at_midnight_keeps_the_ledger(
+    hass: HomeAssistant,
+    family_entry: MockConfigEntry,
+    hass_storage,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await _setup(hass, family_entry)
+    store = family_entry.runtime_data
+
+    with patch.object(store._store, "async_save", side_effect=OSError("disk full")):
+        await _midnight(hass, freezer, "2027-01-06")
+    assert store.ledger.balance("alex") == 0
+    assert store.ledger.bookings == []
+    assert store.ledger.to_dict()["accounts"]["alex"]["last_daily"] == "2027-01-05"
+
+    await _midnight(hass, freezer, "2027-01-07")
+    assert store.ledger.balance("alex") == 12
+    assert len([b for b in store.ledger.bookings if b["child"] == "alex"]) == 2

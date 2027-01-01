@@ -281,9 +281,7 @@ def _connection(hass: HomeAssistant, family: Family) -> dict[str, Any]:
     available = adapter.available(hass)
     last_value = adapter.last_value(hass) if available else None
     used = any(child.tablet is not None for child in family.children.values())
-    silent = (
-        last_value is None or dt_util.utcnow() - last_value > CONNECTION_STALE
-    )
+    silent = last_value is None or dt_util.utcnow() - last_value > CONNECTION_STALE
     return {
         "available": available,
         "tablets": len(adapter.tablets(hass)) if available else 0,
@@ -858,9 +856,7 @@ async def ws_stop_tablet(
     if (store := _parent_store(hass, connection, msg)) is None:
         return
     try:
-        result = await async_stop_tablet(
-            hass, store, connection.user.id, msg["child"]
-        )
+        result = await async_stop_tablet(hass, store, connection.user.id, msg["child"])
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
         return

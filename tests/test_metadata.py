@@ -42,9 +42,9 @@ def _version_sources() -> dict[str, str]:
     found["frontend/lares-page.js PAGE_VERSION"] = match.group(1)
     package = ROOT / "package.json"
     if package.is_file():
-        found["package.json version"] = json.loads(
-            package.read_text(encoding="utf-8")
-        )["version"]
+        found["package.json version"] = json.loads(package.read_text(encoding="utf-8"))[
+            "version"
+        ]
     return found
 
 

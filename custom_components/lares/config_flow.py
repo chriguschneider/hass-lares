@@ -20,6 +20,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -140,7 +141,12 @@ class LaresOptionsFlow(OptionsFlow):
                     }
                 )
             current = parents
-        schema = _parents_schema(await _user_options(self.hass), current).extend(
+        user_options = await _user_options(self.hass)
+        # Only what is offered may be chosen; a parent who is gone is dropped
+        # from the suggestion, the others stay.
+        offered = {option["value"] for option in user_options}
+        current = [user_id for user_id in current if user_id in offered]
+        schema = _parents_schema(user_options, current).extend(
             {vol.Required(CONF_SHOW_PAGE, default=show_page): BooleanSelector()}
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
@@ -190,6 +196,18 @@ class ChildSubentryFlow(ConfigSubentryFlow):
             SelectOptionDict(value=tablet.device_id, label=tablet.name)
             for tablet in get_adapter(self.hass).tablets(self.hass)
         ]
+        stored_tablet = current.get(CONF_TABLET)
+        if (
+            tablets
+            and stored_tablet
+            and stored_tablet not in {option["value"] for option in tablets}
+        ):
+            # Offered too, so saving does not drop a tablet unasked.
+            device = dr.async_get(self.hass).async_get(stored_tablet)
+            label = (device.name_by_user or device.name) if device else None
+            tablets.append(
+                SelectOptionDict(value=stored_tablet, label=label or stored_tablet)
+            )
 
         if user_input is not None:
             name = str(user_input.get(CONF_NAME, "")).strip()
@@ -230,11 +248,21 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 return self.async_update_and_abort(
                     entry, entry.subentries[child_id], title=name, data=data
                 )
-            current = {**current, **user_input}
+            # A cleared field is missing from the input, so it is set explicitly.
+            current = {
+                **current,
+                **user_input,
+                CONF_USER_ID: user_id,
+                CONF_TABLET: user_input.get(CONF_TABLET) if tablets else tablet,
+            }
 
+        user_options = await _user_options(self.hass)
+        # A user who is gone or switched off is not suggested: the selector
+        # would refuse the whole form.
         user_id_key = (
             vol.Optional(CONF_USER_ID, description={"suggested_value": uid})
             if (uid := current.get(CONF_USER_ID))
+            in {option["value"] for option in user_options}
             else vol.Optional(CONF_USER_ID)
         )
         schema = vol.Schema(
@@ -244,7 +272,7 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 ): TextSelector(),
                 user_id_key: SelectSelector(
                     SelectSelectorConfig(
-                        options=await _user_options(self.hass),
+                        options=user_options,
                         mode=SelectSelectorMode.DROPDOWN,
                     )
                 ),
@@ -256,8 +284,6 @@ class ChildSubentryFlow(ConfigSubentryFlow):
             }
         )
         if tablets:
-            # A stored tablet that is no longer offered is not suggested: the
-            # selector would reject it and block the form.
             tablet_key = (
                 vol.Optional(CONF_TABLET, description={"suggested_value": tid})
                 if (tid := current.get(CONF_TABLET))
