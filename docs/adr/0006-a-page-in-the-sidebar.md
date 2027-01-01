@@ -50,6 +50,27 @@ card that comes with it, `lares-card.js`, is replaced by the page when the page
 lands. For dashboards there are sensors; a card of its own needs a reason and an
 ADR.
 
+## Amendment 2027-01-01: the design of the family
+
+The page takes the look that all extensions of the family share:
+[the rules](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md)
+and `design.css` of repo-standard at commit b13fc61, approved by the owner on
+2027-01-01 (#37). Where this ADR said otherwise:
+
+- **`design.css` goes in unchanged**, as the text of `frontend/design.js`; a
+  test compares its hash. Lares adds and overrides only in `style.js`.
+- **Head and tabs.** The colour icon, the name and the tabs, each with a
+  symbol and a word; on a narrow screen a bar at the bottom. Setup is called
+  *Einrichten* in German.
+- **Today, from top to bottom:** the status field (*All is well*, or since
+  when the data is old, and what runs), *Needs you* for parents (a tablet that
+  gives no values), a box per child, the slider. The answer to a button stands
+  right below it.
+- **Width.** It works from 320 px, not 360 px.
+- **Kept on purpose**, where the mockup of the family shows something else:
+  only parents change something and nobody else can be given that on the page
+  (ADR-0004); screen time and bedtime stay on the box of the child.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.

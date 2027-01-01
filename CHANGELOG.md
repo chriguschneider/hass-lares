@@ -29,23 +29,30 @@ release notes.
   the account is refused with a readable message; a payout books the money
   (0.25 per Nux) and returns it. Every change is recorded with who made it.
   *Requires restart.*
-- A page of its own in the sidebar, *Lares* at `/lares`, with the tabs Today,
-  Activity, Rules and Setup, each with its own address, so the back button,
-  a reload and a bookmark land on the same tab.
-  English and German, light and dark themes, usable on a phone and with the
-  keyboard. Shown by default; the option *Page in the sidebar* hides it
-  without a restart. Dashboards do not load it. *Requires restart.*
-- The tab *Today*: one sentence on what runs and who has no Nuces left, and a
-  card per child with the balance and, with a tablet, the time left and until
-  when, screen time today and bedtime, refreshed every minute. Parents get
-  −1, +1 and *Use* on every card, and below one slider up to the balance with
-  a button per use that says what it is worth: tablet minutes, or pocket
-  money (asked once before it is booked), plus *Stop tablet* while time is
-  running. A release shows that it is under way until the tablet answers,
-  then the result or the reason. Children and everybody else see the cards
-  without any control. *Requires restart.*
+- A page of its own in the sidebar, *Lares* at `/lares`, in the look shared
+  by the Home Assistant extensions of this family: the colour icon and the
+  name at the top, the tabs Today, Activity, Rules and Setup with a symbol
+  each, on a phone as a bar at the bottom. Every tab has its own address, so
+  the back button, a reload and a bookmark land on the same tab.
+  English and German, light and dark themes, usable on a phone from 320 px
+  and with the keyboard. Shown by default; the option *Page in the sidebar*
+  hides it without a restart. Dashboards do not load it. *Requires restart.*
+- The tab *Today*: a status field on how things are, with what runs and who
+  has no Nuces left; for parents *Needs you* when a tablet gives no values;
+  then a box per child with the balance as the big number and, with a
+  tablet, the time left with until when (and a bar of what is left of the
+  time given), screen time today, bedtime and whether it is locked,
+  refreshed every minute. When updates stop, the page says since when.
+  Parents get − and + beside the balance, *Use* and *Lock* or *Unlock* on
+  every box, and one slider up to the balance with a button per use that
+  says what it is worth: tablet minutes, or pocket money (asked once before
+  it is booked), plus *Stop tablet* while time is running. On a phone the
+  slider opens right below the chosen child. A button turns while its
+  command runs and the answer shows right below it. The chosen child and the
+  slider stay when you come back to the page. Children and everybody else
+  see the boxes without any control. *Requires restart.*
 - The tab *Activity*: the bookings, newest first, with time, child, what it
-  was for, the amount and who made it, and a filter by child. The daily
+  was for, the amount and who made it, and chips to filter by child. The daily
   Nuces of a day are one line for all children. Below, the week per child:
   Nuces received, spent on the tablet, paid out and taken away, summed from
   the bookings; the week begins on the day your settings or language say. A
@@ -71,7 +78,7 @@ release notes.
   restart.*
 - Parents lock and unlock a child's tablet: with the actions
   `lares.lock_tablet` and `lares.unlock_tablet`, and with *Lock* or *Unlock*
-  on the child's card in *Today*. The button follows the lock Family Link
+  on the child's box in *Today*. The button follows the lock Family Link
   reports, not whether time is left, and is not there while the lock state is
   unknown. The page shows the change as under way until the tablet reports it,
   and says after 90 seconds if it is not confirmed. Neither changes the
