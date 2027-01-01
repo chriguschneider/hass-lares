@@ -11,6 +11,9 @@ release notes.
 
 ### Changed
 
+- Lares can be added without choosing a parent: an administrator chooses them
+  on the page as long as no active parent exists, and changed parents take
+  effect without reloading Lares. Requires restart.
 - The page shows nothing of the family to somebody who is neither a parent nor
   a child: a wall tablet or an administrator who is no parent now sees one
   note instead of all children. To see the children there, use the balance

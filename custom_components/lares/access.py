@@ -22,6 +22,7 @@ from .const import (
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import HomeAssistant
 
 
 @dataclass(frozen=True)
@@ -93,3 +94,25 @@ class Family:
             return list(self.children.values())
         child = self.child_of(user_id)
         return [child] if child is not None else []
+
+
+async def async_access(hass: HomeAssistant, family: Family, user_id: str | None) -> str:
+    """``"parent"``, ``"child"``, ``"setup"`` or ``"none"``.
+
+    ``"setup"`` is an administrator who is no child while no chosen parent is an
+    active user (none chosen, or all deleted or switched off): somebody has to
+    be able to choose the parents. It allows the commands of the setup and
+    nothing else. Once one parent is active, an administrator is ``"none"``
+    like any other user (ADR-0004).
+    """
+    access = family.access(user_id)
+    if access != "none" or user_id is None:
+        return access
+    user = await hass.auth.async_get_user(user_id)
+    if user is None or not user.is_active or not user.is_admin:
+        return access
+    for parent_id in family.parents:
+        parent = await hass.auth.async_get_user(parent_id)
+        if parent is not None and parent.is_active:
+            return access
+    return "setup"

@@ -309,15 +309,16 @@ async def test_an_open_page_gets_the_new_rules_without_a_gap(
     assert msg["event"]["rules"]["tablet_limit"] == 30
 
 
-async def test_changed_parents_still_reload(
+async def test_changed_parents_keep_the_store(
     hass: HomeAssistant, entry, store: LaresStore, users: Users
 ) -> None:
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_PARENTS: [users.robin.id]}
     )
     await hass.async_block_till_done()
-    assert entry.runtime_data is not store
-    assert not entry.runtime_data.family.is_parent(users.kim.id)
+    assert entry.runtime_data is store
+    assert not store.family.is_parent(users.kim.id)
+    assert store.family.is_parent(users.robin.id)
 
 
 async def test_the_rules_survive_a_reload(

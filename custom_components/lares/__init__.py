@@ -12,6 +12,7 @@ from .access import Family
 from .actions import async_setup_actions
 from .const import (
     CONF_NUCES_PER_DAY,
+    CONF_PARENTS,
     CONF_SHOW_PAGE,
     DEFAULT_SHOW_PAGE,
     RULE_OPTIONS,
@@ -23,6 +24,7 @@ from .page import (
     async_unregister_page,
 )
 from .rules import Rules
+from .setup_commands import async_setup_setup_commands
 from .store import LaresConfigEntry, LaresStore
 
 # Sensors only: a number, button, switch or select would let every signed-in
@@ -34,6 +36,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the actions and the page's commands (they check the user)."""
     async_setup_actions(hass)
     async_setup_commands(hass)
+    async_setup_setup_commands(hass)
     return True
 
 
@@ -59,8 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     async def _async_update_listener(
         hass: HomeAssistant, entry: LaresConfigEntry
     ) -> None:
-        # The rules and the Nuces per day change on the page, and an open
-        # page must not lose its view for that: they are taken in place.
+        # The rules, the Nuces per day and the parents change on the page, and
+        # an open page must not lose its view for that: they are taken in place.
         # Anything else reloads the entry, so changed options take effect.
         if _setup_key(entry) == setup:
             entry.runtime_data.async_set_rules(
@@ -87,8 +90,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> No
 
 
 def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Everything of the entry that the rules do not cover."""
-    options = {k: v for k, v in entry.options.items() if k not in RULE_OPTIONS}
+    """Everything of the entry that the rules and the parents do not cover."""
+    options = {
+        k: v
+        for k, v in entry.options.items()
+        if k not in RULE_OPTIONS and k != CONF_PARENTS
+    }
+    # Saving the dialog writes the default explicitly; that is no change.
+    options.setdefault(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE)
     children = {
         subentry_id: (
             subentry.subentry_type,

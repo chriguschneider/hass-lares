@@ -1,4 +1,4 @@
-"""Options: the parents change, and the entry reloads to apply them."""
+"""Options: the parents change and are taken in place (#83)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.lares.const import CONF_PARENTS, CONF_SHOW_PAGE
 
 
-async def test_options_update_and_reload(
+async def test_options_update_in_place(
     hass: HomeAssistant, config_entry: MockConfigEntry, users, mock_upstream
 ) -> None:
     assert await hass.config_entries.async_setup(config_entry.entry_id)
@@ -32,9 +32,10 @@ async def test_options_update_and_reload(
         CONF_PARENTS: [users.robin.id, users.kim.id],
         CONF_SHOW_PAGE: True,
     }
-    # The update listener reloaded the entry: new runtime data.
+    # Taken in place: the same store, so open pages keep their view.
     assert config_entry.state is ConfigEntryState.LOADED
-    assert config_entry.runtime_data is not before
+    assert config_entry.runtime_data is before
+    assert before.family.is_parent(users.kim.id)
 
 
 async def test_options_refuse_no_parent(
