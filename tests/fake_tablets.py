@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 
 from homeassistant.core import HomeAssistant
 
@@ -34,6 +35,8 @@ class FakeTablets:
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
     app_readings: dict[str, AppsReading] = field(default_factory=dict)
+    # When a tablet last reported a value; None: never.
+    reported: datetime | None = None
     fail: str | None = None
     # False: a stop is accepted, but the tablet does not report it in time.
     stop_seen: bool = True
@@ -60,6 +63,9 @@ class FakeTablets:
         if not self.connected:
             return UNKNOWN
         return self.readings.get(device_id, UNKNOWN)
+
+    def last_value(self, hass: HomeAssistant) -> datetime | None:
+        return self.reported if self.connected else None
 
     def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
         if not self.connected:

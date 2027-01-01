@@ -278,6 +278,21 @@ class FamilyLinkAdapter:
                 found[device.id] = Tablet(device_id=device.id, name=name)
         return sorted(found.values(), key=lambda tablet: tablet.name.casefold())
 
+    def last_value(self, hass: HomeAssistant) -> datetime | None:
+        # Only states with a value count: an unavailable entity is rewritten
+        # too, and that is no value.
+        newest: datetime | None = None
+        for tablet in self.tablets(hass):
+            for entity in _device_entities(hass, tablet.device_id):
+                if entity.platform != FAMILY_LINK_DOMAIN:
+                    continue
+                state = _usable(hass.states.get(entity.entity_id))
+                if state is None:
+                    continue
+                if newest is None or state.last_reported > newest:
+                    newest = state.last_reported
+        return newest
+
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         if dr.async_get(hass).async_get(device_id) is None:
             return UNKNOWN

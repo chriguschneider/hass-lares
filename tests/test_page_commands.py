@@ -130,6 +130,7 @@ async def test_a_parent_sees_everything_and_the_parents(
         "nux": NUX,
         "rules": RULES,
         "parents": ["Kim", "Robin"],
+        "connection_problem": False,
     }
     _assert_no_user_id(hass, answer)
 

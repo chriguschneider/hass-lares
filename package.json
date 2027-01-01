@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "check": "node --check custom_components/lares/frontend/design.js && node --check custom_components/lares/frontend/symbols.js && node --check custom_components/lares/frontend/lares-page.js && node --check custom_components/lares/frontend/lares-icons.js && node --check custom_components/lares/frontend/page-activity.js && node --check custom_components/lares/frontend/page-rules.js && node --check custom_components/lares/frontend/page-today.js && node --check custom_components/lares/frontend/style.js && node --check custom_components/lares/frontend/texts.js",
+    "check": "node --check custom_components/lares/frontend/design.js && node --check custom_components/lares/frontend/symbols.js && node --check custom_components/lares/frontend/lares-page.js && node --check custom_components/lares/frontend/lares-icons.js && node --check custom_components/lares/frontend/page-activity.js && node --check custom_components/lares/frontend/page-rules.js && node --check custom_components/lares/frontend/page-setup.js && node --check custom_components/lares/frontend/page-today.js && node --check custom_components/lares/frontend/style.js && node --check custom_components/lares/frontend/texts.js",
     "test": "vitest run"
   },
   "devDependencies": {

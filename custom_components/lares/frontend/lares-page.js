@@ -9,7 +9,8 @@
 import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
 import { RulesView } from './page-rules.js';
-import { EmptyState, TodayView, element } from './page-today.js';
+import { SetupView } from './page-setup.js';
+import { TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
 import { textsFor } from './texts.js';
@@ -55,19 +56,27 @@ export function pathForTab(prefix, tab) {
   return `${prefix || PAGE_PREFIX}/${tab}`;
 }
 
+/**
+ * The tabs this user sees. Setup is for parents only, as the server says in
+ * the view; while the view is not there yet it is not shown either.
+ */
+export function visibleTabs(view) {
+  return TABS.filter((tab) => tab !== 'setup' || view?.parent === true);
+}
+
 /** The tab a key moves to from tab (WAI-ARIA tabs pattern), or null. */
-export function nextTab(tab, key) {
-  const index = TABS.indexOf(tab);
+export function nextTab(tab, key, tabs = TABS) {
+  const index = tabs.indexOf(tab);
   if (index < 0) return null;
   switch (key) {
     case 'ArrowRight':
-      return TABS[(index + 1) % TABS.length];
+      return tabs[(index + 1) % tabs.length];
     case 'ArrowLeft':
-      return TABS[(index - 1 + TABS.length) % TABS.length];
+      return tabs[(index - 1 + tabs.length) % tabs.length];
     case 'Home':
-      return TABS[0];
+      return tabs[0];
     case 'End':
-      return TABS[TABS.length - 1];
+      return tabs[tabs.length - 1];
     default:
       return null;
   }
@@ -238,7 +247,7 @@ export class LaresPage extends Base {
       this._tablist.append(button);
     }
     this._tablist.addEventListener('keydown', (event) => {
-      const tab = nextTab(this._tab, event.key);
+      const tab = nextTab(this._tab, event.key, visibleTabs(this._view));
       if (!tab) return;
       event.preventDefault();
       this._open(tab, true);
@@ -252,10 +261,7 @@ export class LaresPage extends Base {
     this._today = new TodayView(this._content, (msg) => this._hass.callWS(msg), options);
     this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
     this._rules = new RulesView(this._content, (msg) => this._hass.callWS(msg), options);
-    // Setup comes later (#17).
-    this._later = new EmptyState(ICON_URL, null);
-    this._later.el.classList.add('wide');
-    this._content.append(this._later.el);
+    this._setup = new SetupView(this._content, (msg) => this._hass.callWS(msg), options);
 
     frame.append(brand, this._tablist, this._content);
     this._design.append(frame);
@@ -266,7 +272,14 @@ export class LaresPage extends Base {
   _update() {
     if (!this._root) return;
     const texts = textsFor(this._language);
-    const tab = this._tab ?? DEFAULT_TAB;
+    let tab = this._tab ?? DEFAULT_TAB;
+    // A tab the user may not see is not there: its address leads to Today.
+    // Not before the first view: a parent's bookmark must survive a reload.
+    if (this._view !== undefined && !visibleTabs(this._view).includes(tab)) {
+      tab = DEFAULT_TAB;
+      this._tab = tab;
+      navigate(pathForTab(this._route?.prefix, tab), true);
+    }
     const dark = Boolean(this._hass?.themes?.darkMode);
     this._design.className = ['design', 'page', dark && 'dark', this._narrow && 'narrow']
       .filter(Boolean)
@@ -291,12 +304,15 @@ export class LaresPage extends Base {
     );
     this._rules.root.hidden = tab !== 'rules';
     this._rules.update(this._view, texts, locale);
-    this._later.show(tab === 'setup' ? { text: texts.empty } : null);
+    this._setup.root.hidden = tab !== 'setup';
+    this._setup.update(this._view, texts, locale, tab === 'setup');
 
     // A number on a tab is the number of entries under Needs you.
     const needs = this._today.needsCount;
+    const shown = visibleTabs(this._view);
     for (const name of TABS) {
       const { button, word, count } = this._tabs[name];
+      button.hidden = !shown.includes(name);
       const selected = name === tab;
       word.textContent = texts.tabs[name];
       count.hidden = name !== 'today' || !needs;

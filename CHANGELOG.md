@@ -11,6 +11,11 @@ release notes.
 
 ### Added
 
+- The tab Setup, for parents only: who may do what, and the Family Link
+  connection with the number of tablets and the time of the last value, with
+  a link to the settings for administrators. Other users do not see the tab.
+  A connection without a value for 15 minutes is named as a problem there and
+  under *Needs you* on Today. *Requires restart.*
 - Icon: a winking python guards a hazelnut.
 - Setup asks who the parents are (at least one Home Assistant user; being an
   administrator is not enough). Children are added under Lares in Devices &
