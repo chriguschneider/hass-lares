@@ -7,6 +7,7 @@ Link adapter does with Google is in ``tests/test_family_link.py``.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -15,10 +16,12 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     CLIENT_ID,
     MockConfigEntry,
     MockUser,
+    async_fire_time_changed,
 )
 
 from custom_components.lares.actions import async_release, async_stop_tablet
@@ -31,6 +34,7 @@ from custom_components.lares.const import (
     NUX_TABLET_MINUTES,
     SUBENTRY_CHILD,
 )
+from custom_components.lares.page import TABLET_REFRESH
 from custom_components.lares.store import LaresStore
 from custom_components.lares.tablets import (
     NO_MORE_TIME,
@@ -378,6 +382,62 @@ async def test_a_refused_stop_says_why(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/stop_tablet", child="alex")
     assert answer["error"]["code"] == TABLET_REFUSED
+
+
+# -- tablet values in the view --------------------------------------------------
+
+
+async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    ends = datetime(2027, 1, 1, 17, 30, tzinfo=UTC)
+    bed = datetime(2027, 1, 1, 19, 0, tzinfo=UTC)
+    tablets.readings["tab-alex"] = TabletReading(
+        time_left=25, ends_at=ends, screen_time_today=40, next_bedtime=bed
+    )
+    # Sam's tablet says nothing: unknown stays None, never 0.
+    tablets.readings["tab-sam"] = TabletReading()
+
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/family")
+    children = {child["id"]: child for child in answer["result"]["children"]}
+    assert children["alex"]["tablet"] == {
+        "time_left": 25,
+        "ends_at": ends.isoformat(),
+        "screen_time_today": 40,
+        "bedtime": bed.isoformat(),
+    }
+    assert children["sam"]["tablet"] == {
+        "time_left": None,
+        "ends_at": None,
+        "screen_time_today": None,
+        "bedtime": None,
+    }
+    assert "tablet" not in children["mia"]
+
+    # A child sees its own tablet, nothing of a sibling's.
+    child = await connect(users.sam)
+    answer = await _command(child, type="lares/family")
+    (only,) = answer["result"]["children"]
+    assert only["id"] == "sam"
+    assert "tablet" in only
+
+
+async def test_an_open_page_gets_the_tablet_values_every_minute(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    client = await connect(users.robin)
+    await client.send_json_auto_id({"type": "lares/subscribe"})
+    sub = (await client.receive_json())["id"]
+    first = (await client.receive_json())["event"]
+    assert first["children"][0]["tablet"]["time_left"] == 20
+
+    # No booking, only the tablet changes.
+    tablets.readings["tab-alex"] = TabletReading(time_left=12)
+    async_fire_time_changed(hass, dt_util.utcnow() + TABLET_REFRESH)
+    msg = await client.receive_json()
+    assert msg["id"] == sub
+    assert msg["event"]["children"][0]["tablet"]["time_left"] == 12
 
 
 # -- only parents -----------------------------------------------------------------
