@@ -14,6 +14,7 @@ describe('no access: the model', () => {
     expect(hasNoAccess(NONE)).toBe(true);
     expect(hasNoAccess({ access: 'child', parent: false, children: [] })).toBe(false);
     expect(hasNoAccess(null)).toBe(false);
+    expect(hasNoAccess({ ...ADMIN, access: 'setup' })).toBe(true);
     expect(noAccessModel({ access: 'parent', parent: true }, TEXTS.en)).toBeNull();
   });
 
