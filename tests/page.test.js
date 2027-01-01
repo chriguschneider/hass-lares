@@ -218,7 +218,7 @@ describe('style', () => {
 
   it('takes every colour from the theme, for light and dark', () => {
     expect(STYLE).not.toMatch(FIXED);
-    for (const name of ['lares-page.js', 'page-activity.js', 'symbols.js', 'texts.js']) {
+    for (const name of ['lares-page.js', 'page-activity.js', 'page-rules.js', 'symbols.js', 'texts.js']) {
       expect(read(`${FRONTEND}/${name}`), name).not.toMatch(FIXED);
     }
     // page-today.js holds exactly the ten colours for people and no other.

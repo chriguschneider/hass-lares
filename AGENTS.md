@@ -272,7 +272,7 @@ Lessons from real integrations; several shipped with every test green.
 
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
-with its modules `page-today.js`, `page-activity.js`, `design.js`, `style.js`,
+with its modules `page-today.js`, `page-activity.js`, `page-rules.js`, `design.js`, `style.js`,
 `symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
 release zip with the integration. They are plain ES modules with **no build step**: the
 committed files are what browsers run. The root `package.json` exists only

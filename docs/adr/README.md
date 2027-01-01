@@ -47,3 +47,4 @@ becomes `Superseded by ADR-NNNN`.
 - [0004 — Only parents change something, and the server checks it](0004-only-parents-change-something.md)
 - [0005 — Tablets through the Family Link integration, as an optional adapter](0005-tablets-through-family-link.md)
 - [0006 — The interface is a page in the sidebar](0006-a-page-in-the-sidebar.md)
+- [0007 — The rules are options, changed on the page by parents](0007-the-rules-are-options-changed-on-the-page.md)

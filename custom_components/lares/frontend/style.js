@@ -235,4 +235,18 @@ export const STYLE = `
 .problem-box strong {
   display: block;
 }
+
+/* Rules: fields below each other, the Save button and its answer below all. */
+.rules .field + .field,
+.rules .group .field {
+  margin-top: 12px;
+}
+.rules .field .error[hidden],
+.rules .field .small[hidden] {
+  display: none;
+}
+.rules > .actions,
+.rules > .answer {
+  margin-top: 0;
+}
 `;

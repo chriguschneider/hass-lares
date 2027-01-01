@@ -33,6 +33,11 @@ to tell a lost connection from an error of the server.
   lost"}}` (home-assistant-js-websocket, `_handleClose`). A command sent while
   disconnected is rejected with the number `3`. An error of the server rejects with
   its `error` object, `{code, message}`.
+- **An error with numbers:** when the server passes a `translation_key` to
+  `send_error`, the `error` object also carries `translation_key`,
+  `translation_domain` and `translation_placeholders` (read 2027-01-01 in
+  `homeassistant/components/websocket_api/messages.py`, `error_message`, Home
+  Assistant 2026.10 as installed with the test requirements). The page reads the numbers of a refusal from there.
 - **The sidebar opens** when an element fires the event `hass-toggle-menu`
   (bubbling, composed): the app listens for it (`app.*.js`). The page uses its
   own menu button for it, as `ha-menu-button` is not a public interface.
