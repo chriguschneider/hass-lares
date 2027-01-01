@@ -133,6 +133,30 @@
           "description": "Whole Nuces, 1 or more."
         }
       }
+    },
+    "release": {
+      "name": "Release tablet time",
+      "description": "A parent spends Nuces as time on the child's tablet, 5 minutes for a Nux. The time is added first; the Nuces are booked only once the tablet shows more time left than before. Returns the time left and when it ends.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Whole Nuces, 1 or more."
+        }
+      }
+    },
+    "stop_tablet": {
+      "name": "Stop tablet",
+      "description": "A parent ends all time given on the child's tablet. The account stays as it is.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        }
+      }
     }
   },
   "exceptions": {
@@ -144,6 +168,27 @@
     },
     "not_enough_nuces": {
       "message": "{needed} Nuces needed, but only {available} in the account."
+    },
+    "no_tablet": {
+      "message": "This child has no tablet."
+    },
+    "release_running": {
+      "message": "Time for this child is being released already. Wait until it is done."
+    },
+    "time_left_unknown": {
+      "message": "The tablet does not say how much time is left. Nothing was given and nothing booked."
+    },
+    "tablet_refused": {
+      "message": "The tablet did not accept it. Nothing was booked."
+    },
+    "tablet_locked": {
+      "message": "The tablet is locked, so no time was given. Nothing was booked."
+    },
+    "no_more_time": {
+      "message": "The tablet showed no more time after 90 seconds. Nothing was booked; the time may still arrive."
+    },
+    "time_given_not_booked": {
+      "message": "The time was given, but the account no longer holds the Nuces, so nothing was booked."
     }
   }
 }

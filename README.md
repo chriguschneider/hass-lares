@@ -80,6 +80,28 @@ through. A child, an administrator who is not a parent, and a call without a
 user (an automation, for instance) are refused and nothing changes. Every call
 is a booking with the user who made it.
 
+| Action | What it does |
+|---|---|
+| `lares.release` | Spends Nuces as time on the child's tablet, 5 minutes for a Nux, and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
+| `lares.stop_tablet` | Ends all time given on the child's tablet today. The account stays as it is: no Nuces come back. |
+
+Both need a tablet chosen for the child and the Family Link integration, and
+both are for parents only, like the others. A release first gives the time and
+books the Nuces only once the tablet shows more time left than before. It books
+nothing and says why when the tablet is locked, when the time left is not
+known, when Google refuses (for whatever reason), or when no more time shows
+within 90 seconds (the time may still arrive then; the
+mistake is in favour of the child). While a release for a child is under way, a
+second one for the same child is refused.
+
+> [!IMPORTANT]
+> **Not confirmed on a real tablet yet.** Lares adds time as a new bonus on top
+> of the one that runs, so that the tablet is not interrupted. That this really
+> leaves a tablet in use alone, and that the time left afterwards is the one
+> intended, has not been checked on a real device
+> ([ADR-0005](docs/adr/0005-tablets-through-family-link.md), *Not proven
+> yet*). Do not rely on it yet.
+
 What to know already: the view of a child is tidy, not secret. Whoever can sign in
 to your Home Assistant can read the state of every sensor.
 

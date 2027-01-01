@@ -30,7 +30,10 @@ from .actions import (
     SERVICE_GIVE,
     SERVICE_PAY_OUT,
     SERVICE_TAKE,
+    ReleaseRefused,
     async_book_use,
+    async_release,
+    async_stop_tablet,
     whole_nuces,
 )
 from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
@@ -121,6 +124,8 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_family)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_book)
+    websocket_api.async_register_command(hass, ws_release)
+    websocket_api.async_register_command(hass, ws_stop_tablet)
 
 
 @callback
@@ -256,18 +261,10 @@ async def ws_book(
     msg: dict[str, Any],
 ) -> None:
     """Give, take or pay out, for parents only (ADR-0004)."""
-    store = _loaded_store(hass)
+    if (store := _parent_store(hass, connection, msg)) is None:
+        return
     user_id = connection.user.id
-    # Before anything else; without a loaded entry nobody is a parent.
-    if store is None or not store.family.is_parent(user_id):
-        connection.send_error(
-            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can book"
-        )
-        return
     child_id = msg["child"]
-    if child_id not in store.family.children:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
-        return
     try:
         result = await async_book_use(
             store, user_id, child_id, msg["use"], msg["nuces"]
@@ -281,3 +278,92 @@ async def ws_book(
         )
         return
     connection.send_result(msg["id"], result)
+
+
+def _parent_store(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> LaresStore | None:
+    """The store when a parent asks about a known child, else an error sent."""
+    store = _loaded_store(hass)
+    # Before anything else; without a loaded entry nobody is a parent.
+    if store is None or not store.family.is_parent(connection.user.id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can do this"
+        )
+        return None
+    if msg["child"] not in store.family.children:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
+        return None
+    return store
+
+
+# English for the log and for callers without texts; the page shows its own
+# text for each code.
+_REFUSED = {
+    "no_tablet": "This child has no tablet",
+    "release_running": "Time for this child is being released already",
+    "time_left_unknown": "The tablet does not say how much time is left",
+    "tablet_refused": "The tablet did not accept it",
+    "no_more_time": "The tablet showed no more time after 90 seconds",
+    "tablet_locked": "The tablet is locked",
+    "time_given_not_booked": "The time was given, but the Nuces were not booked",
+}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/release",
+        vol.Required("child"): str,
+        vol.Required("nuces"): whole_nuces,
+    }
+)
+@websocket_api.async_response
+async def ws_release(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Nuces as tablet time, for parents only (ADR-0004, ADR-0005).
+
+    Answers only once the time is there or the release failed, which takes as
+    long as Google does; the page shows that it is under way.
+    """
+    if (store := _parent_store(hass, connection, msg)) is None:
+        return
+    child_id = msg["child"]
+    try:
+        result = await async_release(
+            hass, store, connection.user.id, child_id, msg["nuces"]
+        )
+    except NotEnoughNuces:
+        connection.send_error(
+            msg["id"],
+            ERR_NOT_ENOUGH_NUCES,
+            f"{msg['nuces']} Nuces needed, but only "
+            f"{max(store.ledger.balance(child_id), 0)} there",
+        )
+        return
+    except ReleaseRefused as err:
+        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/stop_tablet", vol.Required("child"): str}
+)
+@websocket_api.async_response
+async def ws_stop_tablet(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """End all time on the child's tablet, for parents only; no booking."""
+    if (store := _parent_store(hass, connection, msg)) is None:
+        return
+    try:
+        await async_stop_tablet(hass, store, connection.user.id, msg["child"])
+    except ReleaseRefused as err:
+        connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
+        return
+    connection.send_result(msg["id"])

@@ -40,6 +40,13 @@ release notes.
   integration no tablet is offered and everything else works as before, and
   one tablet belongs to one child. Lares does not show anything from the
   tablet yet. *Requires restart.*
+- Two more actions for parents: `lares.release` spends Nuces as time on the
+  child's tablet (5 minutes for a Nux), `lares.stop_tablet` ends all time on
+  it and gives no Nuces back. A release books the Nuces only once the tablet
+  shows more time left than before, and otherwise books nothing and says why
+  (also for a locked tablet, which gets no time); a second release for the same child waits for the first. Not yet confirmed
+  on a real tablet that adding time leaves a tablet in use alone. *Requires
+  restart.*
 
 ### Removed
 

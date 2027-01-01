@@ -1,25 +1,40 @@
 """A fake tablet adapter (ADR-0005: tests never use a real tablet).
 
 Install it with the ``tablets`` fixture of ``tests/conftest.py``; later slices
-add behaviour here (adding time, stopping) rather than patching the real one.
+add behaviour here rather than patching the real one.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import asyncio
+from dataclasses import dataclass, field, replace
 
 from homeassistant.core import HomeAssistant
 
-from custom_components.lares.tablets import UNKNOWN, Tablet, TabletReading
+from custom_components.lares.tablets import (
+    UNKNOWN,
+    Tablet,
+    TabletError,
+    TabletReading,
+)
 
 
 @dataclass
 class FakeTablets:
-    """Tablets that answer what the test put in."""
+    """Tablets that answer what the test put in.
+
+    ``fail`` makes adding time or stopping raise that reason; an event in
+    ``holds`` keeps adding time to that tablet waiting until the test sets
+    it, so a release can be seen while it is under way.
+    """
 
     connected: bool = True
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
+    fail: str | None = None
+    holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    added: list[tuple[str, int]] = field(default_factory=list)
+    stopped: list[str] = field(default_factory=list)
 
     def add(
         self, device_id: str, name: str, reading: TabletReading = UNKNOWN
@@ -39,3 +54,22 @@ class FakeTablets:
         if not self.connected:
             return UNKNOWN
         return self.readings.get(device_id, UNKNOWN)
+
+    async def async_add_time(
+        self, hass: HomeAssistant, device_id: str, minutes: int
+    ) -> TabletReading:
+        self.added.append((device_id, minutes))
+        if (hold := self.holds.get(device_id)) is not None:
+            await hold.wait()
+        if self.fail is not None:
+            raise TabletError(self.fail)
+        reading = self.read(hass, device_id)
+        reading = replace(reading, time_left=(reading.time_left or 0) + minutes)
+        self.readings[device_id] = reading
+        return reading
+
+    async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
+        if self.fail is not None:
+            raise TabletError(self.fail)
+        self.stopped.append(device_id)
+        self.readings[device_id] = replace(self.read(hass, device_id), time_left=0)
