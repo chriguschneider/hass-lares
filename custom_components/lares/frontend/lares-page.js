@@ -8,6 +8,7 @@
 
 import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
+import { RulesView } from './page-rules.js';
 import { EmptyState, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
@@ -250,7 +251,8 @@ export class LaresPage extends Base {
     const options = { navigate: (action) => this._lead(action), icon: ICON_URL, memory: MEMORY };
     this._today = new TodayView(this._content, (msg) => this._hass.callWS(msg), options);
     this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
-    // Rules and Setup come later (#16, #17).
+    this._rules = new RulesView(this._content, (msg) => this._hass.callWS(msg), options);
+    // Setup comes later (#17).
     this._later = new EmptyState(ICON_URL, null);
     this._later.el.classList.add('wide');
     this._content.append(this._later.el);
@@ -287,7 +289,9 @@ export class LaresPage extends Base {
       tab === 'activity',
       firstDayOf(this._hass, this._language),
     );
-    this._later.show(tab === 'rules' || tab === 'setup' ? { text: texts.empty } : null);
+    this._rules.root.hidden = tab !== 'rules';
+    this._rules.update(this._view, texts, locale);
+    this._later.show(tab === 'setup' ? { text: texts.empty } : null);
 
     // A number on a tab is the number of entries under Needs you.
     const needs = this._today.needsCount;

@@ -212,6 +212,21 @@ class Ledger:
 
     # -- history ----------------------------------------------------------
 
+    def tablet_minutes(self, child: str, day: date, tz: tzinfo) -> int | float:
+        """The tablet minutes released for a child on a local day.
+
+        Summed from the bookings, each with the minutes a Nux was worth when
+        it was made, so a changed value does not change what was released.
+        """
+        self._account(child)
+        return sum(
+            -b["amount"] * (b["value"] or 0)
+            for b in self.bookings
+            if b["child"] == child
+            and b["kind"] == KIND_TABLET
+            and datetime.fromisoformat(b["time"]).astimezone(tz).date() == day
+        )
+
     def prune(self, now: datetime) -> None:
         """Drop bookings older than 400 days; balances stay as they are."""
         cutoff = _utc(now) - KEEP_BOOKINGS

@@ -23,9 +23,33 @@ CONF_NUCES_PER_DAY = "nuces_per_day"
 DEFAULT_NUCES_PER_DAY = 6
 # Optional: the device ID of the child's tablet (ADR-0005).
 CONF_TABLET = "tablet"
-# Money a Nux is worth, in the currency of Home Assistant (ADR-0003). Not an
-# option yet: changing it is a later issue and will replace this constant.
+# The rules, in the options too; parents change them on the page (Rules),
+# and a change applies to later bookings only (ADR-0003).
+CONF_NUX_MINUTES = "nux_minutes"
+CONF_NUX_MONEY = "nux_money"
+CONF_USE_TABLET = "use_tablet"
+CONF_USE_POCKET_MONEY = "use_pocket_money"
+# The most tablet minutes a day that can be released for one child; missing
+# or None is no limit.
+CONF_TABLET_LIMIT = "tablet_limit"
+RULE_OPTIONS = frozenset(
+    {
+        CONF_NUX_MINUTES,
+        CONF_NUX_MONEY,
+        CONF_USE_TABLET,
+        CONF_USE_POCKET_MONEY,
+        CONF_TABLET_LIMIT,
+    }
+)
+# Money a Nux is worth by default, in the currency of Home Assistant
+# (ADR-0003).
 NUX_MONEY_VALUE = 0.25
-# Tablet minutes a Nux is worth, the default of ADR-0003. Not an option yet
-# either.
+# Tablet minutes a Nux is worth by default (ADR-0003).
 NUX_TABLET_MINUTES = 5
+# A release is proven only by *more* time left than before within 90 s
+# (ADR-0005), and the time left runs down while Lares waits: below 3 minutes
+# a Nux could be used up before it is seen (#16).
+MIN_NUX_MINUTES = 3
+# Family Link takes 1 to 1440 bonus minutes (docs/upstream.md, "How the
+# actions behave"); a day has as many.
+MAX_MINUTES = 1440

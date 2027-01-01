@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from .access import Family
 from .const import DOMAIN
 from .ledger import STORAGE_VERSION, Ledger, LedgerError
+from .rules import Rules
 
 STORAGE_KEY = f"{DOMAIN}.ledger"
 
@@ -31,9 +32,12 @@ type LaresConfigEntry = ConfigEntry[LaresStore]
 class LaresStore:
     """The ledger of one config entry, on disk and in memory."""
 
-    def __init__(self, hass: HomeAssistant, family: Family) -> None:
+    def __init__(
+        self, hass: HomeAssistant, family: Family, rules: Rules | None = None
+    ) -> None:
         self.hass = hass
         self.family = family
+        self.rules = rules if rules is not None else Rules()
         self.ledger = Ledger()
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         # One change at a time, so a failed write can be rolled back without
@@ -119,6 +123,19 @@ class LaresStore:
                 raise
         self._notify()
         return booking
+
+    @callback
+    def async_set_rules(self, family: Family, rules: Rules) -> None:
+        """Take changed rules or Nuces per day without a reload.
+
+        Balances and bookings stay as they are; new Nuces per day come with
+        the next midnight, as the day that was credited never goes back.
+        """
+        if family == self.family and rules == self.rules:
+            return
+        self.family = family
+        self.rules = rules
+        self._notify()
 
     async def _async_midnight(self, now: datetime) -> None:
         async with self._lock:

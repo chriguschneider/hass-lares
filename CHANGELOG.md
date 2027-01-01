@@ -83,6 +83,17 @@ release notes.
   unknown. The page shows the change as under way until the tablet reports it,
   and says after 90 seconds if it is not confirmed. Neither changes the
   account or the time given. *Requires restart.*
+- The tab *Rules*: parents set what a Nux is worth in tablet minutes (at
+  least 3) and in pocket money, switch the uses tablet time and pocket money
+  on or off, set the most tablet time a child can be given a day, and the
+  Nuces per day of every child, with what each child would have after 30 days
+  of saving everything. A new value applies to later bookings; balances and
+  past bookings stay as they are, and new Nuces per day come from the next
+  midnight. A release beyond the limit of the day is refused and says how
+  much is left; the limit counts what was released today, and stopping early
+  gives nothing back. A use that is off has no button on *Today* and is
+  refused by the actions too. Everybody else sees the rules without a way to
+  change them. *Requires restart.*
 
 ### Removed
 

@@ -136,7 +136,7 @@
     },
     "release": {
       "name": "Tabletzeit freigeben",
-      "description": "Ein Elternteil gibt Nuces als Zeit auf dem Tablet des Kindes aus, 5 Minuten für einen Nux. Zuerst kommt die Zeit dazu; gebucht wird erst, wenn das Tablet mehr Restzeit zeigt als vorher. Gibt die Restzeit und ihr Ende zurück.",
+      "description": "Ein Elternteil gibt Nuces als Zeit auf dem Tablet des Kindes aus, so viele Minuten, wie ein Nux jetzt wert ist (5, wenn die Regeln nichts anderes sagen). Zuerst kommt die Zeit dazu; gebucht wird erst, wenn das Tablet mehr Restzeit zeigt als vorher. Gibt die Restzeit und ihr Ende zurück.",
       "fields": {
         "device_id": {
           "name": "Kind",
@@ -215,6 +215,12 @@
     },
     "lock_not_confirmed": {
       "message": "Das Tablet meldete nach 90 Sekunden den neuen Zustand nicht. Er ist nicht bestätigt; er kann sich noch ändern."
+    },
+    "use_off": {
+      "message": "Diese Verwendung ist in den Regeln ausgeschaltet. Nichts wurde gebucht."
+    },
+    "daily_limit": {
+      "message": "Heute bleiben nur noch {minutes_left} Minuten Tabletzeit, {nuces_left} Nuces. Nichts wurde freigegeben und nichts gebucht."
     }
   }
 }

@@ -90,15 +90,19 @@ async def _send(client, **msg: Any) -> dict[str, Any]:
     return await client.receive_json()
 
 
+DAY = {"nuces_per_day": 0}
+
+
 def _all_children(alex: int = 10) -> list[dict[str, Any]]:
     return [
-        {"id": "alex", "name": "Alex", "balance": alex, "color": 0},
-        {"id": "sam", "name": "Sam", "balance": 0, "color": 1},
-        {"id": "mia", "name": "Mia", "balance": 0, "color": 2},
+        {"id": "alex", "name": "Alex", "balance": alex, "color": 0, **DAY},
+        {"id": "sam", "name": "Sam", "balance": 0, "color": 1, **DAY},
+        {"id": "mia", "name": "Mia", "balance": 0, "color": 2, **DAY},
     ]
 
 
 NUX = {"minutes": NUX_TABLET_MINUTES, "money": NUX_MONEY_VALUE, "currency": "EUR"}
+RULES = {"tablet": True, "pocket_money": True, "tablet_limit": None}
 
 
 def _ids(hass: HomeAssistant) -> set[str]:
@@ -124,6 +128,7 @@ async def test_a_parent_sees_everything_and_the_parents(
         "parent": True,
         "children": _all_children(),
         "nux": NUX,
+        "rules": RULES,
         "parents": ["Kim", "Robin"],
     }
     _assert_no_user_id(hass, answer)
@@ -139,6 +144,7 @@ async def test_anybody_else_sees_all_children_and_no_parents(
         "parent": False,
         "children": _all_children(),
         "nux": NUX,
+        "rules": RULES,
     }
     _assert_no_user_id(hass, answer)
 
@@ -150,8 +156,9 @@ async def test_a_child_sees_only_itself_in_its_own_colour(
     answer = await _send(client, type="lares/family")
     assert answer["result"] == {
         "parent": False,
-        "children": [{"id": "sam", "name": "Sam", "balance": 0, "color": 1}],
+        "children": [{"id": "sam", "name": "Sam", "balance": 0, "color": 1, **DAY}],
         "nux": NUX,
+        "rules": RULES,
     }
     # Nobody else is named, not even a sibling or a parent.
     for name in ("Alex", "Mia", "Robin", "Kim"):
@@ -293,7 +300,7 @@ async def test_subscribe_sends_the_view_and_again_after_a_booking(
     assert event["children"] == _all_children(alex=12)
     child_event = await _event(child, child_sub)
     assert child_event["children"] == [
-        {"id": "alex", "name": "Alex", "balance": 12, "color": 0}
+        {"id": "alex", "name": "Alex", "balance": 12, "color": 0, **DAY}
     ]
     _assert_no_user_id(hass, child_event)
 
@@ -312,7 +319,12 @@ async def test_a_parent_who_stops_being_one_gets_the_new_view(
     # While the entry reloads there is no view, then the new one.
     assert await _event(client, sub) is None
     view = await _event(client, sub)
-    assert view == {"parent": False, "children": _all_children(), "nux": NUX}
+    assert view == {
+        "parent": False,
+        "children": _all_children(),
+        "nux": NUX,
+        "rules": RULES,
+    }
 
     answer = await _send(client, type="lares/book", child="alex", use="give", nuces=1)
     assert answer["error"]["code"] == "unauthorized"

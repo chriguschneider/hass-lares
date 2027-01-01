@@ -166,8 +166,9 @@ export function lockKind(child) {
   return null;
 }
 
-export function errorText(code, texts) {
-  return Object.hasOwn(texts.errors, code) ? texts.errors[code] : texts.errors.other;
+/** The text for the code of a refusal; values fill in its numbers. */
+export function errorText(code, texts, values = {}) {
+  return fill(Object.hasOwn(texts.errors, code) ? texts.errors[code] : texts.errors.other, values);
 }
 
 /** Label and value for each line of a card. Without a tablet, no tablet lines. */
@@ -357,12 +358,12 @@ export function todayModel(view, state, texts, locale, since = null) {
     status: statusModel(children, needs, texts, locale, since),
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
-    panel: parent ? panelModel(chosen, view.nux ?? {}, state, texts, locale) : null,
+    panel: parent ? panelModel(chosen, view.nux ?? {}, view.rules ?? {}, state, texts, locale) : null,
     busy: children.some((child) => isBusy(state, child.id)),
   };
 }
 
-function panelModel(child, nux, state, texts, locale) {
+function panelModel(child, nux, rules, state, texts, locale) {
   const t = texts.today;
   const max = sliderMax(child.balance);
   const nuces = clampNuces(state.nuces, child.balance);
@@ -370,21 +371,24 @@ function panelModel(child, nux, state, texts, locale) {
   const uses = [];
   // Nothing to spend: no use buttons at all, the note says why.
   if (max >= 1) {
-    // Without a tablet there is no tablet button at all, not a dead one.
-    if (child.tablet) {
+    // Without a tablet, or with the use off in the rules, there is no tablet
+    // button at all, not a dead one. The server refuses it all the same.
+    if (child.tablet && rules.tablet !== false) {
       uses.push({
         use: 'release',
         text: fill(t.useTablet, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts) }),
         disabled: busy,
       });
     }
-    uses.push({
-      use: 'pay_out',
-      text: fill(t.usePocketMoney, {
-        money: formatMoney(nuces * (nux.money ?? 0), nux.currency, locale),
-      }),
-      disabled: busy,
-    });
+    if (rules.pocket_money !== false) {
+      uses.push({
+        use: 'pay_out',
+        text: fill(t.usePocketMoney, {
+          money: formatMoney(nuces * (nux.money ?? 0), nux.currency, locale),
+        }),
+        disabled: busy,
+      });
+    }
   }
   const confirm =
     state.confirm && state.confirm.child === child.id
@@ -402,8 +406,11 @@ function panelModel(child, nux, state, texts, locale) {
   return {
     child: child.id,
     title: fill(t.useFor, { name: child.name }),
-    slider: max < 1 ? null : { label: t.slider, min: 1, max, value: nuces, valueText: nucesText(nuces, texts), disabled: busy },
-    note: max < 1 ? fill(t.nothingToUse, { name: child.name }) : null,
+    slider:
+      max < 1 || !uses.length
+        ? null
+        : { label: t.slider, min: 1, max, value: nuces, valueText: nucesText(nuces, texts), disabled: busy },
+    note: max < 1 ? fill(t.nothingToUse, { name: child.name }) : uses.length ? null : t.noUse,
     uses,
     stop: child.tablet && timeRunning(child) ? { text: t.stop, disabled: busy } : null,
     confirm,
@@ -428,6 +435,19 @@ export function errorCode(error) {
   return code === ERR_CONNECTION_LOST ? CONNECTION_LOST : code;
 }
 
+/**
+ * The numbers a refusal names, as the server sent them in
+ * translation_placeholders (page.py): what is left of the limit of the day.
+ */
+export function refusalValues(placeholders, texts) {
+  const values = {};
+  const minutes = Number(placeholders?.minutes_left);
+  const nuces = Number(placeholders?.nuces_left);
+  if (Number.isFinite(minutes)) values.minutes = formatMinutes(minutes, texts);
+  if (Number.isFinite(nuces)) values.nuces = nucesText(nuces, texts);
+  return values;
+}
+
 /** The status line after a command answered; result or the reason. */
 export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
   const t = texts.today;
@@ -438,7 +458,7 @@ export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
     if (code === CONNECTION_LOST && BOOKING_COMMANDS.includes(kind)) {
       return { tone: 'error', text: fill(t.unknownIfBooked, { name }), place };
     }
-    const reason = errorText(code, texts);
+    const reason = errorText(code, texts, refusalValues(detail.error.placeholders, texts));
     const template =
       { release: t.notReleased, stop: t.notStopped, lock: t.notLocked, unlock: t.notUnlocked }[kind] ??
       t.notBooked;
@@ -801,7 +821,7 @@ export class TodayView {
     try {
       detail = { result: await this._callWS(commandMessage(kind, childId, nuces)) };
     } catch (error) {
-      detail = { error: { code: errorCode(error) } };
+      detail = { error: { code: errorCode(error), placeholders: error?.translation_placeholders } };
     }
     const status = resultStatus(kind, child, detail, this._texts, this._locale, nux);
     this._state = finishedState(this._state, kind, childId, status, !detail.error);
