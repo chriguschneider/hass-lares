@@ -259,9 +259,12 @@ class ChildSubentryFlow(ConfigSubentryFlow):
             }
         )
         if tablets:
+            # A stored tablet that is no longer offered is not suggested: the
+            # selector would reject it and block the form.
             tablet_key = (
                 vol.Optional(CONF_TABLET, description={"suggested_value": tid})
                 if (tid := current.get(CONF_TABLET))
+                in {option["value"] for option in tablets}
                 else vol.Optional(CONF_TABLET)
             )
             schema = schema.extend(
