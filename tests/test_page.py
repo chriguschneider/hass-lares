@@ -1,0 +1,186 @@
+"""The page in the sidebar: comes and goes with the entry and its option."""
+
+from __future__ import annotations
+
+import logging
+from http import HTTPStatus
+from pathlib import Path
+
+import pytest
+from homeassistant.components.frontend import (
+    DATA_EXTRA_MODULE_URL,
+    DATA_PANELS,
+    async_register_built_in_panel,
+)
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.lares.const import (
+    CONF_PARENTS,
+    CONF_SHOW_PAGE,
+    DOMAIN,
+    VERSION,
+)
+from custom_components.lares.page import (
+    FRONTEND_DIR,
+    PAGE_ELEMENT,
+    PAGE_FILENAME,
+    PAGE_URL_PATH,
+    STATIC_URL_BASE,
+    fingerprint,
+)
+
+
+def _page(hass: HomeAssistant):
+    return hass.data.get(DATA_PANELS, {}).get(PAGE_URL_PATH)
+
+
+def _module_url(hass: HomeAssistant) -> str:
+    return _page(hass).config["_panel_custom"]["module_url"]
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def _set_show_page(
+    hass: HomeAssistant, entry: MockConfigEntry, parent: str, show: bool
+) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PARENTS: [parent], CONF_SHOW_PAGE: show}
+    )
+    await hass.async_block_till_done()
+    assert entry.options[CONF_SHOW_PAGE] is show
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_page_comes_and_goes_with_the_entry(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_upstream
+) -> None:
+    await _setup(hass, config_entry)
+    page = _page(hass)
+    assert page is not None
+    assert page.component_name == "custom"
+    assert page.sidebar_title == "Lares"
+    # Every signed-in user sees it; the server decides what they get.
+    assert page.require_admin is False
+    custom = page.config["_panel_custom"]
+    assert custom["name"] == PAGE_ELEMENT
+    assert custom["embed_iframe"] is False
+
+    # A reload removes it and adds it again; registering the static path a
+    # second time would fail the setup.
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert _page(hass) is not None
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _page(hass) is None
+
+
+async def test_no_dashboard_loads_the_page(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_upstream
+) -> None:
+    await _setup(hass, config_entry)
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert not [url for url in urls if DOMAIN in url]
+
+
+async def test_option_hides_and_shows_the_page_without_restart(
+    hass: HomeAssistant, config_entry: MockConfigEntry, users, mock_upstream
+) -> None:
+    await _setup(hass, config_entry)
+    assert _page(hass) is not None
+
+    await _set_show_page(hass, config_entry, users.robin.id, False)
+    assert _page(hass) is None
+
+    await _set_show_page(hass, config_entry, users.robin.id, True)
+    assert _page(hass) is not None
+
+
+async def test_hidden_page_is_not_added(hass: HomeAssistant, mock_upstream) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        data={},
+        options={CONF_PARENTS: ["robin-id"], CONF_SHOW_PAGE: False},
+    )
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert _page(hass) is None
+
+
+async def test_taken_address_warns_and_the_rest_works(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_upstream,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async_register_built_in_panel(hass, "iframe", frontend_url_path=PAGE_URL_PATH)
+    with caplog.at_level(logging.WARNING):
+        await _setup(hass, config_entry)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "/lares is taken" in caplog.text
+    assert _page(hass).component_name == "iframe"
+    assert hass.states.async_entity_ids("sensor") == []  # no child, no sensor
+
+    # Unloading leaves the other panel alone.
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _page(hass).component_name == "iframe"
+
+
+async def test_files_are_served_from_a_fingerprint_folder(
+    hass: HomeAssistant, hass_client, config_entry: MockConfigEntry, mock_upstream
+) -> None:
+    await _setup(hass, config_entry)
+    fp = fingerprint(FRONTEND_DIR)
+    base = f"{STATIC_URL_BASE}/{fp}"
+    assert _module_url(hass) == f"{base}/{PAGE_FILENAME}"
+
+    client = await hass_client()
+    response = await client.get(_module_url(hass))
+    assert response.status == HTTPStatus.OK
+    assert f"PAGE_VERSION = '{VERSION}'" in await response.text()
+    # The modules the page imports come from the same folder.
+    for name in ("style.js", "texts.js"):
+        response = await client.get(f"{base}/{name}")
+        assert response.status == HTTPStatus.OK, name
+
+
+def test_fingerprint_follows_the_content(tmp_path: Path) -> None:
+    (tmp_path / "a.js").write_text("one", encoding="utf-8")
+    (tmp_path / "b.js").write_text("two", encoding="utf-8")
+    first = fingerprint(tmp_path)
+    assert first == fingerprint(tmp_path)
+    assert len(first) == 12
+
+    (tmp_path / "b.js").write_text("three", encoding="utf-8")
+    assert fingerprint(tmp_path) != first
+
+    (tmp_path / "b.js").write_text("two", encoding="utf-8")
+    assert fingerprint(tmp_path) == first
+    (tmp_path / "c.js").write_text("", encoding="utf-8")
+    assert fingerprint(tmp_path) != first
+
+
+def test_release_zip_carries_the_frontend() -> None:
+    """HACS installs the zip, so the page must be in it."""
+    root = Path(__file__).resolve().parent.parent
+    release = (root / ".github" / "workflows" / "release.yml").read_text(
+        encoding="utf-8"
+    )
+    # Zipped recursively from the integration directory, then checked to hold
+    # exactly its tracked files: frontend/ cannot go missing.
+    assert 'zip -r -X "$GITHUB_WORKSPACE/lares.zip" .' in release
+    assert "git ls-files" in release
+    for name in (PAGE_FILENAME, "style.js", "texts.js"):
+        assert (FRONTEND_DIR / name).is_file(), name

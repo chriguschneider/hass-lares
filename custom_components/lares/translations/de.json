@@ -24,10 +24,12 @@
       "init": {
         "title": "Lares – Optionen",
         "data": {
-          "parents": "Eltern"
+          "parents": "Eltern",
+          "show_page": "Seite in der Seitenleiste"
         },
         "data_description": {
-          "parents": "Benutzer von Home Assistant. Wer nur Administrator ist, ist dadurch noch kein Elternteil."
+          "parents": "Benutzer von Home Assistant. Wer nur Administrator ist, ist dadurch noch kein Elternteil.",
+          "show_page": "Lares unter /lares, mit Heute, Aktivität, Regeln und Einrichtung. Ausgeschaltet verschwindet die Seite aus der Seitenleiste; Konten, Sensoren und Aktionen bleiben."
         }
       }
     },

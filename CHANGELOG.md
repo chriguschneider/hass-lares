@@ -29,6 +29,12 @@ release notes.
   the account is refused with a readable message; a payout books the money
   (0.25 per Nux) and returns it. Every change is recorded with who made it.
   *Requires restart.*
+- A page of its own in the sidebar, *Lares* at `/lares`, with the tabs Today,
+  Activity, Rules and Setup, each with its own address, so the back button,
+  a reload and a bookmark land on the same tab. The tabs are still empty.
+  English and German, light and dark themes, usable on a phone and with the
+  keyboard. Shown by default; the option *Page in the sidebar* hides it
+  without a restart. Dashboards do not load it. *Requires restart.*
 
 ### Removed
 

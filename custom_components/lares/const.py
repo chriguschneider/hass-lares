@@ -9,6 +9,10 @@ VERSION = "0.0.1"
 # Options (Settings -> Devices & services -> Lares -> Configure): the Home
 # Assistant users who are parents (ADR-0004).
 CONF_PARENTS = "parents"
+# The page in the sidebar is the interface, so it is shown unless hidden
+# (ADR-0006).
+CONF_SHOW_PAGE = "show_page"
+DEFAULT_SHOW_PAGE = True
 
 # A child is a config subentry; its subentry_id is the child's ID and stays
 # the same when the child is renamed.
