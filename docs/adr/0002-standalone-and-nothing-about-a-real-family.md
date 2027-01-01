@@ -37,3 +37,13 @@ IDs, no entity IDs, no notes, and no bookings.
   leave the rest working; a test without that integration proves it.
 - Nobody can learn from the code how the learning app would connect, which is
   honest: it is not decided.
+
+## Amendment 2027-01-02 (ADR-0008)
+
+Lares covers more than accounts and tablets: everything about the children and
+their devices. *Standalone* stays as it is and now holds for every source: each
+is optional, Lares makes no network requests of its own, and each gets an ADR
+before it is built. How a learning app would connect is still not decided.
+
+The IDs of Home Assistant users may reach the page where people are chosen, for
+somebody who may set up Lares, and nowhere else. Decided by: owner, ADR-0008.

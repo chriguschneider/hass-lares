@@ -59,3 +59,14 @@ handed in.
 - The rules can be tested without Home Assistant.
 - The page can say for every Nux where it came from and who did it.
 - A future use of Nuces is a new `kind`, with a value of its own.
+
+## Amendment 2027-01-02 (ADR-0008)
+
+**The day a child is added counts.** A new account starts with the daily Nuces
+of that day, one `daily` booking, instead of with 0; the next ones come at
+midnight. Every day is still credited once. A child that is still being set up
+step by step has no account until the last step, and the days before are not
+made up. Accounts that exist are not touched.
+
+Removing a child deletes its account and bookings. That is the one way a booking
+goes before 400 days, and the page asks first. Decided by: owner, ADR-0008.

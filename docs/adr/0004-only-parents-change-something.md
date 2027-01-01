@@ -45,3 +45,20 @@ the check on the server is the protection.
   README must say so.
 - Without a parent in the options nobody can book. Setup therefore asks for at
   least one.
+
+## Amendment 2027-01-02 (ADR-0008)
+
+*Only parents change something, and the server checks it* stays. Three things
+are different:
+
+- **Parents and children are set up on the page too**, by parents. While no
+  chosen parent is an active user, an administrator of Home Assistant may
+  choose the parents there; that gives access to nothing else and ends with the
+  first parent. The options dialog stays for administrators, as the way back.
+- **Anybody else sees nothing**, where the table above says *all children*. The
+  server answers `access: none` and refuses the other commands. That includes
+  wall tablets and administrators who are no parents. Sensors are not affected.
+- **Adding the integration no longer asks for at least one parent**; the page
+  does, and the last one cannot be removed.
+
+Decided by: owner, ADR-0008.
