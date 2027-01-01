@@ -303,7 +303,7 @@ export class LaresPage extends Base {
       firstDay,
     });
     this._activity.root.hidden = tab !== 'activity';
-    this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, { narrow: this._narrow });
+    this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
     this._rules.root.hidden = tab !== 'rules';
     this._rules.update(this._view, texts, locale);
     this._setup.root.hidden = tab !== 'setup';

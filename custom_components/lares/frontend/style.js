@@ -11,10 +11,6 @@ const mask = (name) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${SYMBOLS[name]}"/></svg>`,
   )}")`;
 
-// The room design.js gives the turning mark of a busy button: 16 px and the
-// gap of 7 px of .button.
-const TURNING = 'calc(16px + 7px)';
-
 export const STYLE = `
 /* Height, centring and dark come from design.js, with page and dark on the
    host. Nothing may push the page sideways on a phone. */
@@ -74,30 +70,36 @@ export const STYLE = `
 .child {
   display: flex;
   flex-direction: column;
-  overflow-wrap: anywhere;
   container: child / inline-size;
 }
 .child > .lines {
   margin-bottom: 12px;
 }
-/* The buttons of a box stay on one line. The note of Lock takes its room
-   from the free part of the box, right above them, so they stay level with
-   those of the boxes beside it. */
+/* The note of Lock, or in its place the answer to Lock and Unlock or an
+   error after − and +, takes its room from the free part of the box, right
+   above the buttons, so they stay level with those of the boxes beside it.
+   The buttons may wrap onto a second line rather than break a word. */
+.child > .said {
+  margin-top: auto;
+}
+.said > .lock-note,
+.said > .answer:not(:empty) {
+  margin: 0 0 var(--s2);
+}
 .child > .actions {
-  margin-top: auto;
-  flex-wrap: nowrap;
-}
-.child > .lock-note {
-  margin-top: auto;
-}
-.child > .lock-note:not(:empty) + .actions {
-  margin-top: var(--s2);
+  margin-top: 0;
+  flex-wrap: wrap;
 }
 .who {
   display: flex;
   align-items: center;
   gap: var(--s2);
   min-width: 0;
+}
+/* Only what people typed may break inside a word: a name. */
+.who > h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .locked {
   display: inline-flex;
@@ -110,7 +112,8 @@ export const STYLE = `
 }
 /* The balance at the left, the answer to − and + beside it, the two buttons
    together at the right. The answer has its place even when empty, so
-   nothing moves when it comes or goes. A number and its word never break. */
+   nothing moves when it comes or goes; an error stands above the buttons
+   instead (page-today.js). A number and its word never break. */
 .amount {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -134,11 +137,6 @@ export const STYLE = `
   font-size: 13px;
   line-height: 1.3;
   overflow-wrap: break-word;
-}
-/* An error is longer than the room beside the number: a line of its own,
-   so − and + stay where they are. */
-.amount > .answer.problem {
-  grid-area: 2 / 1 / 3 / -1;
 }
 .steps {
   grid-area: steps;
@@ -170,7 +168,10 @@ export const STYLE = `
   display: inline-flex;
   color: var(--secondary-text-color);
 }
+/* Symbol and word of a button on one line, at the same height. */
 .button .what {
+  flex: none;
+  align-items: center;
   color: inherit;
 }
 .lines {
@@ -210,10 +211,11 @@ export const STYLE = `
   gap: 12px;
 }
 /* On a wide screen the box to use Nuces is no wider than it needs, and the
-   buttons of every box are as wide as their words. */
+   buttons of every box, and Save of Rules, are as wide as their words. */
 :not(.narrow) > .frame .bottom > .use {
   max-width: 560px;
 }
+.rules > .actions .button,
 .use .actions .button,
 .child > .actions .button {
   flex: 0 1 auto;
@@ -226,10 +228,14 @@ export const STYLE = `
 .confirm p {
   font-weight: 600;
 }
+/* A button may wrap between words, never inside one: no narrower than its
+   longest word, so the row wraps instead. */
 .actions .button {
   flex: 1 1 auto;
-  min-width: 0;
   white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
 }
 /* The answer to a button (design.js) stays clear of the edge when it is
    scrolled into view. */
@@ -255,23 +261,11 @@ export const STYLE = `
   mask-image: ${mask('check')};
 }
 
-/* A busy button says what is going on, in place of its words. Both take
-   room all the time, the busy ones with the room of the turning mark, so
-   the button keeps its width. */
-.words {
-  display: inline-grid;
-}
-.words > span {
-  grid-area: 1 / 1;
-}
-.words > .working {
-  padding-inline-start: ${TURNING};
-}
+/* A busy button says what is going on, in place of its words. Only the
+   words shown take room: the button is as wide as what it says now, and may
+   grow while it works. */
 .words > [aria-hidden="true"] {
-  visibility: hidden;
-}
-.words.running {
-  margin-inline-start: calc(-1 * ${TURNING});
+  display: none;
 }
 
 /* Loading: quiet grey shapes of what is coming. */
@@ -295,17 +289,40 @@ export const STYLE = `
 }
 
 /* Activity: the chips over the full width, the bookings in two thirds and
-   the week with the apps in one third; one below the other on a narrow
-   screen, where the week comes first (page-activity.js). */
+   the week with the apps in one third. The week comes first in the page
+   (page-activity.js); dense puts the bookings left of it in the same row.
+   The two columns need about 760 px of page (measured with the sidebar of
+   Home Assistant open, #62); below that, and on a narrow screen, one column
+   with the week first. */
 .activity {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-auto-flow: row dense;
   align-items: start;
 }
 .activity > :not(.bookings):not(.side) {
   grid-column: 1 / -1;
 }
+.activity > .bookings {
+  grid-column: 1;
+}
+.activity > .side {
+  grid-column: 2;
+}
+@container page (max-width: 759px) {
+  .activity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity > .bookings,
+  .activity > .side {
+    grid-column: 1 / -1;
+  }
+}
 .narrow .activity {
   grid-template-columns: minmax(0, 1fr);
+}
+.narrow .activity > .bookings,
+.narrow .activity > .side {
+  grid-column: 1 / -1;
 }
 .side {
   display: grid;
@@ -341,21 +358,30 @@ export const STYLE = `
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* This week: per child the letter, the name, a bar in its colour and the
-   Nuces spent; the small line below from the name on. */
+/* This week: the days as a small line below the title. Per child the
+   letter, the name at the left and the Nuces spent at the right, the bar in
+   its colour on a line of its own below them, so the name has the width of
+   the box; the small line below from the name on. */
+.week > .week-days {
+  margin: calc(-1 * var(--s1)) 0 12px;
+}
 .week-list {
   display: grid;
   gap: 12px;
 }
 .week-child {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(40px, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s1) var(--s2);
   min-width: 0;
 }
 .week-child > .name {
   overflow-wrap: anywhere;
+}
+.week-child > .bar {
+  grid-row: 2;
+  grid-column: 2 / -1;
 }
 .week-child > .value {
   font-weight: 600;
