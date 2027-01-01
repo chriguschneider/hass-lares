@@ -2,7 +2,9 @@
 
 Registered with ``panel_custom`` on every setup and removed on every unload,
 so the page comes and goes with the entry and its option without a restart.
-Dashboards do not load it: nothing is added with ``add_extra_js_url``.
+Dashboards do not load it. The one exception is the small icon set of the
+sidebar entry, added with ``add_extra_js_url`` together with the page: the
+sidebar is drawn before any panel module is loaded.
 
 The commands are registered once per Home Assistant run, not per entry: a
 changed parent or child reloads the entry, and an open page must get the new
@@ -64,12 +66,15 @@ PAGE_URL_PATH = DOMAIN
 PAGE_ELEMENT = "lares-page"
 PAGE_FILENAME = "lares-page.js"
 PAGE_TITLE = "Lares"
-PAGE_ICON = "mdi:account-child-circle"
+# Defined by ICONS_FILENAME, window.customIcons["lares"].
+PAGE_ICON = f"{DOMAIN}:{DOMAIN}"
+ICONS_FILENAME = "lares-icons.js"
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 # Not below /lares: the frontend answers every path whose first segment is a
 # panel with its index page, which would shadow the files.
 STATIC_URL_BASE = f"/{DOMAIN}_static"
 _STATIC_PATHS = f"{DOMAIN}_page_static_paths"
+_ICONS_URL = f"{DOMAIN}_page_icons_url"
 # Tablet values change without a booking; Family Link polls them about once a
 # minute (docs/upstream.md, "Cadence and limits"), so an open page gets the
 # view again as often.
@@ -92,7 +97,8 @@ def fingerprint(directory: Path) -> str:
 
 
 async def async_register_page(hass: HomeAssistant) -> bool:
-    """Serve frontend/ and add the page; False when the address is taken."""
+    """Serve frontend/, add the icon set and the page; False when the address
+    is taken, and then without the icon set."""
     fp = await hass.async_add_executor_job(fingerprint, FRONTEND_DIR)
     base = f"{STATIC_URL_BASE}/{fp}"
     # HA cannot unregister a static path and registering one twice raises:
@@ -105,6 +111,11 @@ async def async_register_page(hass: HomeAssistant) -> bool:
         )
         registered.add(base)
 
+    # Before the panel, so an open frontend has the set when it draws the
+    # entry; the module redraws it when it comes later all the same.
+    icons_url = f"{base}/{ICONS_FILENAME}"
+    frontend.add_extra_js_url(hass, icons_url)
+    hass.data[_ICONS_URL] = icons_url
     try:
         await panel_custom.async_register_panel(
             hass,
@@ -121,14 +132,22 @@ async def async_register_page(hass: HomeAssistant) -> bool:
             "The address /%s is taken by another panel; Lares works without its page",
             PAGE_URL_PATH,
         )
+        _remove_icons(hass)
         return False
     return True
 
 
 @callback
+def _remove_icons(hass: HomeAssistant) -> None:
+    if (icons_url := hass.data.pop(_ICONS_URL, None)) is not None:
+        frontend.remove_extra_js_url(hass, icons_url)
+
+
+@callback
 def async_unregister_page(hass: HomeAssistant) -> None:
-    """Remove the page. Only called when it was ours."""
+    """Remove the page and its icon set. Only called when it was ours."""
     frontend.async_remove_panel(hass, PAGE_URL_PATH, warn_if_unknown=False)
+    _remove_icons(hass)
 
 
 # -- commands ---------------------------------------------------------------

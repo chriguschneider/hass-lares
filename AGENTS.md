@@ -284,8 +284,10 @@ for the page's tests (vitest); nothing from npm is shipped.
   with `panel_custom` on every setup, removing it on every unload. The
   fingerprint is a hash of every file in `frontend/`, so all modules change
   together and may be cached. A static path cannot be unregistered, so each
-  folder is added once per HA run. Dashboards do not load the page: nothing
-  goes through `add_extra_js_url`. `tests/test_page.py` checks it.
+  folder is added once per HA run. Dashboards do not load the page; the only
+  module that goes through `add_extra_js_url` is `lares-icons.js`, the icon
+  set `lares:lares` of the sidebar entry, added and removed with the panel
+  (ADR-0006). It imports nothing. `tests/test_page.py` checks it.
 - **Shown by default; the option *show_page* hides it.** Changing it reloads
   the entry, so the page comes and goes without a restart. A taken address
   logs a warning, the rest works, and the other panel is never removed.
