@@ -294,17 +294,16 @@ export class LaresPage extends Base {
 
     const locale = this._locale ?? this._language;
     const since = staleSince(this._received, Date.now());
+    const firstDay = firstDayOf(this._hass, this._language);
     this._today.root.hidden = tab !== 'today';
-    this._today.update(this._view, texts, locale, { narrow: this._narrow, since });
+    this._today.update(this._view, texts, locale, {
+      narrow: this._narrow,
+      since,
+      active: tab === 'today',
+      firstDay,
+    });
     this._activity.root.hidden = tab !== 'activity';
-    this._activity.update(
-      this._view,
-      texts,
-      locale,
-      tab === 'activity',
-      firstDayOf(this._hass, this._language),
-      { narrow: this._narrow },
-    );
+    this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, { narrow: this._narrow });
     this._rules.root.hidden = tab !== 'rules';
     this._rules.update(this._view, texts, locale);
     this._setup.root.hidden = tab !== 'setup';

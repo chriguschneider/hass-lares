@@ -188,12 +188,34 @@ export const STYLE = `
   grid-column: 1 / -1;
   font-weight: 600;
 }
-/* On a wide screen the box to use Nuces is no wider than it needs, and its
-   buttons are as wide as their words. */
-:not(.narrow) > .frame .view > .use {
+/* Below the children the box to use Nuces and This week, beside each other
+   while both fit and one below the other when not; on a narrow screen
+   always below each other. */
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s3);
+  min-width: 0;
+}
+.bottom > .use {
+  flex: 2 1 300px;
+}
+.bottom > .week {
+  flex: 1 1 240px;
+}
+.narrow .bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+/* On a wide screen the box to use Nuces is no wider than it needs, and the
+   buttons of every box are as wide as their words. */
+:not(.narrow) > .frame .bottom > .use {
   max-width: 560px;
 }
-.use .actions .button {
+.use .actions .button,
+.child > .actions .button {
   flex: 0 1 auto;
 }
 .confirm {

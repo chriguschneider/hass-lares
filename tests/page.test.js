@@ -50,6 +50,9 @@ import {
   usesAmPm,
   sliderMax,
   summaryText,
+  runningText,
+  cardBar,
+  weekBox,
   todayModel,
 } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
@@ -578,12 +581,29 @@ describe('today: lock and unlock', () => {
 describe('today: the status field', () => {
   it('says in its second line what runs and who has no Nuces', () => {
     expect(summaryText([alex(), mia({ balance: 0 })], en, 'en')).toBe(
-      'Tablet time is running for Alex. No Nuces left: Mia.',
+      'One tablet is on, 25 min left. No Nuces left: Mia.',
     );
     // A child without Nuces is normal: the second line, not Needs you.
     expect(summaryText([mia()], en, 'en')).toBe('');
     const idle = alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } });
     expect(summaryText([idle, mia()], en, 'en')).toBe('No tablet time is running.');
+  });
+
+  it('counts the tablets that are on: the time left of one, when the first of several ends', () => {
+    const locale = { language: 'en', time_format: '24' };
+    const sam = alex({ id: 'sam', name: 'Sam', tablet: { ...alex().tablet, time_left: 50, ends_at: '2027-01-01T18:00:00+00:00' } });
+    const first = formatClock(ENDS, locale);
+    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], en, locale)).toBe('One tablet is on, 20 min left.');
+    expect(runningText([sam, alex()], en, locale)).toBe(`2 tablets are on, the first ends at ${first}.`);
+    expect(runningText([sam, alex()], TEXTS.de, { ...locale, language: 'de' })).toBe(
+      `2 Tablets sind an, das erste endet um ${formatClock(ENDS, { ...locale, language: 'de' })}.`,
+    );
+    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], TEXTS.de, 'de')).toBe('Ein Tablet ist an und hat noch 20 Min. Zeit.');
+    // Without the number it needs, only the count; never a made-up time.
+    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: null } })], en, locale)).toBe('One tablet is on.');
+    const nowhen = (c) => ({ ...c, tablet: { ...c.tablet, ends_at: 'soon' } });
+    expect(runningText([nowhen(sam), nowhen(alex())], en, locale)).toBe('2 tablets are on.');
+    expect(runningText([], en, locale)).toBe('No tablet time is running.');
   });
 });
 
@@ -597,7 +617,7 @@ describe('today: how things are, and what needs you', () => {
       tone: 'ok',
       symbol: 'check',
       title: 'All is well',
-      line: 'Tablet time is running for Alex.',
+      line: 'One tablet is on, 25 min left.',
     });
     expect(model.needs).toBeNull();
   });
@@ -1229,7 +1249,9 @@ describe('today: the view in a page', () => {
     const quiet = alex({ id: 'sam', name: 'Sam', tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null } });
     const today = mount(parentView([alex(), quiet]));
     const shown = today.root.children.filter((el) => !el.hidden).map((el) => el.className);
-    expect(shown).toEqual(['status notice', 'box needs', 'kids', 'box use']);
+    expect(shown).toEqual(['status notice', 'box needs', 'kids', 'bottom']);
+    const bottom = today.root.children.find((el) => el.className === 'bottom');
+    expect(bottom.children.filter((el) => !el.hidden).map((el) => el.className)).toEqual(['box use']);
     expect(texts(today.root.children.find((el) => el.className === 'box needs'))).toContain(en.today.noValues.replace('{name}', 'Sam'));
     expect(today.needsCount).toBe(1);
   });
@@ -1260,7 +1282,7 @@ describe('today: the view in a page', () => {
     expect(main.map((el) => el.textContent)).toEqual(['Use']);
   });
 
-  it('writes the line of the time after the symbol of a tablet, the bar only while a release runs', () => {
+  it('writes the line of the time after the symbol of a tablet, the bar empty while no release runs', () => {
     const at = (tablet) => alex({ tablet: { ...alex().tablet, ...tablet } });
     const lineOf = (today) => {
       const left = cardOf(today, 'Alex').children.find((el) => el.className === 'left');
@@ -1274,14 +1296,15 @@ describe('today: the view in a page', () => {
     expect(mark.getAttribute('aria-label')).toBe('Time left');
     expect(words.textContent).toMatch(/^20 of 30 min left, until \d\d:\d\d$/);
     expect([...cardOf(running, 'Alex').visible()].some((el) => el.className === 'bar')).toBe(true);
-    for (const [tablet, text] of [
-      [{ time_left: 0, ends_at: null }, 'No time released'],
-      [{ time_left: 25, ends_at: null }, '25 min left of the daily limit'],
-      [{ time_left: null, ends_at: null }, 'unknown'],
+    for (const [tablet, text, bar] of [
+      [{ time_left: 0, ends_at: null }, 'No time released', '0%'],
+      [{ time_left: 25, ends_at: null }, '25 min left of the daily limit', '0%'],
+      [{ time_left: null, ends_at: null }, 'unknown', null],
     ]) {
       const today = mount(parentView([at({ ...tablet, length: 30 })]));
       expect(lineOf(today).children[1].textContent).toBe(text);
-      expect([...cardOf(today, 'Alex').visible()].some((el) => el.className === 'bar')).toBe(false);
+      const drawn = [...cardOf(today, 'Alex').visible()].find((el) => el.className === 'bar');
+      expect(drawn?.children[0].style.width ?? null).toBe(bar);
     }
     // No tablet, no line.
     expect(cardOf(mount(parentView([mia()])), 'Mia').children.find((el) => el.className === 'left').hidden).toBe(true);
@@ -1443,8 +1466,76 @@ describe('today: the view in a page', () => {
   });
 
   it('keeps the box to use Nuces narrow on a wide screen, and the buttons as wide as their words', () => {
-    expect(STYLE).toMatch(/:not\(\.narrow\) > \.frame \.view > \.use\s*{\s*max-width:\s*560px;/);
-    expect(STYLE).toMatch(/\.use \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
+    expect(STYLE).toMatch(/:not\(\.narrow\) > \.frame \.bottom > \.use\s*{\s*max-width:\s*560px;/);
+    expect(STYLE).toMatch(/\.use \.actions \.button,\n\.child > \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
+  });
+
+  it('shows This week for all children together, beside the use box and below it on a narrow screen', async () => {
+    const week = {
+      start: '2026-12-28',
+      end: '2027-01-03',
+      children: [
+        { child: 'alex', received: 7, taken: 1, spent: 3, paid_out: 0 },
+        { child: 'mia', received: 5, taken: 0, spent: 0, paid_out: 1 },
+      ],
+    };
+    const container = new FakeElement('section');
+    const today = new TodayView(container, (msg) => {
+      calls.push(msg);
+      return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+    });
+    // Asked only while the tab is shown, with the first day of the user.
+    today.update(parentView(), en, 'en', { active: false, firstDay: 7 });
+    expect(calls).toEqual([]);
+    today.update(parentView(), en, 'en', { active: true, firstDay: 7 });
+    expect(calls).toEqual([{ type: 'lares/week', first_day: 7 }]);
+    const box = today.root.children.at(-1).children.find((el) => el.className === 'box week');
+    expect(box.hidden).toBe(true);
+    answers[0].resolve(week);
+    await settle();
+    expect(box.hidden).toBe(false);
+    const rows = [...box.visible()].filter((el) => el.className === 'row');
+    expect(rows.map((row) => row.children.map((el) => el.textContent))).toEqual([
+      ['Received', '12 Nuces'],
+      ['For the tablet', '3 Nuces'],
+      ['As pocket money', '1 Nux'],
+    ]);
+    expect(texts(box)[0]).toBe('This week');
+    // Beside the use box while both fit, below each other on a narrow screen.
+    expect(STYLE).toMatch(/\.bottom\s*{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/);
+    expect(STYLE).toMatch(/\.narrow \.bottom\s*{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+    // German, and a failure says so.
+    expect(weekBox(week, TEXTS.de).rows.map((r) => [r.label, r.value])).toEqual([
+      ['Erhalten', '12 Nuces'],
+      ['Fürs Tablet', '3 Nuces'],
+      ['Als Sackgeld', '1 Nux'],
+    ]);
+    expect(weekBox(week, TEXTS.de).title).toBe('Diese Woche');
+    expect(weekBox(null, en)).toEqual({ title: 'This week', rows: [], failed: en.today.weekFailed });
+    expect(weekBox(undefined, en)).toBeNull();
+  });
+
+  it('shows the week also to somebody who is no parent, without the use box', async () => {
+    const container = new FakeElement('section');
+    const today = new TodayView(container, () => Promise.resolve({ children: [{ child: 'alex', received: 2, spent: 0, paid_out: 0 }] }));
+    today.update({ ...parentView(), parent: false }, en, 'en', { active: true });
+    await settle();
+    const bottom = today.root.children.at(-1);
+    expect(bottom.hidden).toBe(false);
+    expect(bottom.children.filter((el) => !el.hidden).map((el) => el.className)).toEqual(['box week']);
+  });
+
+  it('draws an empty bar for a tablet without running time, and none without a tablet', () => {
+    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } }))).toBe(0);
+    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: 25, ends_at: null } }))).toBe(0);
+    expect(cardBar(alex({ tablet: { ...alex().tablet, length: 50 } }))).toBe(0.5);
+    expect(cardBar(mia())).toBeNull();
+    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: null, ends_at: null } }))).toBeNull();
+    const idle = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]));
+    const bar = [...cardOf(idle, 'Alex').visible()].find((el) => el.className === 'bar');
+    expect(bar.children[0].style.width).toBe('0%');
+    // Never the bar alone: the line of the time stands above it.
+    expect(texts(cardOf(idle, 'Alex'))).toContain('No time released');
   });
 
   it('draws the slider of design.js, filled up to the thumb', () => {
@@ -1499,7 +1590,9 @@ describe('today: the view in a page', () => {
 
   it('puts the slider below the children on a wide screen, below the chosen child on a narrow one', () => {
     const wide = mount(parentView());
-    expect(wide.root.children.at(-1)).toBe(panelOf(wide));
+    const bottom = wide.root.children.at(-1);
+    expect(bottom.className).toBe('bottom');
+    expect(bottom.children[0]).toBe(panelOf(wide));
     const narrow = mount(parentView(), { narrow: true });
     const kids = narrow.root.children.find((el) => el.className === 'kids');
     expect(kids.children.map((el) => el.dataset.child ?? 'use')).toEqual(['alex', 'use', 'mia']);
