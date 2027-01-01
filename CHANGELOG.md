@@ -125,6 +125,12 @@ release notes.
 
 - The *update interval* option: Lares fetches nothing. *Requires restart.*
 
+### Fixed
+
+- The page is no longer too high on phones with a notch: it leaves the room
+  free that Home Assistant keeps at the top and the bottom. *Requires
+  restart.*
+
 ## [v0.0.1] — 2027-01-01
 
 ### Added
