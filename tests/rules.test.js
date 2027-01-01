@@ -174,7 +174,7 @@ describe('today: the rules', () => {
 
   it('uses the worth of a Nux from the server', () => {
     const spend = spendOf(todayModel(view({ nux: { minutes: 10, money: 1, currency: 'EUR' } }), state, en, 'en'), 'alex');
-    expect(spend.uses.map((u) => u.text)).toEqual(['Tablet: 20 min', 'Pocket money: €2.00']);
+    expect(spend.uses.map((u) => u.text)).toEqual(['20 min', '2.00']);
   });
 
   it('says how much is left of the limit of the day', () => {

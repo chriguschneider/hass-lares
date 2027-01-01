@@ -131,7 +131,6 @@ export const STYLE = `
 .dev-buttons {
   display: inline-flex;
   gap: var(--s2);
-  margin-left: auto;
 }
 .dev-buttons .symbol {
   width: 24px;

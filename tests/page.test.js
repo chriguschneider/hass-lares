@@ -56,7 +56,7 @@ import {
   todayModel,
 } from '../custom_components/lares/frontend/page-today.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
-import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
+import { DRAWN, SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS, fill, textsFor } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeClassList, fakeDocument, wordsOf } from './fake-dom.js';
 
@@ -497,8 +497,8 @@ describe('today: the slider', () => {
       expect(spend.slider).toMatchObject({ value: 0, valueText: '0 Nuces', disabled: true });
       // The buttons stay, so all cards keep their shape.
       expect(spend.uses.map((u) => [u.text, u.disabled, u.explained, u.main])).toEqual([
-        ['Tablet: 5 min', true, true, false],
-        ['Pocket money: €0.25', true, true, false],
+        ['5 min', true, true, false],
+        ['0.25', true, true, false],
       ]);
       expect(spend.note).toBe(fill(en.today.nothingToUse, { name: 'Alex' }));
     }
@@ -532,10 +532,13 @@ describe('today: the slider', () => {
   it('says what the number is worth for each use', () => {
     const spend = spendOf(todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, en, 'en'));
     expect(spend.uses.map((u) => u.use)).toEqual(['release', 'pay_out']);
-    expect(spend.uses[0].text).toBe('Tablet: 15 min');
-    expect(spend.uses[1].text).toBe('Pocket money: €0.75');
+    // The symbol says tablet or cash; the currency is in the label.
+    expect(spend.uses.map((u) => [u.symbol, u.text])).toEqual([['tablet', '15 min'], ['cash', '0.75']]);
+    expect(spend.uses[1].label).toBe('Pocket money for Alex: €0.75');
+    expect(spend.slider).toMatchObject({ number: '3', valueText: '3 Nuces' });
     const de = spendOf(todayModel(parentView(), { ...INITIAL_STATE, nuces: { alex: 3 } }, TEXTS.de, 'de'));
-    expect(de.uses[1].text).toMatch(/^Sackgeld: 0,75\s€$/);
+    expect(de.uses[1].text).toBe('0,75');
+    expect(de.uses[1].label).toMatch(/^Sackgeld für Alex: 0,75\s€$/);
   });
 });
 
@@ -555,7 +558,7 @@ describe('today: without a tablet', () => {
     expect(facts[2].value).toBe('1 h 5 min');
     expect(facts[3].value).toBe('unknown');
     const stopped = cardFacts(alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } }), en, 'en');
-    expect(stopped[1].value).toBe('No time released');
+    expect(stopped[1].value).toBe('no time open');
   });
 
   it('says the time in words: running, the daily limit, no time, or unknown, in both languages', () => {
@@ -563,20 +566,20 @@ describe('today: without a tablet', () => {
     const evening = new Date(2027, 0, 1, 17, 30).toISOString();
     const locale = { language: 'en', time_format: '24' };
     expect(timeLeftText(at({ time_left: 20, ends_at: evening, length: 30 }), en, locale)).toBe(
-      '20 of 30 min left, until 17:30',
+      '20 of 30 min, until 17:30',
     );
     expect(timeLeftText(at({ time_left: 20, ends_at: evening, length: null }), en, locale)).toBe(
       '20 min left, until 17:30',
     );
     expect(timeLeftText(at({ time_left: 25, ends_at: null }), en, locale)).toBe('25 min left of the daily limit');
-    expect(timeLeftText(at({ time_left: 0, ends_at: null }), en, locale)).toBe('No time released');
+    expect(timeLeftText(at({ time_left: 0, ends_at: null }), en, locale)).toBe('no time open');
     expect(timeLeftText(at({ time_left: null, ends_at: evening, length: 30 }), en, locale)).toBe('unknown');
     const de = TEXTS.de;
     expect(timeLeftText(at({ time_left: 20, ends_at: evening, length: 30 }), de, 'de')).toBe(
-      'Noch 20 von 30 Min., bis 17:30',
+      '20 von 30 Min., bis 17:30',
     );
     expect(timeLeftText(at({ time_left: 25, ends_at: null }), de, 'de')).toBe('Noch 25 Min. vom Tageslimit');
-    expect(timeLeftText(at({ time_left: 0, ends_at: null }), de, 'de')).toBe('Keine Zeit freigegeben');
+    expect(timeLeftText(at({ time_left: 0, ends_at: null }), de, 'de')).toBe('keine Zeit offen');
     expect(timeLeftText(at({ time_left: null }), de, 'de')).toBe('unbekannt');
   });
 
@@ -627,8 +630,6 @@ describe('today: lock and unlock', () => {
     expect(card.controls.lock).toEqual({
       kind: 'unlock',
       symbol: 'lock-open-variant',
-      text: 'Unlock',
-      working: 'Unlocking',
       label: 'Unlock the tablet of Alex',
       note: null,
       disabled: false,
@@ -757,7 +758,10 @@ describe('today: how things are, and what needs you', () => {
   it('never writes unknown as 0 or empty on the card', () => {
     const card = todayModel(parentView([silent()]), INITIAL_STATE, en, 'en').cards[0];
     expect(card.timeLeft.value).toBe('unknown');
-    expect(card.lines).toEqual(['Screen time today: unknown', 'Bedtime: unknown']);
+    expect(card.extras.map((e) => [e.symbol, e.label, e.value])).toEqual([
+      ['weather-night', 'Bedtime', 'unknown'],
+      ['chart-bar', 'Screen time today', 'unknown'],
+    ]);
     expect(card.bar).toBeNull();
     expect(card.locked).toBeNull();
   });
@@ -769,7 +773,7 @@ describe('words', () => {
     for (const text of german) {
       expect(text).not.toMatch(/Taschengeld|ß|\bSie\b|\bIhr(e|en)?\b/);
     }
-    expect(TEXTS.de.today.usePocketMoney).toMatch(/^Sackgeld/);
+    expect(TEXTS.de.today.usePocketMoneyLabel).toMatch(/^Sackgeld/);
   });
 });
 
@@ -845,7 +849,8 @@ describe('today: the formats of the user', () => {
         number_format: 'comma_decimal',
       }),
     );
-    expect(spend.uses[1].text).toBe('Sackgeld: €0.75');
+    expect(spend.uses[1].text).toBe('0.75');
+    expect(spend.uses[1].label).toBe('Sackgeld für Alex: €0.75');
   });
 
   it('writes times as set in Home Assistant', () => {
@@ -896,8 +901,26 @@ describe('today: the view in a page', () => {
   // What a button says: its words, or its label when it is a symbol only.
   // The words it keeps for the other state take room but are not shown.
   const words = wordsOf;
-  const nameOf = (el) => words(el) || el.getAttribute('aria-label');
-  const buttonNamed = (root, text) => buttons(root).find((el) => words(el) === text);
+  const nameOf = (el) => el.getAttribute('aria-label') || words(el);
+  // A button by what it meant before it had symbols: the uses show a symbol
+  // and a value, the round buttons only a label with the child in it.
+  const isNamed = (el, text) => {
+    const label = el.getAttribute('aria-label') ?? '';
+    const use = /^(Tablet|Pocket money): (?:€)?(.*)$/.exec(text);
+    if (use) {
+      const prefix = use[1] === 'Tablet' ? 'Tablet time for ' : 'Pocket money for ';
+      return label.startsWith(prefix) && words(el) === use[2];
+    }
+    if (text === 'Stop tablet') return label.startsWith('Stop the tablet of');
+    if (text === 'Lock' || text === 'Unlock') return label.startsWith(`${text} the tablet of`);
+    return words(el) === text;
+  };
+  // A use by the start of its label, in the language of the texts.
+  const useOf = (root, tx, key) =>
+    buttons(root).find((el) =>
+      (el.getAttribute('aria-label') ?? '').startsWith(fill(tx.today[`${key}Label`], { name: 'Alex', minutes: '', money: '' })),
+    );
+  const buttonNamed = (root, text) => buttons(root).find((el) => isNamed(el, text));
   const isGive = (el) => (el.getAttribute('aria-label') ?? '').startsWith('Give');
   const isTake = (el) => (el.getAttribute('aria-label') ?? '').startsWith('Take');
   const statuses = (root) => [...root.visible()].filter((el) => el.getAttribute('role') === 'status');
@@ -932,7 +955,7 @@ describe('today: the view in a page', () => {
     expect(buttons(today).filter((el) => !off(el)).map(nameOf)).toEqual([
       'Take 1 Nux from Mia',
       'Give Mia 1 Nux',
-      'Pocket money: €0.25',
+      'Pocket money for Mia: €0.25',
     ]);
     expect(sliderOf(today, 'Alex').disabled).toBe(true);
     expect(sliderOf(today, 'Mia').disabled).toBe(false);
@@ -1058,8 +1081,11 @@ describe('today: the view in a page', () => {
     expect(calls).toEqual([{ type: 'lares/lock_tablet', child: 'alex' }]);
     expect(status(today).textContent).toBe('Locking the tablet of Alex. This usually takes 5 to 25 seconds.');
     expect(today.root.getAttribute('aria-busy')).toBe('true');
-    // The button says what is going on while it runs.
-    expect(off(buttonNamed(today, 'Locking'))).toBe(true);
+    // The round button turns while it runs, and takes no second press; the
+    // answer line says what is going on.
+    const busy = buttonNamed(today, 'Lock');
+    expect(busy.dataset.busy).toBe('true');
+    expect(off(busy)).toBe(true);
 
     // The server sends the new view before it answers.
     today.update(parentView([locked(true), mia()]), en, 'en');
@@ -1160,11 +1186,12 @@ describe('today: the view in a page', () => {
   it('puts Stop with Lock at the bottom of the card, and its answer stays until the next press', async () => {
     vi.useFakeTimers();
     const today = mount(parentView([locked(false), mia()]));
-    const bottom = bottomOf(today, 'Alex');
-    expect(bottom.className).toBe('actions');
-    expect(buttons(bottom).map(words)).toEqual(['Stop tablet', 'Lock']);
-    expect(buttonNamed(bottom, 'Stop tablet').getAttribute('aria-label')).toBe('Stop the tablet of Alex');
-    buttonNamed(bottom, 'Stop tablet').click();
+    // Round buttons in the line of the tablet, no words on them.
+    const line = cardOf(today, 'Alex').children.find((el) => el.className === 'dev').children[0];
+    expect(buttons(line).map(nameOf)).toEqual(['Stop the tablet of Alex', 'Lock the tablet of Alex']);
+    expect(buttons(line).map(words)).toEqual(['', '']);
+    expect(buttons(line).every((el) => el.className === 'button round-only')).toBe(true);
+    buttonNamed(line, 'Stop tablet').click();
     expect(calls).toEqual([{ type: 'lares/stop_tablet', child: 'alex' }]);
     expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.stopping, { name: 'Alex' }));
     // The answer takes the place of the note of Lock.
@@ -1178,8 +1205,9 @@ describe('today: the view in a page', () => {
     // The next press takes its place.
     buttons(today).find(isGive).click();
     expect(cardAnswer(today, 'Alex').textContent).toBe('');
-    // Mia has no tablet: no buttons at the bottom at all.
-    expect(bottomOf(today, 'Mia').hidden).toBe(true);
+    // Mia has no tablet: no line of the tablet and no line of facts.
+    const mias = cardOf(today, 'Mia').children.map((el) => [el.className, el.hidden]);
+    expect(mias.filter(([cls]) => cls === 'dev' || cls === 'facts')).toEqual([['dev', true], ['facts', true]]);
   });
 
   it('puts the answer to Lock above the buttons, in place of the note, and lets a good one go (#62)', async () => {
@@ -1188,13 +1216,13 @@ describe('today: the view in a page', () => {
     vi.useFakeTimers();
     const today = mount(parentView([locked(false), mia()]));
     const card = cardOf(today, 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'left', 'lines', 'said', 'actions']);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts']);
     expect(saidOf(today, 'Alex').children.map((el) => el.className)).toEqual(['small lock-note', 'answer']);
     expect(lockNote(today, 'Alex').hidden).toBe(false);
     buttonNamed(today, 'Lock').click();
     // The answer takes the place of the note; the buttons stay below both.
     expect(lockNote(today, 'Alex').hidden).toBe(true);
-    expect(buttonNamed(today, 'Locking').getAttribute('aria-describedby')).toBeNull();
+    expect(buttonNamed(today, 'Lock').getAttribute('aria-describedby')).toBeNull();
     expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
     answers[0].resolve({ locked: false });
     await vi.advanceTimersByTimeAsync(0);
@@ -1214,7 +1242,7 @@ describe('today: the view in a page', () => {
     expect(fadesAway({ place: 'use', tone: 'ok' })).toBe(false);
     // In the free part of the box, right above the buttons.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
-    expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*0;/);
+    expect(STYLE).toMatch(/\.child > \.said \+ \.facts\s*{\s*margin-top:\s*0;/);
   });
 
   it('puts an error after − or + where the answer to Lock stands, not below the balance (#62)', async () => {
@@ -1310,6 +1338,93 @@ describe('today: the view in a page', () => {
     expect(calls.length).toBe(2);
   });
 
+  it('keeps the focus on a round button of the tablet while it runs, and takes no second press', async () => {
+    const today = mount(parentView([locked(false)]));
+    for (const [word, message] of [
+      ['Lock', { type: 'lares/lock_tablet', child: 'alex' }],
+      ['Stop tablet', { type: 'lares/stop_tablet', child: 'alex' }],
+    ]) {
+      calls.length = 0;
+      const round = buttonNamed(today, word);
+      round.focus();
+      round.click();
+      expect(round.disabled).toBe(false);
+      expect(off(round)).toBe(true);
+      expect(round.dataset.busy).toBe('true');
+      expect(globalThis.document.activeElement).toBe(round);
+      round.click();
+      expect(calls).toEqual([message]);
+      answers.at(-1).resolve({ locked: true, stopped: true });
+      await settle();
+      expect(round.dataset.busy).toBe('false');
+    }
+  });
+
+  it('says every row of the card with a symbol, a short text and the words for those who listen, in both languages', () => {
+    const evening = new Date(2027, 0, 1, 17, 30).toISOString();
+    const running = locked(true);
+    running.tablet = { ...running.tablet, time_left: 20, length: 30, ends_at: evening, bedtime: new Date(2027, 0, 1, 20, 30).toISOString(), screen_time_today: 70 };
+    for (const [tx, lang, no, word, at] of [
+      [en, { language: 'en', time_format: '24' }, 'no time open', 'locked', '20 of 30 min, until 17:30'],
+      [TEXTS.de, { language: 'de', time_format: '24' }, 'keine Zeit offen', 'gesperrt', '20 von 30 Min., bis 17:30'],
+    ]) {
+      const today = mount({ ...parentView([running, mia()]), nux: NUX }, { texts: tx, lang });
+      const card = cardOf(today, 'Alex');
+      const line = card.children.find((el) => el.className === 'dev').children[0];
+      // Time: symbol tablet, the words as label, the end of the time stays.
+      expect(line.children[0].getAttribute('aria-label')).toBe(tx.today.timeLeft);
+      expect(line.children[1].textContent).toBe(at);
+      // Locked: by symbol and word, in the line of the tablet.
+      expect(line.children[2].hidden).toBe(false);
+      expect(line.children[2].children[0].children[0].getAttribute('d')).toBe(SYMBOLS.lock);
+      expect(line.children[2].children[1].textContent).toBe(word);
+      // Round buttons with the child in the name, and the same as a title.
+      for (const el of buttons(line)) {
+        expect(el.getAttribute('aria-label')).toContain('Alex');
+        expect(el.title).toBe(el.getAttribute('aria-label'));
+      }
+      const [stopButton, lockButton] = buttons(line);
+      expect([stopButton.children[0].children[0], lockButton.children[0].children[0].children[0]].map((el) => el.getAttribute('d'))).toEqual([
+        SYMBOLS.stop,
+        SYMBOLS['lock-open-variant'],
+      ]);
+      // Facts: bedtime, then screen time, with the value as it is.
+      const facts = card.children.at(-1);
+      expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['20:30', '1 h 10 min'.replace('h', lang.language === 'de' ? 'Std.' : 'h').replace('min', lang.language === 'de' ? 'Min.' : 'min')]);
+      expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual([tx.today.bedtime, tx.today.screenTime]);
+      // Pocket money: the currency is in the label, not on the button.
+      const money = useOf(card, tx, 'usePocketMoney');
+      expect(words(money)).toMatch(/^0[.,]25$/);
+      expect(money.getAttribute('aria-label')).toContain('€');
+      expect(money.getAttribute('aria-label')).toContain('Alex');
+      // Nothing is running: no time open, in words.
+      const idle = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]), { texts: tx, lang });
+      expect(cardOf(idle, 'Alex').children.find((el) => el.className === 'dev').children[0].children[1].textContent).toBe(no);
+    }
+  });
+
+  it('writes unknown out for time left, screen time and bedtime, in both languages', () => {
+    const blank = { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null };
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      const today = mount(parentView([alex({ tablet: blank })]), { texts: tx, lang });
+      const card = cardOf(today, 'Alex');
+      const line = card.children.find((el) => el.className === 'dev').children[0];
+      expect(line.children[1].textContent).toBe(tx.today.unknown);
+      // Not locked is not known either: no word, no round button.
+      expect(line.children[2].hidden).toBe(true);
+      expect(card.children.at(-1).children.map((el) => el.children[1].textContent)).toEqual([tx.today.unknown, tx.today.unknown]);
+    }
+  });
+
+  it('keeps the note of Lock in the card while time runs, and lets the answer take its place', () => {
+    const today = mount(parentView([locked(false)]));
+    expect(lockNote(today, 'Alex').hidden).toBe(false);
+    expect(lockNote(today, 'Alex').textContent).toBe(en.today.lockEndsTime);
+    buttonNamed(today, 'Lock').click();
+    expect(lockNote(today, 'Alex').hidden).toBe(true);
+    expect(cardAnswer(today, 'Alex').textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
+  });
+
   it('lets another child be booked while a release waits, each answer in its own card', async () => {
     const today = mount(parentView([alex(), sam()]));
     buttonNamed(cardOf(today, 'Alex'), 'Tablet: 5 min').click();
@@ -1355,7 +1470,8 @@ describe('today: the view in a page', () => {
     // Each slider has an id, a label and a name of its own.
     expect(sliderOf(today, 'Alex').id).not.toBe(sliderOf(today, 'Sam').id);
     expect(sliderOf(today, 'Sam').getAttribute('aria-label')).toBe('Nuces to use for Sam');
-    expect(texts(cardOf(today, 'Sam'))).toContain('3 Nuces');
+    expect(texts(cardOf(today, 'Sam'))).toContain('3');
+    expect(sliderOf(today, 'Sam').getAttribute('aria-valuetext')).toBe('3 Nuces');
     // The view every minute.
     today.update(view(), en, 'en');
     expect([sliderOf(today, 'Alex').value, sliderOf(today, 'Sam').value]).toEqual(['5', '3']);
@@ -1437,9 +1553,8 @@ describe('today: the view in a page', () => {
       answers = [];
       const today = mount(parentView(), { texts: tx, lang });
       const card = cardOf(today, 'Alex');
-      const startsWith = (text) => buttons(card).find((el) => words(el).startsWith(text));
-      const tablet = startsWith(fill(tx.today.useTablet, { minutes: '' }));
-      const money = startsWith(fill(tx.today.usePocketMoney, { money: '' }));
+      const tablet = useOf(card, tx, 'useTablet');
+      const money = useOf(card, tx, 'usePocketMoney');
       tablet.click();
       answers[0].reject({ code: 'no_more_time', message: 'x' });
       await settle();
@@ -1454,7 +1569,7 @@ describe('today: the view in a page', () => {
       give.click();
       answers[1].resolve({ balance: 11 });
       await settle();
-      buttonNamed(card, words(money)).click();
+      money.click();
       buttonNamed(card, tx.today.confirmNo).click();
       expect(statuses(cardOf(today, 'Alex')).map((el) => el.textContent)).toEqual([tx.today.given, '', '']);
     }
@@ -1469,13 +1584,13 @@ describe('today: the view in a page', () => {
       const why = fill(tx.today.tabletNoTimeLeft, { name: 'Alex' });
       const note = [...spend.visible()].find((el) => el.textContent === why);
       expect(note).toBeDefined();
-      const tablet = buttons(spend).find((el) => words(el).startsWith(fill(tx.today.useTablet, { minutes: '' })));
+      const tablet = useOf(spend, tx, 'useTablet');
       expect(off(tablet)).toBe(true);
       expect(tablet.getAttribute('aria-describedby')).toBe(note.id);
       tablet.click();
       expect(calls).toEqual([]);
       // Pocket money still works, and is the filled button.
-      const money = buttons(spend).find((el) => words(el).startsWith(fill(tx.today.usePocketMoney, { money: '' })));
+      const money = useOf(spend, tx, 'usePocketMoney');
       expect(off(money)).toBe(false);
       expect(money.getAttribute('aria-describedby')).toBe('');
       expect(money.className).toBe('button main');
@@ -1524,14 +1639,14 @@ describe('today: the view in a page', () => {
       const slider = sliderOf(today, 'Alex');
       expect(slider.disabled).toBe(true);
       expect(slider.getAttribute('aria-valuetext')).toBe('0 Nuces');
-      expect(texts(spend)).toContain('0 Nuces');
+      expect(texts(spend)).toContain('0');
       const why = fill(en.today.nothingToUse, { name: 'Alex' });
       const note = [...spend.visible()].find((el) => el.textContent === why);
       expect(note).toBeDefined();
       // The note about the unknown time gives way to it.
       expect(texts(spend)).not.toContain(fill(en.today.tabletNoTimeLeft, { name: 'Alex' }));
       const uses = buttons(spend);
-      expect(uses.map(words)).toEqual(['Tablet: 5 min', 'Pocket money: €0.25']);
+      expect(uses.map(words)).toEqual(['5 min', '0.25']);
       expect(uses.every(off)).toBe(true);
       expect(uses.map((el) => el.getAttribute('aria-describedby'))).toEqual([note.id, note.id]);
       // No filled button where nothing can be had.
@@ -1584,26 +1699,47 @@ describe('today: the view in a page', () => {
     // Below the balance: the slider with its number, then a button per use.
     const spend = spendIn(today, 'Alex');
     const slider = spend.children[0];
-    expect(slider.className).toBe('slider');
+    expect(slider.className).toBe('slider line1');
     expect(slider.children.map((el) => el.tagName)).toEqual(['LABEL', 'INPUT', 'OUTPUT']);
-    expect(slider.children[2].textContent).toBe('1 Nux');
-    expect(buttons(spend).map(words)).toEqual(['Tablet: 5 min', 'Pocket money: €0.25']);
+    // Seen: the hazelnut and the number; read: the words of aria-valuetext.
+    const nut = slider.children[2];
+    expect(nut.className).toBe('nut');
+    expect(nut.children[0].children[0].getAttribute('d')).toBe(DRAWN.hazelnut?.d ?? SYMBOLS.hazelnut);
+    expect(nut.children[1].textContent).toBe('1');
+    expect(nut.getAttribute('aria-hidden')).toBe('true');
+    expect(slider.children[1].getAttribute('aria-valuetext')).toBe('1 Nux');
+    expect(slider.children[1].getAttribute('aria-label')).toBe('Nuces to use for Alex');
+    // The two uses beside each other: a symbol and the value, no words.
+    expect(spend.children[2].className).toBe('pair');
+    expect(buttons(spend).map(words)).toEqual(['5 min', '0.25']);
+    expect(buttons(spend).map((el) => el.children[0].children[0].children[0].getAttribute('d'))).toEqual([
+      SYMBOLS.tablet,
+      SYMBOLS.cash,
+    ]);
     expect(buttons(spend).map((el) => el.getAttribute('aria-label'))).toEqual([
       'Tablet time for Alex: 5 min',
       'Pocket money for Alex: €0.25',
     ]);
-    // Screen time and bedtime as small lines.
-    expect(texts(card)).toContain('Screen time today: 1 h 5 min');
-    expect(texts(card)).toContain('Bedtime: unknown');
+    // Bedtime and screen time in one line at the bottom: symbol and value,
+    // the words as label and title.
+    const facts = card.children.at(-1);
+    expect(facts.className).toBe('facts');
+    expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['unknown', '1 h 5 min']);
+    expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual(['Bedtime', 'Screen time today']);
+    expect(facts.children.map((el) => el.title)).toEqual(['Bedtime: unknown', 'Screen time today: 1 h 5 min']);
+    expect(facts.children.map((el) => el.children[0].children[0].children[0].getAttribute('d'))).toEqual([
+      DRAWN['weather-night']?.d ?? SYMBOLS['weather-night'],
+      DRAWN['chart-bar']?.d ?? SYMBOLS['chart-bar'],
+    ]);
     // The first use that can be had is the one filled button of the box.
     const main = shown.filter((el) => el.tagName === 'BUTTON' && el.className.includes('main'));
-    expect(main.map(words)).toEqual(['Tablet: 5 min']);
+    expect(main.map(nameOf)).toEqual(['Tablet time for Alex: 5 min']);
   });
 
   it('writes the line of the time after the symbol of a tablet, the bar empty while no release runs', () => {
     const at = (tablet) => alex({ tablet: { ...alex().tablet, ...tablet } });
     const lineOf = (today) => {
-      const left = cardOf(today, 'Alex').children.find((el) => el.className === 'left');
+      const left = cardOf(today, 'Alex').children.find((el) => el.className === 'dev');
       return left.hidden ? null : left.children[0];
     };
     const running = mount(parentView([at({ time_left: 20, length: 30 })]), { lang: { language: 'en', time_format: '24' } });
@@ -1612,10 +1748,10 @@ describe('today: the view in a page', () => {
     expect(mark.children[0].children[0].getAttribute('d')).toBe(SYMBOLS.tablet);
     expect(mark.getAttribute('role')).toBe('img');
     expect(mark.getAttribute('aria-label')).toBe('Time left');
-    expect(words.textContent).toMatch(/^20 of 30 min left, until \d\d:\d\d$/);
+    expect(words.textContent).toMatch(/^20 of 30 min, until \d\d:\d\d$/);
     expect([...cardOf(running, 'Alex').visible()].some((el) => el.className === 'bar')).toBe(true);
     for (const [tablet, text, bar] of [
-      [{ time_left: 0, ends_at: null }, 'No time released', '0%'],
+      [{ time_left: 0, ends_at: null }, 'no time open', '0%'],
       [{ time_left: 25, ends_at: null }, '25 min left of the daily limit', '0%'],
       [{ time_left: null, ends_at: null }, 'unknown', null],
     ]) {
@@ -1625,20 +1761,23 @@ describe('today: the view in a page', () => {
       expect(drawn?.children[0].style.width ?? null).toBe(bar);
     }
     // No tablet, no line.
-    expect(cardOf(mount(parentView([mia()])), 'Mia').children.find((el) => el.className === 'left').hidden).toBe(true);
+    expect(cardOf(mount(parentView([mia()])), 'Mia').children.find((el) => el.className === 'dev').hidden).toBe(true);
   });
 
-  it('draws Lock with a closed lock and Unlock with an open one', () => {
+  it('draws Lock with a closed lock and Unlock with an open one, as round buttons', () => {
     for (const [state, word, name] of [[false, 'Lock', 'lock'], [true, 'Unlock', 'lock-open-variant']]) {
       const today = mount(parentView([locked(state)]));
       const lock = buttonNamed(today, word);
-      const [mark, text] = lock.children;
-      expect(mark.children[0].children[0].getAttribute('d')).toBe(SYMBOLS[name]);
-      expect(words(text)).toBe(word);
+      expect(lock.children).toHaveLength(1);
+      expect(lock.children[0].children[0].children[0].getAttribute('d')).toBe(SYMBOLS[name]);
+      expect(lock.title).toBe(`${word} the tablet of Alex`);
+      expect(words(lock)).toBe('');
     }
-    // The symbol follows a change of the lock.
+    // The symbol follows a change of the lock, in the same button.
     const today = mount(parentView([locked(false)]));
+    const before = buttonNamed(today, 'Lock');
     today.update(parentView([locked(true)]), en, 'en');
+    expect(buttonNamed(today, 'Unlock')).toBe(before);
     expect(buttonNamed(today, 'Unlock').children[0].children[0].children[0].getAttribute('d')).toBe(
       SYMBOLS['lock-open-variant'],
     );
@@ -1650,8 +1789,8 @@ describe('today: the view in a page', () => {
     // What stands above the buttons takes the free part; the buttons are last.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView([locked(false)])), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'left', 'lines', 'said', 'actions']);
-    expect(card.children.at(-1).children.map(words)).toEqual(['Stop tablet', 'Lock']);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts']);
+    expect(card.children.at(-1).className).toBe('facts');
   });
 
   it('puts the note of Lock above the buttons, in the free part of the box', () => {
@@ -1662,12 +1801,13 @@ describe('today: the view in a page', () => {
     const card = cardOf(today, 'Alex');
     const said = card.children.findIndex((el) => el.className === 'said');
     expect(lockNote(today, 'Alex').hidden).toBe(false);
-    expect(card.children[said + 1].children).toContain(buttonNamed(today, 'Lock'));
+    // The line of facts is the last thing in the box.
+    expect(card.children[said + 1].className).toBe('facts');
   });
 
   it('lets the buttons of a box wrap onto two lines, never a word inside a button (#62)', () => {
     // Seen in a browser: "Einset/zen" at 320, 900, 1100 and 1200 px.
-    expect(STYLE).toMatch(/\.child > \.actions\s*{[^}]*flex-wrap:\s*wrap;/);
+    expect(STYLE).toMatch(/\.dev-line\s*{[^}]*flex-wrap:\s*wrap;/);
     expect(STYLE).not.toMatch(/flex-wrap:\s*nowrap/);
     const button = STYLE.match(/\n\.actions \.button\s*{([^}]*)}/)[1];
     expect(button).toMatch(/overflow-wrap:\s*normal;/);
@@ -1676,7 +1816,12 @@ describe('today: the view in a page', () => {
     expect(button).not.toMatch(/min-width/);
     expect(DESIGN).toMatch(/\.actions \{ display: flex; flex-wrap: wrap;/);
     // The row of the uses is an .actions row too, so it wraps the same way.
-    expect(spendIn(mount(parentView()), 'Alex').children[2].className).toBe('actions');
+    const today = mount(parentView());
+    expect(spendIn(today, 'Alex').children[3].className).toBe('confirm');
+    expect(spendIn(today, 'Alex').children[3].children[1].className).toBe('actions');
+    // The two uses are a pair of equal columns that cannot be wider than the box.
+    expect(STYLE).toMatch(/\.pair\s*{\s*display:\s*grid;\s*grid-template-columns:\s*1fr 1fr;/);
+    expect(STYLE).toMatch(/\.pair \.button\s*{[^}]*min-width:\s*0;/);
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
     expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.child-row > h3']);
@@ -1684,8 +1829,9 @@ describe('today: the view in a page', () => {
   });
 
   it('gives the slider the room its number leaves, and every button of a card the width of its words', () => {
-    expect(STYLE).toMatch(/\.slider\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;/);
-    expect(STYLE).toMatch(/\.slider \.value\s*{\s*white-space:\s*nowrap;/);
+    expect(STYLE).toMatch(/\.line1\s*{\s*display:\s*flex;\s*align-items:\s*center;\s*gap:\s*8px;\s*min-height:\s*44px;/);
+    expect(STYLE).toMatch(/\.slider input\s*{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/);
+    expect(STYLE).toMatch(/\.nut\s*{[^}]*min-width:\s*46px;[^}]*white-space:\s*nowrap;/);
     expect(STYLE).toMatch(/\.rules > \.actions \.button,\n\.child \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
     expect(STYLE).toMatch(/\.spend\s*{[^}]*min-width:\s*0;/);
   });
@@ -1731,44 +1877,45 @@ describe('today: the view in a page', () => {
     expect(check).toContain(encodeURIComponent(SYMBOLS.check));
   });
 
-  it('says on a busy button what is going on, in every language, as wide as what it says now', async () => {
-    expect(en.today.working).toEqual({
-      lock: 'Locking',
-      unlock: 'Unlocking',
-      release: 'Releasing',
-      stop: 'Stopping',
-      pay_out: 'Paying out',
-    });
+  it('says on a busy use button what is going on, in every language, and turns a round one', async () => {
+    expect(en.today.working).toEqual({ release: 'Releasing', pay_out: 'Paying out' });
     expect(en.rules.saveWorking).toBe('Saving');
     for (const tx of Object.values(TEXTS)) {
-      expect(Object.keys(tx.today.working).sort()).toEqual(['lock', 'pay_out', 'release', 'stop', 'unlock']);
+      expect(Object.keys(tx.today.working).sort()).toEqual(['pay_out', 'release']);
       for (const text of [...Object.values(tx.today.working), tx.rules.saveWorking]) expect(text).toBeTruthy();
     }
+    // Round buttons have no words at all: they turn, and the answer line speaks.
     const today = mount(parentView([locked(false)]));
     const lock = buttonNamed(today, 'Lock');
-    // Both words are in the button from the start; only the one shown takes
-    // room and is read out.
-    const [, layers] = lock.children;
-    expect(layers.children.map((el) => el.textContent)).toEqual(['Lock', 'Locking']);
-    expect(layers.children.map((el) => el.getAttribute('aria-hidden'))).toEqual(['false', 'true']);
+    expect(lock.children.map((el) => el.className)).toEqual(['what']);
+    expect(lock.dataset.busy).toBe('false');
     lock.click();
-    expect(words(lock)).toBe('Locking');
-    expect(layers.className).toBe('words running');
+    expect(lock.dataset.busy).toBe('true');
+    expect(status(today).textContent).toBe(fill(en.today.locking, { name: 'Alex' }));
     answers[0].resolve({ locked: false });
     await settle();
-    expect(words(lock)).toBe('Lock');
+    expect(lock.dataset.busy).toBe('false');
 
-    for (const [name, busy, answer] of [
-      ['Tablet: 5 min', 'Releasing', { minutes: 5, ends_at: ENDS, time_left: 30, balance: 9 }],
-      ['Stop tablet', 'Stopping', { stopped: true }],
-    ]) {
-      const el = buttonNamed(today, name);
-      el.click();
-      expect(words(el)).toBe(busy);
-      answers.at(-1).resolve(answer);
-      await settle();
-      expect(words(el)).toBe(name);
-    }
+    const stop = buttonNamed(today, 'Stop tablet');
+    stop.click();
+    expect(stop.dataset.busy).toBe('true');
+    expect(status(today).textContent).toBe(fill(en.today.stopping, { name: 'Alex' }));
+    answers.at(-1).resolve({ stopped: true });
+    await settle();
+    expect(stop.dataset.busy).toBe('false');
+
+    // Both words are in a use button from the start; only the one shown takes
+    // room and is read out.
+    const release = buttonNamed(today, 'Tablet: 5 min');
+    const layers = release.children[1];
+    expect(layers.children.map((el) => el.textContent)).toEqual(['5 min', 'Releasing']);
+    expect(layers.children.map((el) => el.getAttribute('aria-hidden'))).toEqual(['false', 'true']);
+    release.click();
+    expect(words(release)).toBe('Releasing');
+    expect(layers.className).toBe('words running');
+    answers.at(-1).resolve({ minutes: 5, ends_at: ENDS, time_left: 30, balance: 9 });
+    await settle();
+    expect(words(release)).toBe('5 min');
     const money = buttonNamed(today, 'Pocket money: €0.25');
     money.click();
     buttonNamed(today, 'Pay out').click();
@@ -1790,7 +1937,7 @@ describe('today: the view in a page', () => {
     const still = alex({ balance: 0, tablet: { ...alex().tablet, locked: false, ends_at: null } });
     const today = mount({ ...parentView([still, mia()]), rules: { tablet: false, pocket_money: false } });
     expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
-    expect(buttons(today).some((el) => /^(Tablet|Pocket money)/.test(words(el)))).toBe(false);
+    expect(buttons(today).some((el) => /^(Tablet time|Pocket money) for/.test(nameOf(el)))).toBe(false);
     expect(texts(today.root)).not.toContain(fill(en.today.nothingToUse, { name: 'Alex' }));
     // Mia has no tablet: with pocket money off she has no use left either.
     expect(spendIn(mount({ ...parentView([mia()]), rules: { pocket_money: false } }), 'Mia').hidden).toBe(true);
@@ -1804,8 +1951,8 @@ describe('today: the view in a page', () => {
     expect(buttons(cardOf(today, 'Alex')).map(nameOf)).toEqual([
       'Take 1 Nux from Alex',
       'Give Alex 1 Nux',
-      'Stop tablet',
-      'Lock',
+      'Stop the tablet of Alex',
+      'Lock the tablet of Alex',
     ]);
     buttonNamed(today, 'Stop tablet').click();
     expect(calls.at(-1)).toEqual({ type: 'lares/stop_tablet', child: 'alex' });
@@ -1834,7 +1981,7 @@ describe('today: the view in a page', () => {
     const bar = [...cardOf(idle, 'Alex').visible()].find((el) => el.className === 'bar');
     expect(bar.children[0].style.width).toBe('0%');
     // Never the bar alone: the line of the time stands above it.
-    expect(texts(cardOf(idle, 'Alex'))).toContain('No time released');
+    expect(texts(cardOf(idle, 'Alex'))).toContain('no time open');
   });
 
   it('draws the slider of design.js, filled up to the thumb', () => {
