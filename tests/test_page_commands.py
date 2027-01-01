@@ -125,6 +125,7 @@ async def test_a_parent_sees_everything_and_the_parents(
     answer = await _send(client, type="lares/family")
     assert answer["success"]
     assert answer["result"] == {
+        "access": "parent",
         "parent": True,
         "children": _all_children(),
         "nux": NUX,
@@ -135,19 +136,61 @@ async def test_a_parent_sees_everything_and_the_parents(
     _assert_no_user_id(hass, answer)
 
 
-@pytest.mark.parametrize("who", ["admin", "wall"])
-async def test_anybody_else_sees_all_children_and_no_parents(
-    hass: HomeAssistant, entry, users: Users, wall: MockUser, connect, who: str
+@pytest.mark.parametrize(("who", "admin"), [("admin", True), ("wall", False)])
+async def test_anybody_else_gets_nothing_about_the_family(
+    hass: HomeAssistant,
+    entry,
+    users: Users,
+    wall: MockUser,
+    connect,
+    who: str,
+    admin: bool,
 ) -> None:
     client = await connect(None if who == "admin" else wall)
     answer = await _send(client, type="lares/family")
     assert answer["result"] == {
+        "access": "none",
         "parent": False,
-        "children": _all_children(),
-        "nux": NUX,
-        "rules": RULES,
+        "children": [],
+        "admin": admin,
     }
+    for name in ("Alex", "Sam", "Mia", "Robin", "Kim"):
+        assert name not in repr(answer)
     _assert_no_user_id(hass, answer)
+
+
+@pytest.mark.parametrize("who", ["admin", "wall"])
+@pytest.mark.parametrize(
+    "msg",
+    [
+        {"type": "lares/bookings"},
+        {"type": "lares/week", "first_day": 1},
+        {"type": "lares/apps"},
+        {"type": "lares/setup"},
+        {"type": "lares/book", "child": "alex", "use": "give", "nuces": 1},
+    ],
+)
+async def test_anybody_else_is_refused_the_other_commands(
+    hass: HomeAssistant, entry, wall: MockUser, connect, who: str, msg: dict
+) -> None:
+    client = await connect(None if who == "admin" else wall)
+    answer = await _send(client, **msg)
+    assert not answer["success"]
+    assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_a_child_asking_for_bookings_is_not_refused(
+    entry, users: Users, connect
+) -> None:
+    client = await connect(users.alex)
+    answer = await _send(client, type="lares/bookings")
+    assert answer["success"]
+
+
+async def test_the_balance_sensors_are_unchanged(hass: HomeAssistant, entry) -> None:
+    # Sensors are not the page: they keep one state per child.
+    balances = sorted(s.state for s in hass.states.async_all("sensor"))
+    assert balances == ["0", "0", "10"]
 
 
 async def test_a_child_sees_only_itself_in_its_own_colour(
@@ -156,6 +199,7 @@ async def test_a_child_sees_only_itself_in_its_own_colour(
     client = await connect(users.sam)
     answer = await _send(client, type="lares/family")
     assert answer["result"] == {
+        "access": "child",
         "parent": False,
         "children": [{"id": "sam", "name": "Sam", "balance": 0, "color": 1, **DAY}],
         "nux": NUX,
@@ -321,14 +365,24 @@ async def test_a_parent_who_stops_being_one_gets_the_new_view(
     assert await _event(client, sub) is None
     view = await _event(client, sub)
     assert view == {
+        "access": "none",
         "parent": False,
-        "children": _all_children(),
-        "nux": NUX,
-        "rules": RULES,
+        "children": [],
+        "admin": False,
     }
 
     answer = await _send(client, type="lares/book", child="alex", use="give", nuces=1)
     assert answer["error"]["code"] == "unauthorized"
+
+    # And back: the same user becomes a parent again.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_PARENTS: [users.robin.id, users.kim.id]}
+    )
+    await hass.async_block_till_done()
+    assert await _event(client, sub) is None
+    view = await _event(client, sub)
+    assert view["access"] == "parent"
+    assert view["children"] == _all_children()
 
 
 async def test_a_child_who_stops_being_one_gets_the_new_view(
@@ -345,7 +399,8 @@ async def test_a_child_who_stops_being_one_gets_the_new_view(
     await hass.async_block_till_done()
     assert await _event(client, sub) is None
     view = await _event(client, sub)
-    assert [c["id"] for c in view["children"]] == ["alex", "sam", "mia"]
+    assert view["access"] == "none"
+    assert view["children"] == []
 
 
 async def test_a_removed_entry_leaves_no_view(

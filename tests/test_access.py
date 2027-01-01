@@ -63,14 +63,21 @@ def test_anybody_else(family: Family, user_id: str) -> None:
     # Being an administrator alone does not make anybody a parent.
     assert not family.is_parent(user_id)
     assert family.child_of(user_id) is None
-    assert _names(family.visible_children(user_id)) == ["Alex", "Sam"]
+    assert family.access(user_id) == "none"
+    assert family.visible_children(user_id) == []
 
 
 def test_no_user(family: Family) -> None:
     assert not family.is_parent(None)
     # Sam has no user: a call without one must not become Sam.
     assert family.child_of(None) is None
-    assert _names(family.visible_children(None)) == ["Alex", "Sam"]
+    assert family.access(None) == "none"
+    assert family.visible_children(None) == []
+
+
+def test_access(family: Family) -> None:
+    assert family.access(ROBIN) == "parent"
+    assert family.access(ALEX) == "child"
 
 
 def test_other_subentry_types_are_no_children(hass: HomeAssistant) -> None:
