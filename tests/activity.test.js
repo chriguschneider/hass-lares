@@ -502,6 +502,21 @@ describe('activity: the view in a page', () => {
   };
   const order = (view) => view.root.children.filter((el) => !el.hidden).map((el) => el.className);
 
+  it('falls back to all children when the chosen child is removed, in state and memory', async () => {
+    const memory = { activity: { filter: 'sam' } };
+    const view = mount(memory);
+    expect(calls.find((c) => c.type === 'lares/bookings').child).toBe('sam');
+    await load(view);
+    calls.length = 0;
+    answers.length = 0;
+    view.update({ ...VIEW, children: [CHILDREN[0]] }, en, 'en', true, 1);
+    expect(view._state.filter).toBe('');
+    expect(memory.activity.filter).toBe('');
+    const [bookings] = calls.filter((c) => c.type === 'lares/bookings');
+    expect(bookings).toBeDefined();
+    expect(bookings.child).toBeUndefined();
+  });
+
   it('puts the chips over the full width, the bookings in two thirds and the week in one', async () => {
     const view = mount();
     await load(view);

@@ -232,6 +232,23 @@ describe('rules: the view', () => {
   };
   const save = (rules) => [...rules.root.visible()].find((el) => el.tagName === 'BUTTON' && wordsOf(el) === 'Save');
 
+  it('matches the draft to the children of a new view and keeps what is typed', async () => {
+    const rules = mount();
+    const [minutes, , , alex] = inputs(rules.root);
+    type(minutes, '8');
+    type(alex, '4');
+    // Sam is removed, Mia is new.
+    const mia = { id: 'mia', name: 'Mia', color: 2, balance: 0, nuces_per_day: 3 };
+    rules.update(view({ children: [CHILDREN[0], mia] }), en, 'en');
+    expect(rules._state.draft.nuces).toEqual({ alex: '4', mia: '3' });
+    expect(rules._state.draft.minutes).toBe('8');
+    expect(inputs(rules.root).map((i) => i.value)).toContain('3');
+    save(rules).click();
+    await Promise.resolve();
+    expect(calls[0].nuces_per_day).toEqual({ alex: 4, mia: 3 });
+    expect(calls[0].minutes).toBe(8);
+  });
+
   it('sends what a parent changed, then shows the stored values again', async () => {
     const rules = mount();
     const [minutes, , limit, alex] = inputs(rules.root);

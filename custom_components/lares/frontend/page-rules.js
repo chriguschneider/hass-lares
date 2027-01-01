@@ -324,7 +324,22 @@ export class RulesView {
     this._view = view;
     this._texts = texts;
     this._locale = locale;
+    this._matchDraft(view);
     this._render();
+  }
+
+  // A new view may have other children than the draft: the gone ones go, the
+  // new ones come with their stored value, everything typed stays.
+  _matchDraft(view) {
+    const draft = this._state.draft;
+    if (!draft || !view) return;
+    const saved = draftOf(view).nuces;
+    const nuces = {};
+    for (const id of Object.keys(saved)) nuces[id] = id in draft.nuces ? draft.nuces[id] : saved[id];
+    const same =
+      Object.keys(nuces).length === Object.keys(draft.nuces).length &&
+      Object.keys(nuces).every((id) => id in draft.nuces);
+    if (!same) this._state = { ...this._state, draft: { ...draft, nuces } };
   }
 
   _draft() {

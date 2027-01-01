@@ -215,18 +215,14 @@ def test_release_zip_carries_the_frontend() -> None:
     # exactly its tracked files: frontend/ cannot go missing.
     assert 'zip -r -X "$GITHUB_WORKSPACE/lares.zip" .' in release
     assert "git ls-files" in release
-    for name in (
-        PAGE_FILENAME,
-        ICONS_FILENAME,
-        "page-today.js",
-        "page-activity.js",
+    # The files come from the folder, so a new module cannot be forgotten.
+    names = {p.name for p in FRONTEND_DIR.iterdir() if p.is_file()}
+    assert {PAGE_FILENAME, ICONS_FILENAME, "page-today.js", "icon.svg"} <= names
+    assert {n for n in names if n.endswith(".js")} >= {
+        "page-rules.js",
+        "page-setup.js",
         "design.js",
-        "symbols.js",
-        "style.js",
-        "texts.js",
-        "icon.svg",
-    ):
-        assert (FRONTEND_DIR / name).is_file(), name
+    }
 
 
 def test_the_symbols_are_those_of_the_frontend() -> None:

@@ -150,6 +150,56 @@ describe('tabs scroll on their own', () => {
   });
 });
 
+describe('setup through a reload', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const mount = (path) => {
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
+    page.connectedCallback();
+    page.route = { prefix: '/lares', path };
+    return page;
+  };
+
+  it('keeps a parent on Setup while the view is null, and shows its tab', () => {
+    const page = mount('/setup');
+    page._view = { parent: true, children: [] };
+    page._update();
+    page._view = null;
+    page._update();
+    expect(page._tab).toBe('setup');
+    expect(page._content.dataset.tab).toBe('setup');
+    expect(page._tabs.setup.button.hidden).toBe(false);
+    page._view = { parent: true, children: [] };
+    page._update();
+    expect(page._tab).toBe('setup');
+    page.disconnectedCallback();
+  });
+
+  it('still leads a user who is no parent to Today', () => {
+    const page = mount('/setup');
+    const replaced = [];
+    vi.stubGlobal('history', { state: null, replaceState: (...args) => replaced.push(args) });
+    vi.stubGlobal('dispatchEvent', () => true);
+    page._view = { parent: false, children: [] };
+    try {
+      page._update();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(replaced.at(-1)[2]).toBe('/lares/today');
+    expect(page._tab).toBe('today');
+    expect(page._tabs.setup.button.hidden).toBe(true);
+    page.disconnectedCallback();
+  });
+});
+
 describe('keyboard', () => {
   it('moves with the arrow keys and wraps around', () => {
     expect(nextTab('today', 'ArrowRight')).toBe('activity');
@@ -254,7 +304,12 @@ describe('style', () => {
 
   it('takes every colour from the theme, for light and dark', () => {
     expect(STYLE).not.toMatch(FIXED);
-    for (const name of ['lares-page.js', 'page-activity.js', 'page-rules.js', 'symbols.js', 'texts.js']) {
+    // Every module of the folder but the two that hold colours on purpose.
+    const modules = readdirSync(new URL(`../${FRONTEND}`, import.meta.url)).filter(
+      (name) => name.endsWith('.js') && !['design.js', 'style.js', 'page-today.js'].includes(name),
+    );
+    expect(modules).toContain('page-rules.js');
+    for (const name of modules) {
       expect(read(`${FRONTEND}/${name}`), name).not.toMatch(FIXED);
     }
     // page-today.js holds exactly the ten colours for people and no other.
@@ -401,11 +456,12 @@ describe('today: texts and numbers', () => {
   });
 
   it('names every reason of the server in both languages', () => {
+    // The reasons come from strings.json, so a new one cannot be forgotten;
+    // no_child is the error of a service call, the page never asks for it.
+    const strings = JSON.parse(read('custom_components/lares/strings.json'));
     const codes = [
-      'connection_lost', 'not_loaded', 'unauthorized', 'not_found', 'not_enough_nuces', 'no_tablet',
-      'release_running', 'time_left_unknown', 'tablet_refused', 'tablet_locked',
-      'no_more_time', 'time_given_not_booked', 'lock_unknown', 'lock_not_confirmed',
-      'limit_unknown', 'unlock_in_bedtime', 'limit_not_set', 'maybe_open',
+      'connection_lost', 'unauthorized', 'not_found',
+      ...Object.keys(strings.exceptions).filter((code) => code !== 'no_child'),
     ];
     for (const texts of Object.values(TEXTS)) {
       for (const code of codes) expect(errorText(code, texts)).not.toBe(texts.errors.other);

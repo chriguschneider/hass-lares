@@ -503,6 +503,12 @@ export class ActivityView {
     this._locale = locale;
     this._firstDay = firstDay;
     this._active = active;
+    // A removed child cannot be asked for: back to all, in state and memory.
+    const children = view?.children ?? [];
+    if (children.length && this._state.filter !== ALL_CHILDREN && !children.some((c) => c.id === this._state.filter)) {
+      this._memory.activity = { filter: ALL_CHILDREN };
+      this._state = { ...this._state, filter: ALL_CHILDREN, bookings: undefined };
+    }
     this._render();
     // Loaded only while the tab is open, and again after every change of the
     // view: a booking made on Today, or by a parent elsewhere, shows up.

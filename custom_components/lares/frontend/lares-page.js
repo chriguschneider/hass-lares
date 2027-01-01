@@ -60,8 +60,9 @@ export function pathForTab(prefix, tab) {
  * The tabs this user sees. Setup is for parents only, as the server says in
  * the view; while the view is not there yet it is not shown either.
  */
-export function visibleTabs(view) {
-  return TABS.filter((tab) => tab !== 'setup' || view?.parent === true);
+export function visibleTabs(view, open = null) {
+  // While Lares reloads the view is null for a moment: the open Setup stays.
+  return TABS.filter((tab) => tab !== 'setup' || view?.parent === true || (view === null && open === 'setup'));
 }
 
 /** The tab a key moves to from tab (WAI-ARIA tabs pattern), or null. */
@@ -251,7 +252,7 @@ export class LaresPage extends Base {
       this._tablist.append(button);
     }
     this._tablist.addEventListener('keydown', (event) => {
-      const tab = nextTab(this._tab, event.key, visibleTabs(this._view));
+      const tab = nextTab(this._tab, event.key, visibleTabs(this._view, this._tab));
       if (!tab) return;
       event.preventDefault();
       this._open(tab, true);
@@ -278,8 +279,9 @@ export class LaresPage extends Base {
     const texts = textsFor(this._language);
     let tab = this._tab ?? DEFAULT_TAB;
     // A tab the user may not see is not there: its address leads to Today.
-    // Not before the first view: a parent's bookmark must survive a reload.
-    if (this._view !== undefined && !visibleTabs(this._view).includes(tab)) {
+    // Only when a view is there and says so: before the first view and while
+    // Lares reloads (null) a parent's bookmark must survive.
+    if (this._view && !visibleTabs(this._view).includes(tab)) {
       tab = DEFAULT_TAB;
       this._tab = tab;
       navigate(pathForTab(this._route?.prefix, tab), true);
@@ -311,7 +313,7 @@ export class LaresPage extends Base {
 
     // A number on a tab is the number of entries under Needs you.
     const needs = this._today.needsCount;
-    const shown = visibleTabs(this._view);
+    const shown = visibleTabs(this._view, tab);
     for (const name of TABS) {
       const { button, word, count } = this._tabs[name];
       button.hidden = !shown.includes(name);
