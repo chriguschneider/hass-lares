@@ -7,7 +7,7 @@ DOMAIN = "lares"
 # entry is unloaded; open pages listen for it.
 SIGNAL_FAMILY_CHANGED = f"{DOMAIN}_family_changed"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
-VERSION = "0.0.1"
+VERSION = "0.1.0-beta.1"
 
 # Options (Settings -> Devices & services -> Lares -> Configure): the Home
 # Assistant users who are parents (ADR-0004).
