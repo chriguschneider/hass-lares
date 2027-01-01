@@ -6,6 +6,7 @@ import { DESIGN } from '../custom_components/lares/frontend/design.js';
 import {
   DEFAULT_TAB,
   ICON_URL,
+  LaresPage,
   PAGE_PREFIX,
   PAGE_TAG,
   PAGE_VERSION,
@@ -111,6 +112,30 @@ describe('tabs and addresses', () => {
       expect(tabFromPath(path.slice('/lares'.length))).toBe(tab);
     }
     expect(pathForTab(undefined, 'rules')).toBe('/lares/rules');
+  });
+});
+
+describe('tabs scroll on their own', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  it('starts a new tab at its top, and keeps the place within a tab', () => {
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.connectedCallback();
+    page.route = { prefix: '/lares', path: '/today' };
+    const content = page._content;
+    content.scrollTop = 800;
+    page.narrow = true;
+    expect(content.scrollTop).toBe(800);
+    page.route = { prefix: '/lares', path: '/rules' };
+    expect(content.scrollTop).toBe(0);
+    expect(content.dataset.tab).toBe('rules');
+    page.disconnectedCallback();
   });
 });
 
@@ -266,8 +291,20 @@ describe('style', () => {
     // only the content scrolls.
     expect(DESIGN).toMatch(/\.narrow \.frame \{ grid-template: "brand" auto "content" 1fr "tabs" auto/);
     expect(DESIGN).toMatch(/\.content \{\s*grid-area: content; overflow: auto;/);
-    expect(STYLE).toMatch(/:host\s*{[^}]*height:\s*100%/);
     expect(STYLE).toMatch(/\.design\s*{[^}]*height:\s*100%/);
+  });
+
+  it('is as high as the window, not as its content', () => {
+    // Seen in a browser: ha-panel-custom has no height, so 100% let the whole
+    // document scroll, and the bar of a phone lay below the content.
+    const host = STYLE.match(/:host\s*{([^}]*)}/)[1];
+    expect(host).not.toMatch(/height:\s*100%/);
+    // dvh last, so it wins where it is known; vh for browsers without it.
+    expect([...host.matchAll(/height:\s*([^;]+);/g)].map((m) => m[1].trim())).toEqual(['100vh', '100dvh']);
+  });
+
+  it('keeps an answer line clear of the edge when it is scrolled into view', () => {
+    expect(STYLE).toMatch(/\.answer\s*{[^}]*scroll-margin-bottom:/);
   });
 });
 
@@ -626,7 +663,7 @@ describe('today: the view in a page', () => {
   });
 
   let led;
-  const mount = (view, { memory = {}, narrow = false, since = null } = {}) => {
+  const mount = (view, { memory = {}, narrow = false, since = null, texts = en, lang = 'en' } = {}) => {
     const container = new FakeElement('section');
     const today = new TodayView(
       container,
@@ -636,7 +673,7 @@ describe('today: the view in a page', () => {
       },
       { memory, navigate: (action) => led.push(action), icon: '/icon.svg' },
     );
-    today.update(view, en, 'en', { narrow, since });
+    today.update(view, texts, lang, { narrow, since });
     return today;
   };
   const buttons = (today) => [...today.root.visible()].filter((el) => el.tagName === 'BUTTON');
@@ -882,6 +919,89 @@ describe('today: the view in a page', () => {
     buttonNamed(today, 'Pocket money: €0.25').click();
     expect(buttonNamed(today, 'Pay out')).toBeDefined();
     expect(statuses(panelOf(today)).map((el) => el.textContent)).toEqual(['']);
+  });
+
+  it('brings no old answer back after Cancel, in both languages', async () => {
+    // Seen in a browser: the old answer was hidden under the question and
+    // stood there again after Cancel.
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      answers = [];
+      const today = mount(parentView(), { texts: tx, lang });
+      const startsWith = (text) => buttons(today).find((el) => el.textContent.startsWith(text));
+      const tablet = startsWith(fill(tx.today.useTablet, { minutes: '' }));
+      const money = startsWith(fill(tx.today.usePocketMoney, { money: '' }));
+      tablet.click();
+      answers[0].reject({ code: 'no_more_time', message: 'x' });
+      await settle();
+      expect(status(today).dataset.tone).toBe('error');
+      money.click();
+      buttonNamed(today, tx.today.confirmNo).click();
+      expect(statuses(panelOf(today)).map((el) => el.textContent)).toEqual(['']);
+      // The answer of a card is not the panel's, and stays.
+      const give = buttons(today).find((el) => el.textContent === '+');
+      give.click();
+      answers[1].resolve({ balance: 11 });
+      await settle();
+      buttonNamed(today, money.textContent).click();
+      buttonNamed(today, tx.today.confirmNo).click();
+      expect(statuses(cardOf(today, 'Alex')).map((el) => el.textContent)).toEqual([fill(tx.today.booked, { name: 'Alex', balance: fill(tx.today.nuxOther, { n: 11 }) })]);
+    }
+  });
+
+  it('offers no tablet time without a known time left, and says why, in both languages', () => {
+    // Needs you says no tablet time can be released: the card must agree.
+    const blank = { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null };
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      const today = mount(parentView([alex({ tablet: blank })]), { texts: tx, lang });
+      const panel = panelOf(today);
+      const why = fill(tx.today.tabletNoTimeLeft, { name: 'Alex' });
+      const note = [...panel.visible()].find((el) => el.textContent === why);
+      expect(note).toBeDefined();
+      const tablet = buttons(today).find((el) => el.textContent.startsWith(fill(tx.today.useTablet, { minutes: '' })));
+      expect(off(tablet)).toBe(true);
+      expect(tablet.getAttribute('aria-describedby')).toBe(note.id);
+      tablet.click();
+      expect(calls).toEqual([]);
+      // Pocket money still works, and is the filled button.
+      const money = buttons(today).find((el) => el.textContent.startsWith(fill(tx.today.usePocketMoney, { money: '' })));
+      expect(off(money)).toBe(false);
+      expect(money.className).toBe('button main');
+      expect(tablet.className).toBe('button');
+      // Needs you names the tablet, and says the same as the note.
+      expect(tx.today.noValuesWhy).not.toMatch(/nothing can be released|kann nichts freigegeben/i);
+      expect(texts(today.root.children.find((el) => el.className === 'box needs'))).toContain(tx.today.noValuesWhy);
+    }
+  });
+
+  it('offers tablet time again once the time left is known', () => {
+    const today = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]));
+    const tablet = buttonNamed(today, 'Tablet: 5 min');
+    expect(off(tablet)).toBe(false);
+    expect(tablet.getAttribute('aria-describedby')).toBe('');
+    expect([...panelOf(today).visible()].some((el) => el.textContent === fill(en.today.tabletNoTimeLeft, { name: 'Alex' }))).toBe(false);
+  });
+
+  it('scrolls the answer line into view after pressing, also right above the bar', async () => {
+    const today = mount(parentView(), { narrow: true });
+    buttonNamed(today, 'Tablet: 5 min').click();
+    const [line] = statuses(panelOf(today));
+    expect(globalThis.document.scrolledTo).toEqual([{ el: line, options: { block: 'nearest' } }]);
+    answers[0].resolve({ minutes: 5, ends_at: null, time_left: 30, balance: 9 });
+    await settle();
+    expect(globalThis.document.scrolledTo.at(-1).el).toBe(line);
+    // A button of a card: the answer line of that card.
+    buttons(today).filter((el) => el.textContent === '+')[1].click();
+    expect(globalThis.document.scrolledTo.at(-1).el).toBe(cardOf(today, 'Mia').children.at(-1));
+  });
+
+  it('scrolls nothing when Today is not shown', async () => {
+    const today = mount(parentView());
+    const give = buttons(today).find((el) => el.textContent === '+');
+    today.root.hidden = true;
+    give.click();
+    answers[0].resolve({ balance: 11 });
+    await settle();
+    expect(globalThis.document.scrolledTo).toBeUndefined();
   });
 
   it('shows no use buttons without Nuces', () => {

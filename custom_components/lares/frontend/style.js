@@ -4,11 +4,15 @@
 // than the screen, so a phone 320 px wide does not scroll sideways.
 
 export const STYLE = `
-/* The page fills the panel: the frame scrolls its content, so the bar at
-   the bottom of a narrow screen never covers the end of the page. */
+/* The page is as high as the window, and only the content scrolls: head and
+   tabs stay, and the bar at the bottom of a narrow screen stays at the
+   bottom. ha-panel-custom has no height, so 100% would be the height of the
+   content (docs/upstream.md); dvh follows the bar of a phone's browser, vh
+   is for browsers without it. */
 :host {
   display: block;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
 }
 .design {
   height: 100%;
@@ -168,6 +172,7 @@ export const STYLE = `
 /* The answer to a button, right below it. */
 .answer {
   margin-top: var(--s2);
+  scroll-margin-bottom: var(--s3);
 }
 .answer:empty {
   display: none;

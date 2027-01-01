@@ -323,6 +323,9 @@ export class LaresPage extends Base {
       button.tabIndex = selected ? 0 : -1;
     }
     this._content.setAttribute('aria-labelledby', `tab-${tab}`);
+    // All tabs share the one scrolling content: a new tab starts at its top,
+    // not where the last one was left.
+    if (this._content.dataset.tab !== tab) this._content.scrollTop = 0;
     this._content.dataset.tab = tab;
   }
 }
