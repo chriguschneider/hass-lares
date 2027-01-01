@@ -71,6 +71,33 @@ and `design.css` of repo-standard at commit b13fc61, approved by the owner on
   only parents change something and nobody else can be given that on the page
   (ADR-0004); screen time and bedtime stay on the box of the child.
 
+## Amendment 2027-01-01: its own symbol in the sidebar
+
+The entry in the sidebar shows the symbol of Lares from repo-standard,
+[`docs/icons/sidebar/lares.svg`](https://github.com/chriguschneider/repo-standard/blob/master/docs/icons/sidebar/lares.svg),
+the snake that guards the nut, instead of a stock one (#38). Always the same,
+one colour, without a state and without a number.
+
+- **An icon set of its own**, `window.customIcons['lares']`, in
+  `frontend/lares-icons.js`; `sidebar_icon` is `lares:lares`.
+- **The one module that dashboards load.** Where this ADR says *Loaded only
+  when somebody opens it*, this module is the exception: the sidebar is drawn
+  on every page of the frontend, before any panel module is loaded, so the set
+  has to come with `frontend.add_extra_js_url`. It only defines the set and
+  imports nothing, so the page itself still loads only when it is opened.
+- **Comes and goes with the page.** Added with the panel, from the same
+  fingerprint folder, and removed on unload; with *show_page* off, or when
+  the address is taken, it is not loaded.
+- **When it comes too late**, the entry is drawn empty already and Home
+  Assistant does not ask again. Right after defining the set, once, the
+  module looks for the `ha-icon` of `#sidebar-panel-lares` through the
+  shadow roots of `home-assistant`, `home-assistant-main` and `ha-sidebar`,
+  sets a stock symbol, waits for `updateComplete` and sets the name back.
+  Every step is optional; no timer, no observer.
+- **Not tried yet.** Read in the source of Home Assistant 2026.12; whether the
+  symbol is there after a cold start and on a phone is checked on a test
+  system. If it stays empty, this amendment is taken back.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.

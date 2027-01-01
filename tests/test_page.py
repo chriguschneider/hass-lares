@@ -26,6 +26,7 @@ from custom_components.lares.const import (
 )
 from custom_components.lares.page import (
     FRONTEND_DIR,
+    ICONS_FILENAME,
     PAGE_ELEMENT,
     PAGE_FILENAME,
     PAGE_URL_PATH,
@@ -85,12 +86,39 @@ async def test_page_comes_and_goes_with_the_entry(
     assert _page(hass) is None
 
 
-async def test_no_dashboard_loads_the_page(
-    hass: HomeAssistant, config_entry: MockConfigEntry, mock_upstream
+def _extra_urls(hass: HomeAssistant) -> list[str]:
+    return [url for url in hass.data[DATA_EXTRA_MODULE_URL].urls if DOMAIN in url]
+
+
+async def test_dashboards_load_only_the_icon_set(
+    hass: HomeAssistant, hass_client, config_entry: MockConfigEntry, mock_upstream
 ) -> None:
     await _setup(hass, config_entry)
-    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
-    assert not [url for url in urls if DOMAIN in url]
+    base = f"{STATIC_URL_BASE}/{fingerprint(FRONTEND_DIR)}"
+    # The page itself is not among them, only the set of its symbol.
+    assert _extra_urls(hass) == [f"{base}/{ICONS_FILENAME}"]
+    assert _page(hass).sidebar_icon == "lares:lares"
+    response = await (await hass_client()).get(f"{base}/{ICONS_FILENAME}")
+    assert response.status == HTTPStatus.OK
+
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _extra_urls(hass) == [f"{base}/{ICONS_FILENAME}"]
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _extra_urls(hass) == []
+
+
+async def test_option_off_loads_no_icon_set(
+    hass: HomeAssistant, config_entry: MockConfigEntry, users, mock_upstream
+) -> None:
+    await _setup(hass, config_entry)
+    await _set_show_page(hass, config_entry, users.robin.id, False)
+    assert _extra_urls(hass) == []
+
+    await _set_show_page(hass, config_entry, users.robin.id, True)
+    assert len(_extra_urls(hass)) == 1
 
 
 async def test_option_hides_and_shows_the_page_without_restart(
@@ -117,6 +145,7 @@ async def test_hidden_page_is_not_added(hass: HomeAssistant, mock_upstream) -> N
     await _setup(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
     assert _page(hass) is None
+    assert _extra_urls(hass) == []
 
 
 async def test_taken_address_warns_and_the_rest_works(
@@ -132,6 +161,8 @@ async def test_taken_address_warns_and_the_rest_works(
     assert config_entry.state is ConfigEntryState.LOADED
     assert "/lares is taken" in caplog.text
     assert _page(hass).component_name == "iframe"
+    # Without our entry its symbol has nothing to do.
+    assert _extra_urls(hass) == []
     assert hass.states.async_entity_ids("sensor") == []  # no child, no sensor
 
     # Unloading leaves the other panel alone.
@@ -186,6 +217,7 @@ def test_release_zip_carries_the_frontend() -> None:
     assert "git ls-files" in release
     for name in (
         PAGE_FILENAME,
+        ICONS_FILENAME,
         "page-today.js",
         "page-activity.js",
         "design.js",
