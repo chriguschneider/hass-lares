@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lares.tablets import (
+    BEDTIME_UNKNOWN,
     LIMIT_NOT_SET,
     LIMIT_UNKNOWN,
     LOCK_NOT_CONFIRMED,
@@ -950,7 +951,9 @@ def _unlockable(
     limit = {"daily_limit_enabled": enabled, "daily_limit_minutes": minutes}
     limit = {key: value for key, value in limit.items() if value is not None}
     hass.states.async_set(google.time_left, time_left, {**MIN, **limit})
-    _restriction(hass, entry, device, bedtime_active=bedtime)
+    # "missing": a tablet without the sensor device_next_restriction.
+    if bedtime != "missing":
+        _restriction(hass, entry, device, bedtime_active=bedtime)
     switch = _switch(hass, entry, device, "off", True).entity_id
     tablet = Tablet(hass, switch, google.time_left)
     hass.services.async_register("switch", "turn_on", tablet.turn_on)
@@ -1077,6 +1080,59 @@ async def test_no_unlock_during_bedtime(
 
     assert err.value.reason == UNLOCK_IN_BEDTIME
     assert tablet.calls == []
+
+
+def _restriction_id(hass, entry, device) -> str:
+    return _entity(
+        hass,
+        entry,
+        device,
+        "sensor",
+        "Blue tablet-device_next_restriction",
+        "device_next_restriction",
+    ).entity_id
+
+
+@pytest.mark.parametrize(
+    ("state", "attributes"),
+    [
+        (STATE_UNAVAILABLE, {"bedtime_active": False}),
+        (STATE_UNAVAILABLE, {}),
+        ("Bedtime starts at some time", {}),  # without the attribute
+        ("Bedtime starts at some time", {"bedtime_active": None}),
+        ("Bedtime starts at some time", {"bedtime_active": "false"}),
+    ],
+)
+async def test_an_unknown_bedtime_refuses_the_unlock(
+    hass: HomeAssistant, family_link_entry, fast, state, attributes
+) -> None:
+    # Checked as strictly as the daily limit (#71): during bedtime an unlock
+    # was never measured.
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(hass, family_link_entry, device)
+    hass.states.async_set(
+        _restriction_id(hass, family_link_entry, device), state, attributes
+    )
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert err.value.reason == BEDTIME_UNKNOWN
+    assert tablet.calls == []
+
+
+async def test_a_tablet_without_the_bedtime_sensor_unlocks_as_before(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    _, tablet = _unlockable(
+        hass, family_link_entry, device, enabled=False, minutes=None, bedtime="missing"
+    )
+
+    reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
+
+    assert reading.locked is False
+    assert tablet.calls == [("turn_on", {"entity_id": tablet.switch})]
 
 
 async def test_locking_during_bedtime_still_works(

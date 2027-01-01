@@ -126,3 +126,14 @@ HAFamilyLink 2.11.0 reports the time left as 0 then (read from its code, not
 measured on a tablet), so the adapter takes the larger of the time left and the
 bonus sensor, and a new bonus is never shorter than the one that runs. With a
 daily limit on, including 0, nothing changes. Decided by: owner (#67).
+
+## Amendment 2027-01-01 (#71)
+
+**One thing at a time on a tablet.** Release, stop, lock and unlock take turns
+on one lock per tablet, kept for the Home Assistant run; only a second release
+for the same child is refused, everything else waits and is then checked
+against the tablet, the rules and the balance as they are when its turn comes.
+Open pages are told after each of them, also after a failure. An unlock is
+refused with `bedtime_unknown` when the tablet has the sensor
+`device_next_restriction` and it does not say whether it is bedtime. Decided
+by: owner (#71).

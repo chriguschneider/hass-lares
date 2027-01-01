@@ -32,8 +32,11 @@ from custom_components.lares.actions import (
 )
 from custom_components.lares.const import (
     CONF_NUCES_PER_DAY,
+    CONF_NUX_MINUTES,
     CONF_PARENTS,
     CONF_TABLET,
+    CONF_TABLET_LIMIT,
+    CONF_USE_TABLET,
     CONF_USER_ID,
     DOMAIN,
     NUX_TABLET_MINUTES,
@@ -701,3 +704,310 @@ async def test_a_release_by_a_function_caller_checks_the_user(
     assert tablets.added == []
     assert tablets.stopped == []
     assert tablets.locks == []
+
+
+# -- one thing at a time on a tablet (#71) ------------------------------------------
+
+
+async def _settle() -> None:
+    """Let every task that can go on run until it waits.
+
+    Not ``hass.async_block_till_done``: it would wait for the held calls.
+    """
+    for _ in range(50):
+        await asyncio.sleep(0)
+
+
+async def _until(condition) -> None:
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0)
+
+
+async def test_a_release_asked_for_during_a_lock_sends_no_bonus(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets)
+    hold = tablets.lock_holds["tab-alex"] = asyncio.Event()
+    lock = hass.async_create_task(_action(hass, "lock_tablet", users.kim))
+    await _until(lambda: tablets.locking)
+
+    # The tablet still reads unlocked, but the release waits for its turn.
+    client = await connect(users.robin)
+    await client.send_json_auto_id(
+        {"type": "lares/release", "child": "alex", "nuces": 2}
+    )
+    await _settle()
+    assert tablets.added == []
+
+    hold.set()
+    await lock
+    assert (await client.receive_json())["error"]["code"] == TABLET_LOCKED
+    assert tablets.added == []
+    assert _tablet_bookings(store) == []
+
+
+async def test_a_stop_during_a_release_runs_after_it(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    hold = tablets.holds["tab-alex"] = asyncio.Event()
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _until_added(tablets, "tab-alex")
+
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _settle()
+    # Waits, and is not refused.
+    assert tablets.stopping == []
+    assert not stop.done()
+
+    hold.set()
+    await release
+    await stop
+    assert tablets.stopped == ["tab-alex"]
+    # No refund for the stop (ADR-0003).
+    assert store.ledger.balance("alex") == 8
+
+
+async def test_two_releases_at_once_book_once_also_while_waiting(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    hold = tablets.stop_holds["tab-alex"] = asyncio.Event()
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _until(lambda: tablets.stopping)
+
+    first = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _settle()
+    # A double tap while the first one still waits for its turn.
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, "release", users.robin, nuces=2)
+    assert err.value.translation_key == "release_running"
+    client = await connect(users.kim)
+    answer = await _command(client, type="lares/release", child="alex", nuces=2)
+    assert answer["error"]["code"] == "release_running"
+
+    hold.set()
+    await stop
+    await first
+    assert tablets.added == [("tab-alex", 10)]
+    assert len(_tablet_bookings(store)) == 1
+    assert store.ledger.balance("alex") == 8
+
+
+async def test_two_children_do_not_hold_each_other_up(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    _lockable(tablets)
+    hold = tablets.lock_holds["tab-alex"] = asyncio.Event()
+    lock = hass.async_create_task(_action(hass, "lock_tablet", users.kim))
+    await _until(lambda: tablets.locking)
+
+    await _action(hass, "release", users.robin, child="sam", nuces=1)
+    await _action(hass, "stop_tablet", users.robin, child="sam")
+    await _action(hass, "lock_tablet", users.robin, child="sam")
+    assert store.ledger.balance("sam") == 4
+    assert tablets.stopped == ["tab-sam"]
+    assert ("tab-sam", True) in tablets.locks
+
+    hold.set()
+    await lock
+
+
+async def test_an_unlock_after_an_unlock_finds_the_tablet_open(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    _lockable(tablets, locked=True)
+    hold = tablets.lock_holds["tab-alex"] = asyncio.Event()
+    first = hass.async_create_task(_action(hass, "unlock_tablet", users.kim))
+    await _until(lambda: tablets.locking)
+    second = hass.async_create_task(_action(hass, "unlock_tablet", users.robin))
+    await _settle()
+    # The second waits for its turn and is not refused.
+    assert len(tablets.locking) == 1
+    assert not second.done()
+
+    hold.set()
+    await first
+    await second
+    assert len(tablets.locking) == 2
+    # Sent once: the second one read the tablet open.
+    assert tablets.locks == [("tab-alex", False)]
+
+
+async def test_a_cancelled_call_gives_its_turn_back(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    # Never set: both calls are cancelled.
+    tablets.stop_holds["tab-alex"] = asyncio.Event()
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _until(lambda: tablets.stopping)
+    waiting =hass.async_create_task(_action(hass, "release", users.robin))
+    await _settle()
+
+    # Cancelled while it waits, and the one holding the turn too.
+    waiting.cancel()
+    stop.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    with pytest.raises(asyncio.CancelledError):
+        await stop
+
+    del tablets.stop_holds["tab-alex"]
+    async with asyncio.timeout(5):
+        await _action(hass, "release", users.robin, nuces=1)
+        await _action(hass, "stop_tablet", users.kim)
+    assert store.ledger.balance("alex") == 9
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({CONF_USE_TABLET: False}, "use_off"),
+        ({CONF_TABLET_LIMIT: 5}, "daily_limit"),
+        ("pay_out", "not_enough_nuces"),
+    ],
+)
+async def test_what_changes_during_the_wait_counts_and_the_tablet_gets_nothing(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    change: dict[str, Any] | str,
+    reason: str,
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hold = tablets.stop_holds["tab-alex"] = asyncio.Event()
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _until(lambda: tablets.stopping)
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _settle()
+
+    if change == "pay_out":
+        await _action_pay_out(hass, users.kim, 9)
+    else:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **change}
+        )
+        await _settle()
+    hold.set()
+    await stop
+
+    with pytest.raises(ServiceValidationError) as err:
+        await release
+    assert err.value.translation_key == reason
+    assert tablets.added == []
+    assert _tablet_bookings(store) == []
+
+
+async def test_a_new_value_of_a_nux_during_the_wait_counts(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hold = tablets.stop_holds["tab-alex"] = asyncio.Event()
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _until(lambda: tablets.stopping)
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _settle()
+
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_NUX_MINUTES: 7}
+    )
+    await _until(lambda: entry.runtime_data.rules.minutes == 7)
+    hold.set()
+    await stop
+
+    assert (await release)["minutes"] == 14
+    assert tablets.added == [("tab-alex", 14)]
+    (booking,) = _tablet_bookings(entry.runtime_data)
+    assert booking["value"] == 7
+
+
+async def test_a_child_removed_during_the_wait_gets_nothing(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hold = tablets.stop_holds["tab-alex"] = asyncio.Event()
+    stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
+    await _until(lambda: tablets.stopping)
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _settle()
+
+    # A reload with the family as it is now; no async_block_till_done, it
+    # would wait for the held stop.
+    assert hass.config_entries.async_remove_subentry(entry, "alex")
+    await _until(
+        lambda: any(
+            loaded.runtime_data is not store
+            for loaded in hass.config_entries.async_loaded_entries(DOMAIN)
+        )
+    )
+    hold.set()
+    await stop
+
+    with pytest.raises(ServiceValidationError) as err:
+        await release
+    assert err.value.translation_key == "no_child"
+    assert tablets.added == []
+
+
+async def _event(page) -> dict[str, Any]:
+    async with asyncio.timeout(5):
+        return (await page.receive_json())["event"]
+
+
+@pytest.mark.parametrize("service", TABLET_SERVICES)
+async def test_an_open_page_learns_about_every_action_also_a_failed_one(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    service: str,
+) -> None:
+    _lockable(tablets, locked=service == "unlock_tablet")
+    page, _ = await _subscribed(connect, users.kim)
+    # The tablet changed all the same, as after a failure Google may have
+    # done it later.
+    tablets.readings["tab-alex"] = TabletReading(time_left=45, locked=False)
+    tablets.fail = TABLET_REFUSED
+
+    with pytest.raises(ServiceValidationError):
+        await _action(hass, service, users.robin)
+
+    tablet = (await _event(page))["children"][0]["tablet"]
+    assert tablet["time_left"] == 45
+
+
+@pytest.mark.parametrize("service", TABLET_SERVICES)
+async def test_an_open_page_learns_about_every_action(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+    service: str,
+) -> None:
+    _lockable(tablets, locked=service == "unlock_tablet")
+    page, _ = await _subscribed(connect, users.kim)
+    await _action(hass, service, users.robin)
+    expected = tablets.readings["tab-alex"]
+    tablet = (await _event(page))["children"][0]["tablet"]
+    assert (tablet["time_left"], tablet["locked"]) == (
+        expected.time_left,
+        expected.locked,
+    )
+
+
+async def test_an_open_page_learns_about_maybe_open_at_once(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    _lockable(tablets, locked=True)
+    page, first = await _subscribed(connect, users.kim)
+    assert first["children"][0]["tablet"]["locked"] is True
+    # The unlock went through, the limit did not come back, nor the lock.
+    tablets.readings["tab-alex"] = TabletReading(time_left=20, locked=False)
+    tablets.fail = MAYBE_OPEN
+
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/unlock_tablet", child="alex")
+    assert answer["error"]["code"] == MAYBE_OPEN
+    assert (await _event(page))["children"][0]["tablet"]["locked"] is False

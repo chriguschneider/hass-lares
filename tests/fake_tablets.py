@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.lares.tablets import (
     LOCK_UNKNOWN,
+    TABLET_LOCKED,
     UNKNOWN,
     AppsReading,
     Tablet,
@@ -28,7 +29,10 @@ class FakeTablets:
 
     ``fail`` makes adding time or stopping raise that reason; an event in
     ``holds`` keeps adding time to that tablet waiting until the test sets
-    it, so a release can be seen while it is under way.
+    it, so a release can be seen while it is under way. ``stop_holds`` and
+    ``lock_holds`` do the same for a stop and for a lock or an unlock, which
+    are recorded in ``stopping`` and ``locking`` as soon as they start.
+    Like the Family Link adapter, a locked tablet gets no time.
     """
 
     connected: bool = True
@@ -41,6 +45,10 @@ class FakeTablets:
     # False: a stop is accepted, but the tablet does not report it in time.
     stop_seen: bool = True
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    stop_holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    lock_holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    stopping: list[str] = field(default_factory=list)
+    locking: list[tuple[str, bool]] = field(default_factory=list)
     added: list[tuple[str, int]] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
     locks: list[tuple[str, bool]] = field(default_factory=list)
@@ -75,6 +83,8 @@ class FakeTablets:
     async def async_add_time(
         self, hass: HomeAssistant, device_id: str, minutes: int
     ) -> TabletReading:
+        if self.read(hass, device_id).locked is True:
+            raise TabletError(TABLET_LOCKED)
         self.added.append((device_id, minutes))
         if (hold := self.holds.get(device_id)) is not None:
             await hold.wait()
@@ -86,6 +96,9 @@ class FakeTablets:
         return reading
 
     async def async_stop(self, hass: HomeAssistant, device_id: str) -> bool:
+        self.stopping.append(device_id)
+        if (hold := self.stop_holds.get(device_id)) is not None:
+            await hold.wait()
         if self.fail is not None:
             raise TabletError(self.fail)
         self.stopped.append(device_id)
@@ -99,6 +112,9 @@ class FakeTablets:
     async def async_set_locked(
         self, hass: HomeAssistant, device_id: str, locked: bool
     ) -> TabletReading:
+        self.locking.append((device_id, locked))
+        if (hold := self.lock_holds.get(device_id)) is not None:
+            await hold.wait()
         if self.fail is not None:
             raise TabletError(self.fail)
         reading = self.read(hass, device_id)
