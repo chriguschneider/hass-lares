@@ -45,6 +45,26 @@ class TabletReading:
 
 UNKNOWN = TabletReading()
 
+
+@dataclass(frozen=True)
+class App:
+    """An app used today. Never stored, never logged (ADR-0002)."""
+
+    name: str
+    minutes: int
+    """Whole minutes, at least 1: an app in the list was used."""
+    always_allowed: bool
+
+
+@dataclass(frozen=True)
+class AppsReading:
+    """The apps of a child today, most used first."""
+
+    apps: tuple[App, ...]
+    truncated: bool = False
+    """The tablet's list was cut, so it may miss apps."""
+
+
 # Why adding time, stopping or locking failed; the same words are the error
 # codes of the page and the translation keys of the actions.
 TIME_LEFT_UNKNOWN = "time_left_unknown"
@@ -74,6 +94,10 @@ class TabletAdapter(Protocol):
 
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         """The values of one tablet now; ``UNKNOWN`` when it is gone."""
+
+    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
+        """The apps used today; ``None`` (unknown, not "none") when the tablet
+        does not say, so the page never shows 0 minutes for it."""
 
     async def async_add_time(
         self, hass: HomeAssistant, device_id: str, minutes: int

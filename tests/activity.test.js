@@ -57,6 +57,65 @@ const loaded = (over = {}) => ({
   ...over,
 });
 
+const APPS = {
+  children: [
+    {
+      child: 'alex',
+      apps: {
+        used: { minutes: 52, apps: [{ name: 'Video', minutes: 40 }, { name: 'Drawing', minutes: 12 }] },
+        always_allowed: { minutes: 10, apps: [{ name: 'Phone', minutes: 10 }] },
+        truncated: false,
+      },
+    },
+    { child: 'sam', apps: null },
+  ],
+};
+
+describe('activity: the apps of today', () => {
+  it('shows the groups with the sum the server sent, most used first', () => {
+    const model = activityModel(VIEW, loaded({ apps: APPS }), en, 'en');
+    const [alex] = model.apps.rows;
+    expect(alex.groups.map((g) => g.key)).toEqual(['used', 'always_allowed']);
+    expect(alex.groups[0].sum).toBe('together 52 min');
+    expect(alex.groups[0].apps.map((a) => a.name)).toEqual(['Video', 'Drawing']);
+    expect(alex.groups[1].sum).toBe('together 10 min');
+    expect(alex.note).toBeNull();
+  });
+
+  it('says so without values and never shows 0 minutes', () => {
+    const model = activityModel(VIEW, loaded({ apps: APPS }), en, 'en');
+    const sam = model.apps.rows[1];
+    expect(sam.unknown).toBe(en.activity.appsUnknown);
+    expect(sam.groups).toEqual([]);
+    expect(JSON.stringify(sam)).not.toMatch(/0 min/);
+  });
+
+  it('says when no app was used, and when the list was cut', () => {
+    const empty = { used: { minutes: 0, apps: [] }, always_allowed: { minutes: 0, apps: [] } };
+    const row = activityModel(
+      VIEW,
+      loaded({ apps: { children: [{ child: 'alex', apps: { ...empty, truncated: true } }] } }),
+      de,
+      'de',
+    ).apps.rows[0];
+    expect(row.unknown).toBe(de.activity.appsNone);
+    expect(row.note).toBe(de.activity.appsTruncated);
+  });
+
+  it('follows the filter, and a failed load does not hide the bookings', () => {
+    const one = activityModel(VIEW, loaded({ apps: APPS, filter: 'sam' }), en, 'en');
+    expect(one.apps.rows.map((r) => r.id)).toEqual(['sam']);
+    const failed = activityModel(VIEW, loaded({ apps: null }), en, 'en');
+    expect(failed.apps.message).toBe(en.activity.appsFailed);
+    expect(failed.rows.length).toBe(2);
+    expect(activityModel(VIEW, loaded(), en, 'en').apps).toBeNull();
+  });
+
+  it('has the same texts in both languages', () => {
+    expect(Object.keys(de.activity).sort()).toEqual(Object.keys(en.activity).sort());
+  });
+});
+
 describe('activity: the week begins as the user has it', () => {
   it('takes a day named in the settings of Home Assistant', () => {
     expect(firstDayOf({ locale: { first_weekday: 'sunday' } }, 'de')).toBe(7);

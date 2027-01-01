@@ -52,6 +52,12 @@ release notes.
   child sees only their own bookings, and only parents see names; a parent
   who no longer exists shows as *former user*. Bookings can be neither
   edited nor deleted. *Requires restart.*
+- *Activity* also shows the apps a child used today with their minutes, most
+  used first, for children with a tablet. Apps that Family Link always allows
+  are a group of their own; each group shows the sum of its apps. Where the
+  tablet does not say, the page says so instead of showing 0 minutes. A child
+  sees only their own apps. Lares neither stores nor logs anything about apps.
+  *Requires restart.*
 - A child can be given a tablet in their settings, chosen from the devices of
   the Family Link integration (familylink). Optional: without that
   integration no tablet is offered and everything else works as before, and
