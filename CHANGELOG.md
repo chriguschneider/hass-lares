@@ -45,31 +45,35 @@ release notes.
 - The tab *Today*: a status field on how things are, with what runs and who
   has no Nuces left; for parents *Needs you* when a tablet gives no values;
   then a box per child with the balance as the big number and, with a
-  tablet, the time left with until when (and a bar of what is left of the
-  time given), screen time today, bedtime and whether it is locked,
-  refreshed every minute. When updates stop, the page says since when.
-  Parents get − and + beside the balance, *Use* and *Lock* or *Unlock* on
-  every box, and one slider up to the balance with a button per use that
-  says what it is worth: tablet minutes, or pocket money (asked once before
-  it is booked), plus *Stop tablet* while time is running. On a phone the
-  slider opens right below the chosen child. A button turns while its
-  command runs and the answer shows right below it. The chosen child and the
-  slider stay when you come back to the page. Children and everybody else
-  see the boxes without any control. *Requires restart.*
-- The tab *Activity*: the bookings, newest first, with time, child, what it
-  was for, the amount and who made it, and chips to filter by child. The daily
-  Nuces of a day are one line for all children. Below, the week per child:
-  Nuces received, spent on the tablet, paid out and taken away, summed from
-  the bookings; the week begins on the day your settings or language say. A
-  child sees only their own bookings, and only parents see names; a parent
-  who no longer exists shows as *former user*. Bookings can be neither
-  edited nor deleted. *Requires restart.*
-- *Activity* also shows the apps a child used today with their minutes, most
-  used first, for children with a tablet. Apps that Family Link always allows
-  are a group of their own; each group shows the sum of its apps. Where the
-  tablet does not say, the page says so instead of showing 0 minutes. A child
-  sees only their own apps. Lares neither stores nor logs anything about apps.
-  *Requires restart.*
+  tablet, a line on the time in words (*20 of 30 min left, until 17:30*,
+  what is left of the daily limit, *No time released*, or *unknown*, with a
+  bar while a release runs), screen time today, bedtime and whether it is
+  locked, refreshed every minute. When updates stop, the page says since
+  when. Parents get − and + at the right of the balance, whose answer stands
+  beside the balance and goes away after 4 seconds (an error stays until the
+  next press), *Use* and *Lock* or *Unlock* at the bottom of every box, and
+  one slider up to the balance with a button per use that says what it is
+  worth: tablet minutes, or pocket money (asked once before it is booked),
+  plus *Stop tablet* while time is running. On a phone the slider opens
+  right below the chosen child. A button turns while its command runs. The
+  chosen child and the slider stay when you come back to the page. Children
+  and everybody else see the boxes without any control. *Requires restart.*
+- The tab *Activity*: chips to filter by child, the bookings grouped by day
+  (*Today*, *Yesterday*, then the date), each with the letter of the child,
+  what it was for, the time, who made it and the amount; the first 20, then
+  *Show older bookings*. The daily Nuces of a day come once for every child.
+  Beside them, or above them on a phone, the week per child: a bar of the
+  Nuces spent against the Nuces received, both in words, and what they were
+  spent on, summed from the bookings; the week begins on the day your
+  settings or language say. A child sees only their own bookings, and only
+  parents see names; a parent who no longer exists shows as *former user*.
+  Bookings can be neither edited nor deleted. *Requires restart.*
+- *Activity* also shows the apps a child used today, for children with a
+  tablet: the five most used with a bar and their minutes, the others after
+  *Show all*, and the apps that Family Link always allows folded away with
+  their sum. Where the tablet does not say, the page says so instead of
+  showing 0 minutes. A child sees only their own apps. Lares neither stores
+  nor logs anything about apps. *Requires restart.*
 - A child can be given a tablet in their settings, chosen from the devices of
   the Family Link integration (familylink). Optional: without that
   integration no tablet is offered and everything else works as before, and

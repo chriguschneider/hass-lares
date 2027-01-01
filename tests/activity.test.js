@@ -1,18 +1,26 @@
 // The tab Activity in Node: what is shown from what the server sent.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   ActivityView,
+  BOOKINGS_PAGE,
   INITIAL_STATE,
+  TOP_APPS,
   activityModel,
-  bookingRow,
+  appsRow,
+  bookingDays,
+  bookingRows,
   bookingsMessage,
   byText,
+  dayKey,
+  dayTitle,
   firstDayOf,
   formatDateTime,
   useText,
   weekMessage,
   weekRow,
 } from '../custom_components/lares/frontend/page-activity.js';
+import { childColor, formatClock } from '../custom_components/lares/frontend/page-today.js';
+import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument } from './fake-dom.js';
 
@@ -75,22 +83,60 @@ const APPS = {
   ],
 };
 
+// Seven apps used, fewer minutes down the list, as the server sorts them.
+const SEVEN = [40, 30, 20, 12, 8, 5, 2].map((minutes, i) => ({ name: `App ${i + 1}`, minutes }));
+const MANY = {
+  children: [
+    {
+      child: 'alex',
+      apps: {
+        used: { minutes: 117, apps: SEVEN },
+        always_allowed: { minutes: 10, apps: [{ name: 'Phone', minutes: 10 }] },
+        truncated: false,
+      },
+    },
+  ],
+};
+
 describe('activity: the apps of today', () => {
   it('shows the groups with the sum the server sent, most used first', () => {
     const model = activityModel(VIEW, loaded({ apps: APPS }), en, 'en');
     const [alex] = model.apps.rows;
-    expect(alex.groups.map((g) => g.key)).toEqual(['used', 'always_allowed']);
-    expect(alex.groups[0].sum).toBe('together 52 min');
-    expect(alex.groups[0].apps.map((a) => a.name)).toEqual(['Video', 'Drawing']);
-    expect(alex.groups[1].sum).toBe('together 10 min');
+    expect(alex.used.title).toBe('Apps used, together 52 min');
+    expect(alex.used.apps.map((a) => a.name)).toEqual(['Video', 'Drawing']);
+    expect(alex.used.more).toBeNull();
+    expect(alex.allowed.title).toBe('Always allowed apps, together 10 min');
+    expect(alex.allowed.apps).toEqual([{ name: 'Phone', minutes: '10 min' }]);
     expect(alex.note).toBeNull();
+  });
+
+  it('draws a bar for each app used, with its minutes in words', () => {
+    const [alex] = activityModel(VIEW, loaded({ apps: APPS }), en, 'en').apps.rows;
+    expect(alex.used.apps).toEqual([
+      { name: 'Video', minutes: '40 min', share: 1 },
+      { name: 'Drawing', minutes: '12 min', share: 0.3 },
+    ]);
+  });
+
+  it('shows the five most used, and the others after Show all', () => {
+    const closed = appsRow(MANY.children[0], CHILDREN, en, false);
+    expect(TOP_APPS).toBe(5);
+    expect(closed.used.apps.map((a) => a.name)).toEqual(['App 1', 'App 2', 'App 3', 'App 4', 'App 5']);
+    expect(closed.used.more).toEqual({ text: 'Show all (2)', open: false });
+    const open = appsRow(MANY.children[0], CHILDREN, de, true);
+    expect(open.used.apps.length).toBe(7);
+    expect(open.used.more).toEqual({ text: 'Weniger anzeigen', open: true });
+    // Sorted on the page too, should the server ever send another order.
+    const shuffled = { ...MANY.children[0].apps, used: { minutes: 117, apps: [...SEVEN].reverse() } };
+    expect(appsRow({ child: 'alex', apps: shuffled }, CHILDREN, en).used.apps[0].name).toBe('App 1');
   });
 
   it('says so without values and never shows 0 minutes', () => {
     const model = activityModel(VIEW, loaded({ apps: APPS }), en, 'en');
     const sam = model.apps.rows[1];
     expect(sam.unknown).toBe(en.activity.appsUnknown);
-    expect(sam.groups).toEqual([]);
+    expect(sam.used).toBeNull();
+    expect(sam.allowed).toBeNull();
     expect(JSON.stringify(sam)).not.toMatch(/0 min/);
   });
 
@@ -111,7 +157,8 @@ describe('activity: the apps of today', () => {
     expect(one.apps.rows.map((r) => r.id)).toEqual(['sam']);
     const failed = activityModel(VIEW, loaded({ apps: null }), en, 'en');
     expect(failed.apps.error).toEqual({ what: en.activity.appsFailed, why: en.errors.other, retry: 'Try again' });
-    expect(failed.rows.length).toBe(2);
+    // The tablet booking, and the daily Nuces for each of the two children.
+    expect(failed.rows.length).toBe(3);
     expect(activityModel(VIEW, loaded(), en, 'en').apps).toBeNull();
   });
 
@@ -142,20 +189,24 @@ describe('activity: the week begins as the user has it', () => {
 });
 
 describe('activity: the list', () => {
-  it('shows the daily Nuces of a day as one line for all children', () => {
-    const row = bookingRow(daily, CHILDREN, VIEW.nux, en, 'en');
-    expect(row.use).toBe('Daily Nuces');
-    expect(row.lines.map((l) => l.name)).toEqual(['Alex', 'Sam']);
-    expect(row.lines.map((l) => l.amount)).toEqual(['+2 Nuces', '+2 Nuces']);
-    expect(row.by).toBe('');
+  it('shows the daily Nuces of a day as a row per child, each with its letter', () => {
+    const rows = bookingRows(daily, CHILDREN, VIEW.nux, en, 'en');
+    expect(rows.map((r) => r.use)).toEqual(['Daily Nuces', 'Daily Nuces']);
+    expect(rows.map((r) => [r.letter, r.name, r.color])).toEqual([
+      ['A', 'Alex', childColor(0)],
+      ['S', 'Sam', childColor(1)],
+    ]);
+    expect(rows.map((r) => r.amount)).toEqual(['+2 Nuces', '+2 Nuces']);
+    expect(rows.map((r) => r.by)).toEqual(['', '']);
   });
 
-  it('says what a use was worth, and who did it', () => {
-    const row = bookingRow(tablet, CHILDREN, VIEW.nux, en, 'en');
+  it('says what a use was worth, when, and who did it', () => {
+    const [row] = bookingRows(tablet, CHILDREN, VIEW.nux, en, { language: 'en', time_format: '24' });
     expect(row.use).toBe('Tablet, 10 min');
-    expect(row.lines[0].amount).toBe('−2 Nuces');
+    expect(row.amount).toBe('−2 Nuces');
     expect(row.by).toBe('Kim');
-    const money = bookingRow(
+    expect(row.small).toBe(`${formatClock(tablet.time, { language: 'en', time_format: '24' })} · Kim`);
+    const [money] = bookingRows(
       { ...tablet, kind: 'pocket_money', value: 0.25 },
       CHILDREN,
       VIEW.nux,
@@ -163,6 +214,12 @@ describe('activity: the list', () => {
       'de',
     );
     expect(money.use).toMatch(/^Sackgeld, 0,50/);
+    // Every kind in the words of the issue.
+    const kinds = ['given', 'taken', 'daily'].map((kind) => useText({ ...tablet, kind }, VIEW.nux, en, 'en'));
+    expect(kinds).toEqual(['Given', 'Taken away', 'Daily Nuces']);
+    expect(useText({ ...tablet, lines: [{ child: 'alex', amount: -6 }] }, VIEW.nux, en, 'en')).toBe('Tablet, 30 min');
+    const chf = useText({ ...tablet, kind: 'pocket_money', value: 0.25, lines: [{ child: 'alex', amount: -4 }] }, { currency: 'CHF' }, en, 'en');
+    expect(chf).toMatch(/^Pocket money, CHF\s1\.00$/);
   });
 
   it('shows a parent who no longer exists as former user, in both languages', () => {
@@ -177,7 +234,11 @@ describe('activity: the list', () => {
 
   it('keeps the order the server sent: newest first', () => {
     const model = activityModel(VIEW, loaded(), en, 'en');
-    expect(model.rows.map((r) => r.id)).toEqual(['b1', 'daily:2027-01-05']);
+    expect(model.rows.map((r) => r.id)).toEqual(['b1|alex', 'daily:2027-01-05|alex', 'daily:2027-01-05|sam']);
+  });
+
+  it('asks for the first 20, then for older ones', () => {
+    expect(BOOKINGS_PAGE).toBe(20);
   });
 
   it('offers older bookings only when there are more', () => {
@@ -220,26 +281,115 @@ describe('activity: the filter', () => {
 });
 
 describe('activity: the week', () => {
-  it('shows the numbers the server summed, per child', () => {
+  it('shows per child what was spent against what came in, in words and as a bar', () => {
     const model = activityModel(VIEW, loaded(), en, 'en');
-    expect(model.week.map((w) => w.name)).toEqual(['Alex', 'Sam']);
-    const alex = Object.fromEntries(model.week[0].facts.map((f) => [f.key, f.value]));
-    expect(alex).toEqual({
-      received: '5 Nuces',
-      spent: '2 Nuces',
-      paid_out: '1 Nux',
-      taken: '0 Nuces',
-    });
+    expect(model.week.map((w) => [w.letter, w.name])).toEqual([['A', 'Alex'], ['S', 'Sam']]);
+    const [alex, sam] = model.week;
+    // Spent is the tablet and the pocket money: 2 + 1 of 5.
+    expect(alex.words).toBe('3 Nuces spent, 5 Nuces received');
+    expect(alex.share).toBe(0.6);
+    expect(alex.detail).toBe('Tablet 2 Nuces · Pocket money 1 Nux');
+    expect(sam.words).toBe('0 Nuces spent, 1 Nux received');
+    expect(sam.share).toBe(0);
+    expect(sam.detail).toBe('Nothing spent yet');
     expect(model.weekTitle).toContain('2027');
   });
 
-  it('labels the numbers in both languages', () => {
-    expect(weekRow(week.children[0], CHILDREN, de).facts.map((f) => f.label)).toEqual([
-      'Erhalten',
-      'Am Tablet eingesetzt',
-      'Ausgezahlt',
-      'Weggenommen',
+  it('says what was taken away, and fills the bar when more went than came', () => {
+    const row = weekRow({ child: 'alex', received: 0, taken: 1, spent: 2, paid_out: 0 }, CHILDREN, de);
+    expect(row.words).toBe('2 Nuces eingesetzt, 0 Nuces erhalten');
+    expect(row.share).toBe(1);
+    expect(row.detail).toBe('Tablet 2 Nuces · Sackgeld 0 Nuces · Weggenommen 1 Nux');
+    expect(weekRow({ child: 'alex', received: 2, taken: 0, spent: 5, paid_out: 0 }, CHILDREN, en).share).toBe(1);
+  });
+});
+
+describe('activity: the bookings by day', () => {
+  const at = (iso, id = iso) => ({ ...tablet, id, time: iso });
+
+  it('names today and yesterday, and the date before', () => {
+    const now = new Date(2027, 0, 5, 9, 0);
+    const days = bookingDays(
+      [
+        at(new Date(2027, 0, 5, 8, 0).toISOString()),
+        at(new Date(2027, 0, 5, 0, 5).toISOString()),
+        at(new Date(2027, 0, 4, 23, 55).toISOString()),
+        at(new Date(2027, 0, 2, 12, 0).toISOString()),
+        at(new Date(2026, 11, 30, 12, 0).toISOString()),
+      ],
+      CHILDREN,
+      VIEW.nux,
+      en,
+      'en',
+      now,
+    );
+    expect(days.map((d) => [d.title, d.rows.length])).toEqual([
+      ['Today', 2],
+      ['Yesterday', 1],
+      ['Saturday, January 2', 1],
+      ['Wednesday, December 30, 2026', 1],
     ]);
+    const german = bookingDays([at(new Date(2027, 0, 4, 20).toISOString())], CHILDREN, VIEW.nux, de, 'de', now);
+    expect(german[0].title).toBe('Gestern');
+    expect(dayTitle('2027-01-02', now, de, 'de')).toBe('Samstag, 2. Januar');
+  });
+
+  it('splits at midnight, not 24 hours back', () => {
+    // Two minutes apart, on two days; twenty hours apart, on the same day.
+    const now = new Date(2027, 0, 5, 20, 0);
+    expect(dayKey(new Date(2027, 0, 4, 23, 59))).toBe('2027-01-04');
+    expect(dayKey(new Date(2027, 0, 5, 0, 1))).toBe('2027-01-05');
+    expect(dayTitle(dayKey(new Date(2027, 0, 4, 23, 59)), now, en, 'en')).toBe('Yesterday');
+    expect(dayTitle(dayKey(new Date(2027, 0, 5, 0, 1)), now, en, 'en')).toBe('Today');
+    // Yesterday across the end of a month and of a year.
+    expect(dayTitle('2026-12-31', new Date(2027, 0, 1, 0, 30), en, 'en')).toBe('Yesterday');
+    expect(dayTitle('2027-02-28', new Date(2027, 2, 1, 7, 0), en, 'en')).toBe('Yesterday');
+  });
+
+  describe('with a change of the clock', () => {
+    // Zurich: summer time from 28 March 2027 (23 hours), winter time from 31
+    // October 2027 (25 hours).
+    let zone;
+    beforeAll(() => {
+      zone = process.env.TZ;
+      process.env.TZ = 'Europe/Zurich';
+    });
+    afterAll(() => {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    });
+
+    it('runs where the clock changes', () => {
+      expect(new Date('2027-01-05T12:00:00Z').getTimezoneOffset()).toBe(-60);
+      expect(new Date('2027-07-05T12:00:00Z').getTimezoneOffset()).toBe(-120);
+    });
+
+    it('keeps a day of 23 hours as one day', () => {
+      // 00:30 and 23:30 on 28 March: 22 hours apart, one day.
+      const now = new Date('2027-03-28T23:30:00+02:00');
+      expect(dayKey('2027-03-28T00:30:00+01:00')).toBe('2027-03-28');
+      expect(dayTitle(dayKey('2027-03-28T00:30:00+01:00'), now, en, 'en')).toBe('Today');
+      // 23:50 the evening before: less than 24 hours ago, yet yesterday.
+      expect(dayTitle(dayKey('2027-03-27T23:50:00+01:00'), now, en, 'en')).toBe('Yesterday');
+    });
+
+    it('keeps a day of 25 hours as one day', () => {
+      // 00:10 and 23:50 on 31 October: 24 hours 40 apart, still today.
+      const now = new Date('2027-10-31T23:50:00+01:00');
+      expect(dayTitle(dayKey('2027-10-31T00:10:00+02:00'), now, en, 'en')).toBe('Today');
+      expect(dayTitle(dayKey('2027-10-30T23:50:00+02:00'), now, en, 'en')).toBe('Yesterday');
+      // The hour that comes twice is on the same day.
+      expect(dayKey('2027-10-31T02:30:00+02:00')).toBe(dayKey('2027-10-31T02:30:00+01:00'));
+      const days = bookingDays(
+        [at('2027-10-31T23:00:00+01:00', 'c'), at('2027-10-31T02:30:00+01:00', 'b'), at('2027-10-31T02:30:00+02:00', 'a')],
+        CHILDREN,
+        VIEW.nux,
+        en,
+        'en',
+        now,
+      );
+      expect(days.map((d) => [d.title, d.rows.length])).toEqual([['Today', 3]]);
+    });
   });
 });
 
@@ -273,8 +423,9 @@ describe('activity: the formats of the user', () => {
     expect(formatDateTime(evening, { language: 'en-US', time_format: '24' })).toContain('17:30');
     expect(formatDateTime(evening, { language: 'de', time_format: '12' })).toMatch(/05:30\s?(PM|nachm\.)/);
     expect(formatDateTime(evening, 'de')).toContain('17:30');
-    const row = bookingRow({ ...tablet, time: evening }, CHILDREN, VIEW.nux, en, { language: 'en-US', time_format: '24' });
-    expect(row.time).toContain('17:30');
+    const [row] = bookingRows({ ...tablet, time: evening }, CHILDREN, VIEW.nux, en, { language: 'en-US', time_format: '24' });
+    expect(row.time).toBe('17:30');
+    expect(row.full).toContain('17:30');
   });
 
   it('writes money as set in Home Assistant, as Today does', () => {
@@ -300,7 +451,7 @@ describe('activity: the view in a page', () => {
     delete globalThis.document;
   });
 
-  const mount = (memory = {}) => {
+  const mount = (memory = {}, narrow = false) => {
     const container = new FakeElement('div');
     const view = new ActivityView(
       container,
@@ -310,19 +461,117 @@ describe('activity: the view in a page', () => {
       },
       { memory, icon: '/icon.svg', navigate: () => {} },
     );
-    view.update(VIEW, en, 'en', true, 1);
+    view.update(VIEW, en, 'en', true, 1, { narrow });
     return view;
   };
-  const answer = (type, value) => answers.find((a) => a.msg.type === type && !a.done);
+  const answer = (type) => answers.find((a) => a.msg.type === type);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const shown = (view) => [...view.root.visible()];
   const chips = (view) => shown(view).filter((el) => el.className === 'chip');
-  const load = async (view) => {
+  const load = async (view, apps = APPS) => {
     answer('lares/bookings').resolve({ bookings: [tablet, daily], more: false, cursor: null });
+    answer('lares/week').resolve(week);
+    answer('lares/apps').resolve(apps);
+    await settle();
+  };
+  const order = (view) => view.root.children.filter((el) => !el.hidden).map((el) => el.className);
+
+  it('puts the chips over the full width, the bookings in two thirds and the week in one', async () => {
+    const view = mount();
+    await load(view);
+    expect(order(view)).toEqual(['chips', 'box bookings', 'side']);
+    const side = view.root.children.find((el) => el.className === 'side');
+    expect(side.children.map((el) => el.className)).toEqual(['box week', 'box apps']);
+    expect(STYLE).toMatch(/\.activity\s*{\s*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 1fr\);/);
+    expect(STYLE).toMatch(/\.activity > :not\(\.bookings\):not\(\.side\)\s*{\s*grid-column:\s*1 \/ -1;/);
+    expect(STYLE).toMatch(/\.narrow \.activity\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+  });
+
+  it('puts the week before the bookings on a narrow screen, and back on a wide one', async () => {
+    const view = mount({}, true);
+    await load(view);
+    expect(order(view)).toEqual(['chips', 'side', 'box bookings']);
+    view.update(VIEW, en, 'en', true, 1, { narrow: false });
+    expect(order(view)).toEqual(['chips', 'box bookings', 'side']);
+    view.update(VIEW, en, 'en', true, 1, { narrow: true });
+    expect(order(view)).toEqual(['chips', 'side', 'box bookings']);
+  });
+
+  it('groups the bookings by day, each row with the letter of the child', async () => {
+    const view = mount();
+    await load(view);
+    const days = shown(view).filter((el) => el.className === 'day');
+    // Both on 5 January 2027, long before today.
+    expect(days.length).toBe(1);
+    expect(days[0].children[0].className).toBe('day-title');
+    expect(days[0].children[0].textContent).toBe(dayTitle(dayKey(tablet.time), new Date(), en, 'en'));
+    const rows = days[0].children.filter((el) => el.className === 'row booking');
+    expect(rows.length).toBe(3);
+    const [mark, text, amount] = rows[0].children;
+    expect(mark.className).toBe('person');
+    expect(mark.textContent).toBe('A');
+    expect(mark.style['--person']).toBe(childColor(0));
+    // The letter is the only place of the name: screen readers get the name.
+    expect(mark.getAttribute('role')).toBe('img');
+    expect(mark.getAttribute('aria-label')).toBe('Alex');
+    expect(text.children[0].textContent).toBe('Tablet, 10 min');
+    expect(text.children[1].textContent).toMatch(/ · Kim$/);
+    expect(amount.textContent).toBe('−2 Nuces');
+    expect(rows.map((row) => row.children[0].textContent)).toEqual(['A', 'A', 'S']);
+  });
+
+  it('offers older bookings after the first 20', async () => {
+    const view = mount();
+    expect(calls[0]).toEqual({ type: 'lares/bookings', limit: 20 });
+    answer('lares/bookings').resolve({ bookings: [tablet], more: true, cursor: 'c' });
     answer('lares/week').resolve(week);
     answer('lares/apps').resolve(APPS);
     await settle();
-  };
+    const more = shown(view).find((el) => el.tagName === 'BUTTON' && el.textContent === 'Show older bookings');
+    more.click();
+    expect(calls.at(-1)).toEqual({ type: 'lares/bookings', limit: 20, before: 'c' });
+  });
+
+  it('draws the week as a bar with both numbers in words', async () => {
+    const view = mount();
+    await load(view);
+    const group = shown(view).find((el) => el.className === 'box week').children[1].children[0];
+    const [top, words, bar, detail] = group.children;
+    expect(top.className).toBe('top');
+    expect(words.textContent).toBe('3 Nuces spent, 5 Nuces received');
+    expect(bar.className).toBe('bar');
+    expect(bar.getAttribute('aria-hidden')).toBe('true');
+    expect(bar.children[0].style.width).toBe('60%');
+    expect(detail.textContent).toBe('Tablet 2 Nuces · Pocket money 1 Nux');
+  });
+
+  it('shows the five most used apps with a bar, the others after Show all, the allowed ones closed', async () => {
+    const view = mount();
+    await load(view, MANY);
+    const apps = () => shown(view).find((el) => el.className === 'box apps');
+    const measures = () => [...apps().visible()].filter((el) => el.className === 'measure');
+    expect(measures().length).toBe(5);
+    // Every bar has its minutes in words beside it.
+    for (const measure of measures()) {
+      expect(measure.children[0].children[1].textContent).toMatch(/min$/);
+      expect(measure.children[1].getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(measures()[0].children[1].children[0].style.width).toBe('100%');
+    const all = [...apps().visible()].find((el) => el.tagName === 'BUTTON');
+    expect(all.textContent).toBe('Show all (2)');
+    expect(all.getAttribute('aria-expanded')).toBe('false');
+    all.click();
+    expect(measures().length).toBe(7);
+    const fewer = [...apps().visible()].find((el) => el.tagName === 'BUTTON');
+    expect(fewer.textContent).toBe('Show fewer');
+    expect(fewer.getAttribute('aria-expanded')).toBe('true');
+    expect(globalThis.document.activeElement).toBe(fewer);
+    // Always allowed: closed, with the sum in the line that opens it.
+    const details = [...apps().visible()].find((el) => el.tagName === 'DETAILS');
+    expect(details.open).toBeUndefined();
+    expect(details.children[0].tagName).toBe('SUMMARY');
+    expect(details.children[0].textContent).toBe('Always allowed apps, together 10 min');
+  });
 
   it('filters with chips, the chosen one pressed', async () => {
     const view = mount();
@@ -333,7 +582,7 @@ describe('activity: the view in a page', () => {
       ['Sam', 'false'],
     ]);
     chips(view)[2].click();
-    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 50, child: 'sam' });
+    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 20, child: 'sam' });
     expect(chips(view)[2].getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -344,18 +593,7 @@ describe('activity: the view in a page', () => {
     chips(first)[1].click();
     calls = [];
     mount(memory);
-    expect(calls[0]).toEqual({ type: 'lares/bookings', limit: 50, child: 'alex' });
-  });
-
-  it('shows the bookings as rows: what, when and who, and the Nuces per child', async () => {
-    const view = mount();
-    await load(view);
-    const rows = shown(view).filter((el) => el.className === 'row booking');
-    expect(rows.length).toBe(2);
-    const texts = [...rows[0].visible()].map((el) => el.textContent).filter(Boolean);
-    expect(texts).toContain('Tablet, 10 min');
-    expect(texts).toContain('Kim');
-    expect(texts).toContain('Alex −2 Nuces');
+    expect(calls[0]).toEqual({ type: 'lares/bookings', limit: 20, child: 'alex' });
   });
 
   it('says in the box what failed, why, and offers Try again', async () => {
@@ -370,6 +608,6 @@ describe('activity: the view in a page', () => {
     const retry = shown(view).find((el) => el.tagName === 'BUTTON' && el.textContent === 'Try again');
     answers = [];
     retry.click();
-    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 50 });
+    expect(calls.at(-2)).toEqual({ type: 'lares/bookings', limit: 20 });
   });
 });

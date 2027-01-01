@@ -884,7 +884,7 @@ describe('today: the view in a page', () => {
     expect(answer.textContent).toBe('Booking…');
     answers[0].resolve({ balance: 5 });
     await settle();
-    expect(answer.textContent).toBe('Given: 1 Nux');
+    expect(answer.textContent).toBe('+1 Nux');
     expect(statuses(panelOf(today)).every((el) => !el.textContent)).toBe(true);
     expect(cardOf(today, 'Mia').children.at(-1).textContent).toBe('');
     // Lock answers below the buttons, not beside the balance.
@@ -902,11 +902,11 @@ describe('today: the view in a page', () => {
     buttons(today).find(isTake).click();
     answers[0].resolve({ balance: 9 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(answer().textContent).toBe('Taken away: 1 Nux');
+    expect(answer().textContent).toBe('−1 Nux');
     // Always in the row, also when empty: nothing moves when it comes or goes.
     expect(answer().hidden).toBe(false);
     await vi.advanceTimersByTimeAsync(ANSWER_FOR - 1);
-    expect(answer().textContent).toBe('Taken away: 1 Nux');
+    expect(answer().textContent).toBe('−1 Nux');
     await vi.advanceTimersByTimeAsync(1);
     expect(answer().textContent).toBe('');
     expect(answer().hidden).toBe(false);
@@ -929,8 +929,16 @@ describe('today: the view in a page', () => {
     expect(statuses(panelOf(today))[0].textContent).toBe('Released 5 min for Alex. 30 min left.');
   });
 
+  it('keeps the answers beside the balance short enough for one line at 320 px', () => {
+    // At 320 px the answer has about 60 px between the balance and − and +:
+    // at 13 px some nine letters, so a good answer does not wrap and move the row.
+    for (const tx of Object.values(TEXTS)) {
+      for (const key of ['given', 'taken', 'booking']) expect(tx.today[key].length, key).toBeLessThanOrEqual(9);
+    }
+  });
+
   it('lets only an answer go that is still the one shown', () => {
-    const first = { tone: 'ok', text: 'Given: 1 Nux', place: 'balance' };
+    const first = { tone: 'ok', text: '+1 Nux', place: 'balance' };
     const newer = { tone: 'busy', text: 'Booking…', place: 'balance' };
     expect(fadesAway(first)).toBe(true);
     expect(fadesAway({ ...first, tone: 'error' })).toBe(false);

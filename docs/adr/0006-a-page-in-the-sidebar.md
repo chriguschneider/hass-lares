@@ -98,6 +98,20 @@ one colour, without a state and without a number.
   symbol is there after a cold start and on a phone is checked on a test
   system. If it stays empty, this amendment is taken back.
 
+## Amendment 2027-01-01: Today and Activity closer to the mockups
+
+As the owner asked in #48, after a look in a real browser at the pictures
+`lares-today.png` and `lares-activity.png` of repo-standard:
+
+- **The answer to − and +** stands beside the balance, not below the
+  buttons: the balance at the left, the answer beside it, − and + together
+  at the right. A good answer goes away by itself after 4 seconds; an error
+  stays until the next press. Its place is kept when it is empty, so nothing
+  moves. Every other answer still stands right below its button.
+- **Activity** has two columns on a wide screen: the bookings by day in two
+  thirds, the week and the apps in one; on a narrow screen the week comes
+  before the bookings, in the order that is read too.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.
