@@ -703,7 +703,7 @@ export function setOff(el, off) {
   el.setAttribute('aria-disabled', String(Boolean(off)));
 }
 
-// The button that was pressed turns while its command runs; style.js draws it.
+// The button that was pressed turns while its command runs; design.js draws it.
 function setBusy(el, busy) {
   el.dataset.busy = String(Boolean(busy));
 }
@@ -715,9 +715,11 @@ function answerLine() {
   return el;
 }
 
-function showAnswer(el, status) {
+export function showAnswer(el, status) {
   el.textContent = status?.text ?? '';
   el.dataset.tone = status?.tone ?? '';
+  // design.js marks an error with the class problem.
+  el.className = status?.tone === 'error' ? 'answer problem' : 'answer';
 }
 
 /** Grey shapes while loading, shown only after LOADING_DELAY. */
@@ -1119,7 +1121,8 @@ export class TodayView {
     card.person.style.setProperty('--person', model.color);
     card.person.textContent = model.letter;
     card.name.textContent = model.name;
-    card.el.dataset.chosen = String(model.chosen);
+    // The chosen child: .box.chosen of design.js, and aria-pressed on its Use button.
+    card.el.className = model.chosen ? 'box child chosen' : 'box child';
     // A lock never says it by colour alone: the symbol and the word.
     card.locked.hidden = !model.locked;
     card.lockedText.textContent = model.locked ?? '';
@@ -1192,8 +1195,8 @@ export class TodayView {
       this._slider.value = String(panel.slider.value);
       this._slider.disabled = panel.slider.disabled;
       this._slider.setAttribute('aria-valuetext', panel.slider.valueText);
-      // The track left of the thumb in the accent colour (style.js).
-      this._slider.style.setProperty('--fill', `${panel.slider.fill}%`);
+      // The track left of the thumb in the accent colour (design.js).
+      this._slider.style.setProperty('--filled',`${panel.slider.fill}%`);
       this._sliderValue.textContent = panel.slider.valueText;
     }
     this._note.hidden = !panel.note;

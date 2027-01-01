@@ -58,7 +58,11 @@ and `design.css` of repo-standard at commit b13fc61, approved by the owner on
 2027-01-01 (#37). Where this ADR said otherwise:
 
 - **`design.css` goes in unchanged**, as the text of `frontend/design.js`; a
-  test compares its hash. Lares adds and overrides only in `style.js`.
+  test compares its hash. Lares adds and overrides only in `style.js`. Since
+  #53 it is the file at commit 6ae30dc: `page` and `dark` are on the host
+  element, `narrow` on an element around `.frame`, and `design.css` makes
+  the page as high as the window and keeps head and content in the middle,
+  at most 1240 px wide.
 - **Head and tabs.** The colour icon, the name and the tabs, each with a
   symbol and a word; on a narrow screen a bar at the bottom. Setup is called
   *Einrichten* in German.

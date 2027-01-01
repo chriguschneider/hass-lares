@@ -55,7 +55,7 @@ import {
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS, fill, textsFor } from '../custom_components/lares/frontend/texts.js';
-import { FakeElement, fakeDocument } from './fake-dom.js';
+import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const FRONTEND = 'custom_components/lares/frontend';
@@ -132,6 +132,7 @@ describe('tabs scroll on their own', () => {
   it('starts a new tab at its top, and keeps the place within a tab', () => {
     const page = new LaresPage();
     page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
     page.connectedCallback();
     page.route = { prefix: '/lares', path: '/today' };
     const content = page._content;
@@ -266,7 +267,47 @@ describe('style', () => {
   it('switches to dark with the theme of Home Assistant', () => {
     const source = read(`${FRONTEND}/lares-page.js`);
     expect(source).toMatch(/themes\?\.darkMode/);
-    expect(DESIGN).toMatch(/\.design\.dark \{/);
+    expect(DESIGN).toMatch(/:host\(\.dark\),/);
+  });
+
+  it('puts page and dark on the host, following the theme, and narrow inside', () => {
+    globalThis.document = fakeDocument();
+    try {
+      const page = new LaresPage();
+      page.attachShadow = () => new FakeElement('shadow');
+      page.classList = fakeClassList();
+      page.connectedCallback();
+      expect([...page.classList]).toEqual(['page']);
+      page.hass = { themes: { darkMode: true } };
+      expect([...page.classList]).toEqual(['page', 'dark']);
+      page.narrow = true;
+      expect([...page.classList]).toEqual(['page', 'dark']);
+      expect(page._shell.className).toBe('narrow');
+      expect(page._shell.children.map((el) => el.className)).toEqual(['frame']);
+      page.hass = { themes: { darkMode: false } };
+      page.narrow = false;
+      expect([...page.classList]).toEqual(['page']);
+      expect(page._shell.className).toBe('');
+      page.disconnectedCallback();
+    } finally {
+      delete globalThis.document;
+    }
+  });
+
+  it('leaves to design.js what it does: height, [hidden], the slider, the busy mark, centring', () => {
+    // :host(.page) .frame is as high as the window (docs/upstream.md), and
+    // .frame keeps head and content in the middle, at most 1240 px wide.
+    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: 100dvh; \}/);
+    expect(DESIGN).toMatch(/--page-width, 1240px/);
+    expect(STYLE).not.toMatch(/:host/);
+    expect(STYLE).not.toMatch(/\b(100dvh|100vh)\b/);
+    expect(STYLE).not.toMatch(/height:\s*100%/);
+    expect(STYLE).not.toMatch(/\[hidden\]/);
+    expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track/);
+    expect(STYLE).not.toMatch(/data-busy|data-tone|data-chosen/);
+    expect(STYLE).not.toMatch(/\.design\b/);
+    expect(STYLE).not.toMatch(/margin(-inline|-left|-right)?:[^;]*auto|justify-self:\s*center|--edge|--page-width/);
+    expect(STYLE.match(/\.content\s*{[^}]*}/)).toBeNull();
   });
 
   it('is never wider than a phone of 320 px', () => {
@@ -274,7 +315,7 @@ describe('style', () => {
     for (const [, property, px] of widths) {
       expect(Number(px), property).toBeLessThanOrEqual(320);
     }
-    expect(STYLE).toMatch(/\.design\s*{[^}]*overflow-x:\s*hidden/);
+    expect(STYLE).toMatch(/\.frame\s*{[^}]*overflow-x:\s*hidden/);
   });
 
   it('keeps the names of the tabs whole in both languages at 320 px', () => {
@@ -297,26 +338,22 @@ describe('style', () => {
     // only the content scrolls.
     expect(DESIGN).toMatch(/\.narrow \.frame \{ grid-template: "brand" auto "content" 1fr "tabs" auto/);
     expect(DESIGN).toMatch(/\.content \{\s*grid-area: content; overflow: auto;/);
-    expect(STYLE).toMatch(/\.design\s*{[^}]*height:\s*100%/);
   });
 
   it('is as high as the window, not as its content', () => {
     // Seen in a browser: ha-panel-custom has no height, so 100% let the whole
     // document scroll, and the bar of a phone lay below the content.
-    const host = STYLE.match(/:host\s*{([^}]*)}/)[1];
-    expect(host).not.toMatch(/height:\s*100%/);
-    // dvh last, so it wins where it is known; vh for browsers without it.
-    expect([...host.matchAll(/height:\s*([^;]+);/g)].map((m) => m[1].trim())).toEqual(['100vh', '100dvh']);
+    expect(DESIGN).toMatch(/:host\(\.page\) \{ display: block; \}/);
+    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: 100dvh; \}/);
+    expect(read(`${FRONTEND}/lares-page.js`)).toMatch(/this\.classList\.add\('page'\)/);
   });
 
-  it('begins head and content at the same left edge, also on a very wide screen', () => {
-    // Seen in a browser at 1600 px: the content was centred under a head at the left.
-    const content = STYLE.match(/\.content\s*{([^}]*)}/)[1];
-    expect(content).toMatch(/margin:\s*0;/);
-    expect(content).not.toMatch(/auto/);
-    // The same padding at the left in design.js, wide and narrow.
+  it('keeps head and content to the same edges, in the middle of a very wide screen', () => {
+    // Seen in a browser at 1600 px: the content was centred under a head at
+    // the left. Now .frame of design.js moves both by the same --edge.
+    expect(DESIGN).toMatch(/grid-template: "\. brand tabs action \." auto "content content content content content" 1fr \/ var\(--edge\) auto 1fr auto var\(--edge\);/);
     expect(DESIGN).toMatch(/\.brand \{[^}]*padding: 12px 16px;/);
-    expect(DESIGN).toMatch(/\.content \{[^}]*padding: 4px 16px 24px;/);
+    expect(DESIGN).toMatch(/\.content \{[^}]*padding: 4px calc\(16px \+ var\(--edge\)\) 24px;/);
     expect(DESIGN).toMatch(/\.narrow \.brand \{ padding: 8px 12px; \}/);
     expect(DESIGN).toMatch(/\.narrow \.content \{[^}]*padding: 4px 12px 88px;/);
   });
@@ -798,6 +835,17 @@ describe('today: the view in a page', () => {
     await settle();
     expect(status(today).textContent).toBe(`Not released: ${en.errors.no_more_time}`);
     expect(status(today).dataset.tone).toBe('error');
+    // .answer.problem of design.js draws it.
+    expect(status(today).className).toBe('answer problem');
+  });
+
+  it('marks the chosen child with .box.chosen of design.js', () => {
+    const today = mount(parentView());
+    expect(cardOf(today, 'Alex').className).toBe('box child chosen');
+    expect(cardOf(today, 'Mia').className).toBe('box child');
+    buttons(today).filter((el) => words(el) === 'Use')[1].click();
+    expect(cardOf(today, 'Alex').className).toBe('box child');
+    expect(cardOf(today, 'Mia').className).toBe('box child chosen');
   });
 
   it('asks once before it pays out', async () => {
@@ -937,7 +985,12 @@ describe('today: the view in a page', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(answer().textContent).toBe('');
     expect(answer().hidden).toBe(false);
-    expect(STYLE).toMatch(/\.amount > \.answer:empty\s*{\s*display:\s*block;/);
+    // design.js shows an empty answer without a margin, and style.js hides
+    // none but the one of Rules.
+    expect(DESIGN).toMatch(/\.answer:empty \{ margin: 0; \}/);
+    expect([...STYLE.matchAll(/([^}]*)\.answer:empty\s*{\s*display:\s*none;/g)].map((m) => m[1].trim())).toEqual([
+      expect.stringMatching(/\.rules >$/),
+    ]);
 
     // An error stays until the next press.
     buttons(today).find(isGive).click();
@@ -1272,24 +1325,16 @@ describe('today: the view in a page', () => {
   });
 
   it('keeps the box to use Nuces narrow on a wide screen, and the buttons as wide as their words', () => {
-    expect(STYLE).toMatch(/\.design:not\(\.narrow\) \.view > \.use\s*{\s*max-width:\s*560px;/);
+    expect(STYLE).toMatch(/:not\(\.narrow\) > \.frame \.view > \.use\s*{\s*max-width:\s*560px;/);
     expect(STYLE).toMatch(/\.use \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
   });
 
-  it('draws the slider with a track of its own for light and dark', () => {
-    const input = STYLE.match(/\.slider input\s*{([^}]*)}/)[1];
-    expect(input).toMatch(/(^|\s)appearance:\s*none;/);
-    expect(input).toMatch(/min-height:\s*var\(--tap\);/);
-    expect(STYLE).toMatch(/::-webkit-slider-runnable-track\s*{[^}]*var\(--accent\) var\(--fill, 0%\), var\(--soft-strong\)/);
-    expect(STYLE).toMatch(/::-moz-range-track\s*{[^}]*background:\s*var\(--soft-strong\);/);
-    expect(STYLE).toMatch(/::-moz-range-progress\s*{[^}]*background:\s*var\(--accent\);/);
-    for (const thumb of ['::-webkit-slider-thumb', '::-moz-range-thumb']) {
-      const rule = STYLE.match(new RegExp(`${thumb}\\s*{([^}]*)}`))[1];
-      expect(rule, thumb).toMatch(/width:\s*24px;[^}]*height:\s*24px;/);
-    }
-    // The browser draws its own parts in the colours of the theme.
-    expect(STYLE).toMatch(/\.design\s*{[^}]*color-scheme:\s*light;/);
-    expect(STYLE).toMatch(/\.design\.dark\s*{\s*color-scheme:\s*dark;/);
+  it('draws the slider of design.js, filled up to the thumb', () => {
+    // Track, thumb and colours for light and dark are design.js; Lares draws none of its own.
+    expect(DESIGN).toMatch(/input\[type="range"\]::-webkit-slider-runnable-track \{[^}]*var\(--filled, 0%\)/);
+    expect(DESIGN).toMatch(/input\[type="range"\]::-moz-range-track \{[^}]*var\(--filled, 0%\)/);
+    expect(DESIGN).toMatch(/:host\(\.dark\),\n\.design\.dark \{[^}]*color-scheme: dark;/);
+    expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track|--fill\b/);
     // The part left of the thumb follows the value.
     expect(sliderFill(1, 1, 10)).toBe(0);
     expect(sliderFill(10, 1, 10)).toBe(100);
@@ -1297,7 +1342,8 @@ describe('today: the view in a page', () => {
     expect(sliderFill(1, 1, 1)).toBe(100);
     const today = mount(parentView());
     slide(today, 4);
-    expect(slider(today).style['--fill']).toBe(`${sliderFill(4, 1, 10)}%`);
+    expect(slider(today).style['--filled']).toBe(`${sliderFill(4, 1, 10)}%`);
+    expect(slider(today).style['--fill']).toBeUndefined();
   });
 
   it('draws a bar only when the length of the running release is known', () => {

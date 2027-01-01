@@ -69,6 +69,17 @@ export class FakeElement {
   }
 }
 
+// The classList of the page's host element, which is no FakeElement.
+export function fakeClassList() {
+  const names = new Set();
+  return {
+    add: (name) => names.add(name),
+    toggle: (name, on) => (on ? names.add(name) : names.delete(name), on),
+    contains: (name) => names.has(name),
+    [Symbol.iterator]: () => names.values(),
+  };
+}
+
 export function fakeDocument() {
   return {
     createElement: (tag) => new FakeElement(tag),
