@@ -53,11 +53,13 @@ release notes.
   bar that stays empty while no time runs), screen time today, bedtime and whether it is
   locked, refreshed every minute. When updates stop, the page says since
   when. Parents get − and + at the right of the balance, whose answer stands
-  beside the balance and goes away after 4 seconds (an error stays until the
-  next press), *Use* and *Lock* or *Unlock* at the bottom of every box, and
-  one slider up to the balance with a button per use that says what it is
-  worth: tablet minutes, or pocket money (asked once before it is booked),
-  plus *Stop tablet* while time is running. On a phone the slider opens
+  beside the balance and goes away after 4 seconds, *Use* and *Lock* or
+  *Unlock* at the bottom of every box, with the answer to *Lock* and an
+  error after − or + right above them (an error stays until the next
+  press), and one slider up to the balance with a button per use that says
+  what it is worth: tablet minutes, or pocket money (asked once before it is
+  booked), plus *Stop tablet* while time is running, also with both uses
+  off. Buttons wrap onto a second line rather than break a word. On a phone the slider opens
   right below the chosen child. Beside the slider, or below it on a phone,
   *This week* for all children together: Nuces received, for the tablet and
   as pocket money. A button turns while its command runs. The
@@ -68,8 +70,10 @@ release notes.
   box), each with the letter of the child, what it was for, the time, who
   made it and the amount (*+1*, *−2*); the first 20, then *Show older
   bookings*. The daily Nuces of a day come once for every child. Beside
-  them, or above them on a phone, the week with a row per child: the name, a
-  bar in the colour of the child and the Nuces spent, below it what came in
+  them, or above them when the page is narrower than about 760 px (a phone,
+  or beside an open sidebar), the week with its days below the title and a
+  row per child: the name and the Nuces spent, a bar in the colour of the
+  child below them, and below that what came in
   and what it went to, summed from the bookings; the week begins on the day your
   settings or language say. A child sees only their own bookings, and only
   parents see names; a parent who no longer exists shows as *former user*.

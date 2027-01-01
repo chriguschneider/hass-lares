@@ -346,6 +346,15 @@ describe('rules: the view', () => {
     expect(STYLE).toMatch(/\.rules \.field input\s*{\s*width:\s*140px;\s*max-width:\s*100%;/);
   });
 
+  it('makes Save as wide as its word, at the left (#62)', () => {
+    const rules = mount();
+    const actions = rules.root.children.find((el) => el.className === 'actions');
+    expect(actions.children.map((el) => el.className)).toEqual(['button main']);
+    // Not over the full page: it does not grow, and .actions starts at the left.
+    expect(STYLE).toMatch(/\.rules > \.actions \.button,[^{]*{\s*flex:\s*0 1 auto;/);
+    expect(STYLE).not.toMatch(/\.rules > \.actions\s*{[^}]*justify-content/);
+  });
+
   it('gives every child one row: letter, name and field, the line of 30 days below', () => {
     const rules = mount();
     const group = find(rules.root, (el) => el.dataset.child === 'alex');
