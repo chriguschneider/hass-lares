@@ -161,9 +161,8 @@ package.json             # frontend tests only (vitest), nothing is shipped
 docs/adr/                # decisions
 ```
 
-The tree above is the plan; ledger, store, access, config flow and sensor
-exist, the card is still the placeholder of the scaffold. Issues fill in the
-rest.
+The tree above is the plan; ledger, store, access, actions, config flow,
+sensor and an empty page with its four tabs exist. Issues fill in the rest.
 
 ### Non-negotiables from the ADRs
 
@@ -195,13 +194,13 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 
 1. **Update version and changelog**: write the new version into every
    version-synced file; `tests/test_metadata.py` and
-   `tests/card.test.js` fail if one differs:
+   `tests/page.test.js` fail if one differs:
 
    | File | Field |
    |---|---|
    | `custom_components/lares/manifest.json` | `version` |
    | `custom_components/lares/const.py` | `VERSION` |
-   | `custom_components/lares/frontend/lares-card.js` | `CARD_VERSION` |
+   | `custom_components/lares/frontend/lares-page.js` | `PAGE_VERSION` |
    | `package.json` (and `package-lock.json`) | `version` |
 
    For the last row use `npm version X.Y.Z --no-git-tag-version`, which
@@ -233,9 +232,9 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 - **New behavior gets a test**: a config-flow field gets a flow test, a
   stored field that identifies the user gets a diagnostics assertion, a command
   that changes something gets a test for every kind of user (ADR-0004).
-- **Card**: `npm ci` once, then `npm test` (vitest, Node, no browser) and
-  `npm run check` (syntax). The card's pure helpers are exported so they
-  can be tested without a DOM.
+- **Page**: `npm ci` once, then `npm test` (vitest, Node, no browser) and
+  `npm run check` (syntax of every module). The page's pure helpers are
+  exported so they can be tested without a DOM.
 
 ### Home Assistant pitfalls
 
@@ -268,30 +267,40 @@ Lessons from real integrations; several shipped with every test green.
   `tests/test_diagnostics.py` proves it. A new stored field that identifies
   the user is added to `TO_REDACT` in the same PR.
 
-### The bundled card
+### The page
 
-Describes the placeholder card of the scaffold. The page replaces it (ADR-0006),
-and this section is rewritten in the same PR.
+The page in the sidebar (ADR-0006) lives in
+`custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
+with its modules `style.js` and `texts.js`. It ships in the release zip with
+the integration. They are plain ES modules with **no build step**: the
+committed files are what browsers run. The root `package.json` exists only
+for the page's tests (vitest); nothing from npm is shipped.
 
-The card lives in `custom_components/lares/frontend/lares-card.js`
-and ships in the release zip with the integration. It is a plain ES module
-with **no build step**: the committed file is what browsers run. The root
-`package.json` exists only for the card's tests (vitest); nothing from npm
-is shipped.
-
-- **Registration.** `__init__.py` serves `frontend/` as a static path (once
-  per HA run: it cannot be unregistered, and registering it twice raises)
-  and adds the module URL with `add_extra_js_url` on every setup, removing
-  it on every unload. A reload must neither lose nor double the card;
-  `tests/test_card.py` checks it. With more than one config entry, count
-  entries before removing the URL.
-- **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
-  `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
-  `tests/card.test.js`). The URL carries `?v=VERSION`, so browsers fetch the
-  new card after an update.
-- **Untrusted text.** The card writes states with `textContent`, never
-  `innerHTML`.
-- **Changelog: say what the user must do.** Every changelog entry ends with
-  *frontend only (browser reload)* when only the card changed, or *requires
-  restart* when Python changed (the integration, or how the card is
-  registered). An entry that touches both says *requires restart*.
+- **Registration.** `page.py` serves `frontend/` under
+  `/lares_static/<fingerprint>/` (not under `/lares`: the frontend answers
+  every path below a panel with its index page) and adds the panel `/lares`
+  with `panel_custom` on every setup, removing it on every unload. The
+  fingerprint is a hash of every file in `frontend/`, so all modules change
+  together and may be cached. A static path cannot be unregistered, so each
+  folder is added once per HA run. Dashboards do not load the page: nothing
+  goes through `add_extra_js_url`. `tests/test_page.py` checks it.
+- **Shown by default; the option *show_page* hides it.** Changing it reloads
+  the entry, so the page comes and goes without a restart. A taken address
+  logs a warning, the rest works, and the other panel is never removed.
+- **Tabs.** Today, Activity, Rules and Setup, each at `/lares/<tab>`. The tab
+  follows `route` from Home Assistant, so the back button, a reload and a
+  bookmark agree; a click navigates like the frontend does (`pushState` and
+  `location-changed`). The tabs follow the WAI-ARIA tabs pattern (arrow keys,
+  Home, End, roving tabindex).
+- **Versions.** `manifest.json`, `const.py` `VERSION`, the page's
+  `PAGE_VERSION` and `package.json` move together (`tests/test_metadata.py`,
+  `tests/page.test.js`).
+- **Untrusted text.** The page writes text with `textContent`, never
+  `innerHTML`; `tests/page.test.js` looks for it.
+- **Texts and themes.** Every text is in `texts.js`, English and German with
+  the same keys. Colours come only from the theme variables of Home
+  Assistant; nothing is wider than 360 px.
+- **Changelog: say what the user must do.** Every changelog entry that
+  changes the page or Python ends with *requires restart*: the fingerprint is
+  computed when the entry is set up, so new page files reach the browser only
+  after a restart.

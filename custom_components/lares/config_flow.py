@@ -21,6 +21,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -36,8 +37,10 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_SHOW_PAGE,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
+    DEFAULT_SHOW_PAGE,
     DOMAIN,
     SUBENTRY_CHILD,
 )
@@ -113,14 +116,16 @@ class LaresConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class LaresOptionsFlow(OptionsFlow):
-    """Change the parents; the update listener reloads the entry."""
+    """Change the parents and the page; the update listener reloads the entry."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         current = list(self.config_entry.options.get(CONF_PARENTS, []))
+        show_page = self.config_entry.options.get(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE)
         if user_input is not None:
+            show_page = bool(user_input.get(CONF_SHOW_PAGE, show_page))
             parents = list(user_input.get(CONF_PARENTS) or [])
             family = Family.from_entry(self.config_entry)
             if not parents:
@@ -129,14 +134,17 @@ class LaresOptionsFlow(OptionsFlow):
                 errors[CONF_PARENTS] = "parent_is_child"
             else:
                 return self.async_create_entry(
-                    data={**self.config_entry.options, CONF_PARENTS: parents}
+                    data={
+                        **self.config_entry.options,
+                        CONF_PARENTS: parents,
+                        CONF_SHOW_PAGE: show_page,
+                    }
                 )
             current = parents
-        return self.async_show_form(
-            step_id="init",
-            data_schema=_parents_schema(await _user_options(self.hass), current),
-            errors=errors,
+        schema = _parents_schema(await _user_options(self.hass), current).extend(
+            {vol.Required(CONF_SHOW_PAGE, default=show_page): BooleanSelector()}
         )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
 
 
 class ChildSubentryFlow(ConfigSubentryFlow):

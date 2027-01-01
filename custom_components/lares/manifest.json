@@ -3,7 +3,7 @@
   "name": "Lares",
   "codeowners": ["@chriguschneider"],
   "config_flow": true,
-  "dependencies": ["frontend", "http"],
+  "dependencies": ["frontend", "http", "panel_custom"],
   "documentation": "https://github.com/chriguschneider/hass-lares",
   "integration_type": "service",
   "iot_class": "calculated",

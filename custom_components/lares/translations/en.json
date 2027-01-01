@@ -24,10 +24,12 @@
       "init": {
         "title": "Lares options",
         "data": {
-          "parents": "Parents"
+          "parents": "Parents",
+          "show_page": "Page in the sidebar"
         },
         "data_description": {
-          "parents": "Home Assistant users. Being an administrator alone does not make anybody a parent."
+          "parents": "Home Assistant users. Being an administrator alone does not make anybody a parent.",
+          "show_page": "Lares at /lares, with Today, Activity, Rules and Setup. Switched off, the page leaves the sidebar; accounts, sensors and actions stay."
         }
       }
     },

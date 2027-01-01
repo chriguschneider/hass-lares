@@ -1,8 +1,8 @@
 """Pure metadata tests: no Home Assistant required.
 
 Guards the "keep in sync" footgun called out in const.py: the version must
-be identical in manifest.json, const.py and, where they exist, a bundled
-card's ``CARD_VERSION`` and the root package.json. Also asserts the manifest and
+be identical in manifest.json, const.py, the page's ``PAGE_VERSION`` and the
+root package.json. Also asserts the manifest and
 hacs.json carry what hassfest / HACS expect, and that the zip release asset
 is wired end to end. Runs in milliseconds, stdlib only.
 """
@@ -34,13 +34,12 @@ def _version_sources() -> dict[str, str]:
         "manifest.json version": _manifest()["version"],
         "const.py VERSION": _const_version(),
     }
-    # A card shipped inside the integration (frontend/*.js) and the
-    # package.json that exists only for its tests carry the version too.
-    for card in sorted((COMPONENT / "frontend").glob("*.js")):
-        text = card.read_text(encoding="utf-8")
-        match = re.search(r"CARD_VERSION\s*=\s*['\"]([^'\"]+)['\"]", text)
-        if match:
-            found[f"frontend/{card.name} CARD_VERSION"] = match.group(1)
+    # The page shipped inside the integration and the package.json that
+    # exists only for its tests carry the version too.
+    page = (COMPONENT / "frontend" / "lares-page.js").read_text(encoding="utf-8")
+    match = re.search(r"PAGE_VERSION\s*=\s*['\"]([^'\"]+)['\"]", page)
+    assert match, "PAGE_VERSION not found in frontend/lares-page.js"
+    found["frontend/lares-page.js PAGE_VERSION"] = match.group(1)
     package = ROOT / "package.json"
     if package.is_file():
         found["package.json version"] = json.loads(
