@@ -1,8 +1,8 @@
-"""Actions for parents: give, take and pay out Nuces (ADR-0003, ADR-0004).
+"""Actions for parents: give, take, pay out, release and stop (ADR-0003 to 5).
 
 Every action looks at ``context.user_id`` before it looks at anything else, and
-only a parent gets through. Nobody else changes a balance: not a child, not an
-administrator who is no parent, not a call without a user.
+only a parent gets through. Nobody else changes a balance or a tablet: not a
+child, not an administrator who is no parent, not a call without a user.
 """
 
 from __future__ import annotations
@@ -21,16 +21,43 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
-from .const import DOMAIN, NUX_MONEY_VALUE
-from .ledger import KIND_GIVEN, KIND_POCKET_MONEY, KIND_TAKEN, NotEnoughNuces
+from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
+from .ledger import (
+    KIND_GIVEN,
+    KIND_POCKET_MONEY,
+    KIND_TABLET,
+    KIND_TAKEN,
+    NotEnoughNuces,
+)
 from .store import LaresStore
+from .tablets import TabletError, get_adapter
 
 SERVICE_GIVE = "give"
 SERVICE_TAKE = "take"
 SERVICE_PAY_OUT = "pay_out"
+SERVICE_RELEASE = "release"
+SERVICE_STOP_TABLET = "stop_tablet"
 
 ATTR_DEVICE_ID = "device_id"
 ATTR_NUCES = "nuces"
+
+# Why a release or a stop was refused, besides the reasons of the tablet
+# (tablets.TabletError); each is a translation key and an error code.
+NO_TABLET = "no_tablet"
+RELEASE_RUNNING = "release_running"
+NOT_BOOKED = "time_given_not_booked"
+
+# Children with a release under way, for this Home Assistant run: not in the
+# store, because an entry reload must not forget one that still waits.
+_RELEASES_RUNNING = f"{DOMAIN}_releases_running"
+
+
+class ReleaseRefused(Exception):
+    """A release or a stop did not happen (or not completely); see ``reason``."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def whole_nuces(value: Any) -> int:
@@ -50,6 +77,7 @@ SCHEMA = vol.Schema(
         vol.Required(ATTR_NUCES): whole_nuces,
     }
 )
+STOP_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
 
 
 def _loaded_store(hass: HomeAssistant) -> LaresStore:
@@ -99,6 +127,73 @@ async def async_book_use(
     return result
 
 
+def _tablet_of(store: LaresStore, child_id: str) -> str:
+    tablet = store.family.children[child_id].tablet
+    if tablet is None:
+        raise ReleaseRefused(NO_TABLET)
+    return tablet
+
+
+async def async_release(
+    hass: HomeAssistant, store: LaresStore, user: str | None, child_id: str, nuces: int
+) -> dict[str, Any]:
+    """Nuces as tablet time, in the order of ADR-0005; shared with the page.
+
+    The time first, then the booking: nothing is booked unless the tablet
+    reports more time than before. One release per child at a time; another
+    child is not held up. Raises ``Unauthorized`` for anybody but a parent,
+    ``NotEnoughNuces`` and ``ReleaseRefused``.
+    """
+    if user is None or not store.family.is_parent(user):
+        raise Unauthorized(permission=SERVICE_RELEASE)
+    tablet = _tablet_of(store, child_id)
+    running: set[str] = hass.data.setdefault(_RELEASES_RUNNING, set())
+    if child_id in running:
+        raise ReleaseRefused(RELEASE_RUNNING)
+    # Checked before the tablet gets anything, and booked again below.
+    if store.ledger.balance(child_id) < nuces:
+        raise NotEnoughNuces(f"{nuces} needed")
+
+    running.add(child_id)
+    try:
+        minutes = nuces * NUX_TABLET_MINUTES
+        try:
+            reading = await get_adapter(hass).async_add_time(hass, tablet, minutes)
+        except TabletError as err:
+            raise ReleaseRefused(err.reason) from err
+        try:
+            await store.async_book(
+                child_id, -nuces, KIND_TABLET, user=user, value=NUX_TABLET_MINUTES
+            )
+        except NotEnoughNuces as err:
+            # Paid out or spent while Google was busy. The time stays: what
+            # happens on a tablet never changes the account afterwards, and
+            # the mistake is in favour of the child (ADR-0003, ADR-0005).
+            raise ReleaseRefused(NOT_BOOKED) from err
+    finally:
+        running.discard(child_id)
+    return {
+        "nuces": nuces,
+        "minutes": minutes,
+        "balance": store.ledger.balance(child_id),
+        "time_left": reading.time_left,
+        "ends_at": reading.ends_at.isoformat() if reading.ends_at else None,
+    }
+
+
+async def async_stop_tablet(
+    hass: HomeAssistant, store: LaresStore, user: str | None, child_id: str
+) -> None:
+    """End all time on the child's tablet; the account stays as it is."""
+    if user is None or not store.family.is_parent(user):
+        raise Unauthorized(permission=SERVICE_STOP_TABLET)
+    tablet = _tablet_of(store, child_id)
+    try:
+        await get_adapter(hass).async_stop(hass, tablet)
+    except TabletError as err:
+        raise ReleaseRefused(err.reason) from err
+
+
 async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     store = _loaded_store(hass)
     user = call.context.user_id
@@ -107,10 +202,21 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
         raise Unauthorized(context=call.context, permission=call.service)
 
     child_id = _child_id(hass, store, call.data[ATTR_DEVICE_ID])
+    if call.service == SERVICE_STOP_TABLET:
+        try:
+            await async_stop_tablet(hass, store, user, child_id)
+        except ReleaseRefused as err:
+            raise _refused(err) from None
+        return None
     nuces: int = call.data[ATTR_NUCES]
 
     try:
-        result = await async_book_use(store, user, child_id, call.service, nuces)
+        if call.service == SERVICE_RELEASE:
+            result = await async_release(hass, store, user, child_id, nuces)
+        else:
+            result = await async_book_use(store, user, child_id, call.service, nuces)
+    except ReleaseRefused as err:
+        raise _refused(err) from None
     except NotEnoughNuces:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -120,21 +226,29 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
                 "available": str(max(store.ledger.balance(child_id), 0)),
             },
         ) from None
-    return result if call.service == SERVICE_PAY_OUT else None
+    return result if call.service in (SERVICE_PAY_OUT, SERVICE_RELEASE) else None
+
+
+def _refused(err: ReleaseRefused) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=err.reason
+    )
 
 
 @callback
 def async_setup_actions(hass: HomeAssistant) -> None:
-    """Register the three actions, once per Home Assistant run."""
+    """Register the actions, once per Home Assistant run."""
 
     async def handle(call: ServiceCall) -> ServiceResponse:
         return await _async_handle(hass, call)
 
-    for name, response in (
-        (SERVICE_GIVE, SupportsResponse.NONE),
-        (SERVICE_TAKE, SupportsResponse.NONE),
-        (SERVICE_PAY_OUT, SupportsResponse.OPTIONAL),
+    for name, schema, response in (
+        (SERVICE_GIVE, SCHEMA, SupportsResponse.NONE),
+        (SERVICE_TAKE, SCHEMA, SupportsResponse.NONE),
+        (SERVICE_PAY_OUT, SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_RELEASE, SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_STOP_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
     ):
         hass.services.async_register(
-            DOMAIN, name, handle, schema=SCHEMA, supports_response=response
+            DOMAIN, name, handle, schema=schema, supports_response=response
         )

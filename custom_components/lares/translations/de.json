@@ -133,6 +133,30 @@
           "description": "Ganze Nuces, 1 oder mehr."
         }
       }
+    },
+    "release": {
+      "name": "Tabletzeit freigeben",
+      "description": "Ein Elternteil gibt Nuces als Zeit auf dem Tablet des Kindes aus, 5 Minuten für einen Nux. Zuerst kommt die Zeit dazu; gebucht wird erst, wenn das Tablet mehr Restzeit zeigt als vorher. Gibt die Restzeit und ihr Ende zurück.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Ganze Nuces, 1 oder mehr."
+        }
+      }
+    },
+    "stop_tablet": {
+      "name": "Tablet stoppen",
+      "description": "Ein Elternteil beendet alle freigegebene Zeit auf dem Tablet des Kindes. Das Konto bleibt, wie es ist.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        }
+      }
     }
   },
   "exceptions": {
@@ -144,6 +168,24 @@
     },
     "not_enough_nuces": {
       "message": "{needed} Nuces nötig, aber nur {available} auf dem Konto."
+    },
+    "no_tablet": {
+      "message": "Dieses Kind hat kein Tablet."
+    },
+    "release_running": {
+      "message": "Für dieses Kind wird schon Zeit freigegeben. Warten, bis das fertig ist."
+    },
+    "time_left_unknown": {
+      "message": "Das Tablet sagt nicht, wie viel Zeit bleibt. Nichts wurde freigegeben und nichts gebucht."
+    },
+    "tablet_refused": {
+      "message": "Das Tablet hat es nicht angenommen. Nichts wurde gebucht."
+    },
+    "no_more_time": {
+      "message": "Das Tablet zeigte nach 90 Sekunden nicht mehr Zeit. Nichts wurde gebucht; die Zeit kann noch ankommen."
+    },
+    "time_given_not_booked": {
+      "message": "Die Zeit wurde freigegeben, aber das Konto hat die Nuces nicht mehr, darum wurde nichts gebucht."
     }
   }
 }

@@ -1,9 +1,8 @@
 """Tablets behind a small interface (ADR-0005).
 
-Nothing outside an adapter knows which integration controls a tablet. This
-slice reads only; adding time and stopping come later. Every value a tablet
-cannot give right now is ``None`` (unknown), never 0: "no time left" and "we
-do not know" lead to different decisions.
+Nothing outside an adapter knows which integration controls a tablet. Every
+value a tablet cannot give right now is ``None`` (unknown), never 0: "no time
+left" and "we do not know" lead to different decisions.
 """
 
 from __future__ import annotations
@@ -46,6 +45,20 @@ class TabletReading:
 
 UNKNOWN = TabletReading()
 
+# Why adding time or stopping failed; the same words are the error codes of the
+# page and the translation keys of the actions.
+TIME_LEFT_UNKNOWN = "time_left_unknown"
+TABLET_REFUSED = "tablet_refused"
+NO_MORE_TIME = "no_more_time"
+
+
+class TabletError(Exception):
+    """Adding time or stopping did not work; ``reason`` says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
 
 class TabletAdapter(Protocol):
     """What Lares asks of a way to control tablets."""
@@ -58,6 +71,18 @@ class TabletAdapter(Protocol):
 
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         """The values of one tablet now; ``UNKNOWN`` when it is gone."""
+
+    async def async_add_time(
+        self, hass: HomeAssistant, device_id: str, minutes: int
+    ) -> TabletReading:
+        """Give ``minutes`` more without interrupting the tablet (ADR-0005).
+
+        Returns only once the tablet reports more time left than before, with
+        that reading; raises ``TabletError`` otherwise. Never books anything.
+        """
+
+    async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
+        """End all time given; raises ``TabletError`` when refused."""
 
 
 def get_adapter(hass: HomeAssistant) -> TabletAdapter:
