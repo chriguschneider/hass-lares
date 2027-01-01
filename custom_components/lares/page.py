@@ -50,7 +50,7 @@ from .ledger import (
     NotEnoughNuces,
 )
 from .store import LaresStore
-from .tablets import TabletReading, get_adapter
+from .tablets import App, AppsReading, TabletReading, get_adapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +141,7 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_bookings)
     websocket_api.async_register_command(hass, ws_week)
+    websocket_api.async_register_command(hass, ws_apps)
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_stop_tablet)
@@ -513,6 +514,48 @@ async def ws_week(
             "children": [{"child": c, **values} for c, values in sums.items()],
         },
     )
+
+
+def _app_group(apps: list[App]) -> dict[str, Any]:
+    return {
+        "minutes": sum(app.minutes for app in apps),
+        "apps": [{"name": app.name, "minutes": app.minutes} for app in apps],
+    }
+
+
+def _apps_view(reading: AppsReading | None) -> dict[str, Any] | None:
+    """The apps in two groups, each with the sum of its apps; ``None`` when
+    the tablet does not say. Computed per request and never kept."""
+    if reading is None:
+        return None
+    return {
+        "used": _app_group([a for a in reading.apps if not a.always_allowed]),
+        "always_allowed": _app_group([a for a in reading.apps if a.always_allowed]),
+        "truncated": reading.truncated,
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/apps"})
+@websocket_api.async_response
+async def ws_apps(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The apps of today per child with a tablet, of the children this user
+    may see only: a child gets its own, whatever the page asks (ADR-0004).
+    Read only; nothing about apps is stored or logged."""
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    adapter = get_adapter(hass)
+    children = [
+        {"child": child.child_id, "apps": _apps_view(adapter.apps(hass, child.tablet))}
+        for child in store.family.visible_children(connection.user.id)
+        if child.tablet is not None
+    ]
+    connection.send_result(msg["id"], {"children": children})
 
 
 def _parent_store(

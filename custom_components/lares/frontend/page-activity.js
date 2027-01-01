@@ -125,12 +125,51 @@ export function weekRow(entry, children, texts) {
   };
 }
 
+/**
+ * The apps of one child today from the server: two groups, each with the
+ * sum the server worked out from its apps. Unknown (null) is said, never 0
+ * minutes.
+ */
+export function appsRow(entry, children, texts) {
+  const child = children.find((c) => c.id === entry.child);
+  const a = texts.activity;
+  const row = {
+    id: entry.child,
+    name: child?.name ?? a.unknownChild,
+    color: childColor(child?.color),
+    unknown: null,
+    groups: [],
+    note: null,
+  };
+  if (!entry.apps) {
+    row.unknown = a.appsUnknown;
+    return row;
+  }
+  const groups = [
+    ['used', a.appsUsed, entry.apps.used],
+    ['always_allowed', a.appsAlwaysAllowed, entry.apps.always_allowed],
+  ];
+  for (const [key, title, group] of groups) {
+    if (!group.apps.length) continue;
+    row.groups.push({
+      key,
+      title,
+      sum: fill(a.appsSum, { minutes: formatMinutes(group.minutes, texts) }),
+      apps: group.apps.map((app) => ({ name: app.name, minutes: formatMinutes(app.minutes, texts) })),
+    });
+  }
+  if (!row.groups.length) row.unknown = a.appsNone;
+  if (entry.apps.truncated) row.note = a.appsTruncated;
+  return row;
+}
+
 export const INITIAL_STATE = Object.freeze({
   filter: ALL_CHILDREN,
   bookings: undefined, // undefined while loading
   more: false,
   cursor: null,
   week: undefined,
+  apps: undefined, // undefined while loading, null when it failed
   failed: false,
 });
 
@@ -169,7 +208,24 @@ export function activityModel(view, state, texts, language) {
       to: formatDay(state.week.end, language),
     }),
     week: state.week.children.map((entry) => weekRow(entry, children, texts)),
+    appsTitle: a.appsTitle,
+    // Only children with a tablet are in the answer; the filter narrows them.
+    apps:
+      state.apps === undefined
+        ? null
+        : state.apps === null
+          ? { message: a.appsFailed, rows: [] }
+          : {
+              message: null,
+              rows: state.apps.children
+                .filter((entry) => filter === ALL_CHILDREN || entry.child === filter)
+                .map((entry) => appsRow(entry, children, texts)),
+            },
   };
+}
+
+export function appsMessage() {
+  return { type: 'lares/apps' };
 }
 
 /** The websocket messages of the tab. */
@@ -201,6 +257,7 @@ export class ActivityView {
     this._callWS = callWS;
     this._state = { ...INITIAL_STATE };
     this._requests = 0;
+    this._appsRequests = 0;
 
     this.root = element('div', 'activity');
     this._message = element('p', 'empty');
@@ -228,6 +285,12 @@ export class ActivityView {
     this._weekSection = element('section', 'week');
     this._weekSection.append(this._weekTitle, this._weekList);
 
+    this._appsTitle = element('h3');
+    this._appsMessage = element('p', 'empty');
+    this._appsList = element('ul', 'cards');
+    this._appsSection = element('section', 'apps');
+    this._appsSection.append(this._appsTitle, this._appsMessage, this._appsList);
+
     this.root.append(
       this._message,
       this._filterRow,
@@ -235,6 +298,7 @@ export class ActivityView {
       this._none,
       this._moreButton,
       this._weekSection,
+      this._appsSection,
     );
     container.append(this.root);
   }
@@ -250,7 +314,24 @@ export class ActivityView {
     this._render();
     // Loaded only while the tab is open, and again after every change of the
     // view: a booking made on Today, or by a parent elsewhere, shows up.
-    if (active && changed && view?.children?.length) this._load(true);
+    if (active && changed && view?.children?.length) {
+      this._load(true);
+      this._loadApps();
+    }
+  }
+
+  // Apart from the bookings: a tablet that says nothing must not hide them.
+  async _loadApps() {
+    const request = ++this._appsRequests;
+    let apps;
+    try {
+      apps = await this._callWS(appsMessage());
+    } catch {
+      apps = null;
+    }
+    if (request !== this._appsRequests) return;
+    this._state = { ...this._state, apps };
+    this._render();
   }
 
   // Reload from the top (keeping as many rows as are shown), or add a page.
@@ -312,6 +393,51 @@ export class ActivityView {
       this._weekTitle.textContent = model.weekTitle;
       this._weekList.replaceChildren(...model.week.map((row) => this._weekCard(row)));
     }
+    // Only with a tablet to ask; a family without one sees no section.
+    const apps = ready ? model.apps : null;
+    this._appsSection.hidden = !apps || (!apps.message && !apps.rows.length);
+    if (!this._appsSection.hidden) {
+      this._appsTitle.textContent = model.appsTitle;
+      this._appsMessage.hidden = !apps.message;
+      this._appsMessage.textContent = apps.message ?? '';
+      this._appsList.replaceChildren(...apps.rows.map((row) => this._appsCard(row)));
+    }
+  }
+
+  _appsCard(row) {
+    const li = element('li', 'card');
+    const head = element('div', 'card-head');
+    const dot = element('span', 'dot');
+    dot.setAttribute('aria-hidden', 'true');
+    dot.style.setProperty('background', row.color);
+    const name = element('h4');
+    name.textContent = row.name;
+    head.append(dot, name);
+    li.append(head);
+    if (row.unknown) {
+      const p = element('p', 'empty');
+      p.textContent = row.unknown;
+      li.append(p);
+    }
+    for (const group of row.groups) {
+      const title = element('h5');
+      title.textContent = `${group.title}: ${group.sum}`;
+      const list = element('dl');
+      for (const app of group.apps) {
+        const dt = element('dt');
+        dt.textContent = app.name;
+        const dd = element('dd');
+        dd.textContent = app.minutes;
+        list.append(dt, dd);
+      }
+      li.append(title, list);
+    }
+    if (row.note) {
+      const note = element('p', 'empty');
+      note.textContent = row.note;
+      li.append(note);
+    }
+    return li;
   }
 
   _row(row) {

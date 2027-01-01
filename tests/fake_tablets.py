@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.lares.tablets import (
     LOCK_UNKNOWN,
     UNKNOWN,
+    AppsReading,
     Tablet,
     TabletError,
     TabletReading,
@@ -32,6 +33,7 @@ class FakeTablets:
     connected: bool = True
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
+    app_readings: dict[str, AppsReading] = field(default_factory=dict)
     fail: str | None = None
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
     added: list[tuple[str, int]] = field(default_factory=list)
@@ -56,6 +58,11 @@ class FakeTablets:
         if not self.connected:
             return UNKNOWN
         return self.readings.get(device_id, UNKNOWN)
+
+    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
+        if not self.connected:
+            return None
+        return self.app_readings.get(device_id)
 
     async def async_add_time(
         self, hass: HomeAssistant, device_id: str, minutes: int
