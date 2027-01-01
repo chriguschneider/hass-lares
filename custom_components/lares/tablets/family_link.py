@@ -362,8 +362,21 @@ class FamilyLinkAdapter:
             if bonus_state is not None and bonus is not None and bonus > 0
             else None
         )
+        time_left_state = state(Platform.SENSOR, KEY_TIME_LEFT)
+        time_left = _whole(_minutes(time_left_state))
+        # Without a daily limit the sensor says 0 while a bonus runs (read
+        # from the code of 2.11.0, not measured; upstream.md): the bonus is
+        # the time left then. A limit that is on, or cannot be read, leaves
+        # the value as it is.
+        try:
+            limit_off = _daily_limit(time_left_state) is None
+        except _Unknown:
+            limit_off = False
+        whole_bonus = _whole(bonus)
+        if limit_off and whole_bonus is not None and whole_bonus > 0:
+            time_left = max(time_left or 0, whole_bonus)
         return TabletReading(
-            time_left=_whole(_minutes(state(Platform.SENSOR, KEY_TIME_LEFT))),
+            time_left=time_left,
             ends_at=ends_at,
             length=_granted(bonus_state) if ends_at is not None else None,
             screen_time_today=_whole(_minutes(state(Platform.SENSOR, KEY_SCREEN_TIME))),

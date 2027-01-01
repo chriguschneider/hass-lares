@@ -118,3 +118,11 @@ adapter calls `familylink.set_daily_limit` also when the unlock was not
 confirmed, and the parent reads that the state is not confirmed. If the call
 fails, it locks again as in #52. A refused `switch.turn_on` sends nothing more.
 Decided by: owner (#55).
+
+## Amendment 2027-01-01 (#67)
+
+**On a day without a daily limit a running bonus counts as the time left.**
+HAFamilyLink 2.11.0 reports the time left as 0 then (read from its code, not
+measured on a tablet), so the adapter takes the larger of the time left and the
+bonus sensor, and a new bonus is never shorter than the one that runs. With a
+daily limit on, including 0, nothing changes. Decided by: owner (#67).

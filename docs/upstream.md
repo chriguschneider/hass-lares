@@ -100,7 +100,7 @@ Entities of a tablet, found by `translation_key`:
 
 | Value | Entity | Format |
 |---|---|---|
-| Time left | sensor `device_screen_time_remaining` | whole minutes, `min`. The bonus while one runs, else what is left of the daily limit. `unknown` without a daily limit and without a bonus |
+| Time left | sensor `device_screen_time_remaining` | whole minutes, `min`. The bonus while one runs, else what is left of the daily limit. `unknown` without a daily limit and without a bonus. **Without a daily limit it is 0 while a bonus runs**: 2.11.0 works out `remaining_minutes` only while a limit is on (`client/api.py`). Read from the code, not measured on a tablet; Lares takes the larger of it and the bonus then |
 | Bonus left | sensor `device_active_bonus` | whole minutes, `min`, rounded **up**; 0 without a bonus. Counted down from the creation time Google reports. Attribute `bonus_granted_minutes`: the length of the newest bonus |
 | Screen time today | sensor `device_daily_screen_time` | minutes with one decimal, `min` |
 | Bedtime | sensor `device_next_restriction`, **attributes only** | see below |

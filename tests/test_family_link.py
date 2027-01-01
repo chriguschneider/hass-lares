@@ -494,6 +494,91 @@ async def test_unknown_time_left_gives_nothing(
     assert google.resets == []
 
 
+def _limit(hass, google, enabled, minutes=0, state="0") -> None:
+    hass.states.async_set(
+        google.time_left,
+        state,
+        {**MIN, "daily_limit_enabled": enabled, "daily_limit_minutes": minutes},
+    )
+
+
+async def test_no_limit_a_running_bonus_is_the_time_left(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="0")
+    _limit(hass, google, False)
+    hass.states.async_set(google.bonus, "40", MIN)
+
+    assert FamilyLinkAdapter().read(hass, device.id).time_left == 40
+
+    # The new bonus shows on the bonus sensor, the time left stays 0.
+    async def add(call: ServiceCall) -> None:
+        google.bonuses.append(dict(call.data))
+        hass.states.async_set(google.bonus, str(call.data["bonus_minutes"]), MIN)
+
+    hass.services.async_remove(FAMILY_LINK_DOMAIN, "add_time_bonus")
+    hass.services.async_register(FAMILY_LINK_DOMAIN, "add_time_bonus", add)
+
+    reading = await FamilyLinkAdapter().async_add_time(hass, device.id, 5)
+
+    assert [b["bonus_minutes"] for b in google.bonuses] == [45]
+    assert reading.time_left == 45
+    assert google.resets == []
+
+
+async def test_no_limit_and_no_bonus_stays_unknown_and_refused(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left=STATE_UNKNOWN)
+    _limit(hass, google, False, state=STATE_UNKNOWN)
+    hass.states.async_set(google.bonus, "0", MIN)
+
+    assert FamilyLinkAdapter().read(hass, device.id).time_left is None
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert err.value.reason == TIME_LEFT_UNKNOWN
+    assert google.bonuses == []
+
+
+async def test_no_limit_bonus_only_counts_when_time_left_is_unknown(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left=STATE_UNKNOWN)
+    _limit(hass, google, False, state=STATE_UNKNOWN)
+    hass.states.async_set(google.bonus, "12", MIN)
+    assert FamilyLinkAdapter().read(hass, device.id).time_left == 12
+
+    # The larger of the two when both are known.
+    _limit(hass, google, False, state="30")
+    assert FamilyLinkAdapter().read(hass, device.id).time_left == 30
+
+
+@pytest.mark.parametrize(
+    ("minutes", "time_left", "bonus", "expected"),
+    [
+        (0, "0", "0", 0),
+        (0, "0", "15", 0),
+        (0, "15", "15", 15),
+        (60, "20", "0", 20),
+        (60, "20", "15", 20),
+        (60, "0", "15", 0),
+    ],
+)
+async def test_a_limit_leaves_the_values_as_they_are(
+    hass: HomeAssistant, family_link_entry, minutes, time_left, bonus, expected
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+    _limit(hass, google, True, minutes, state=time_left)
+    hass.states.async_set(google.bonus, bonus, MIN)
+
+    assert FamilyLinkAdapter().read(hass, device.id).time_left == expected
+
+
 async def test_a_refusal_by_google_is_said(
     hass: HomeAssistant, family_link_entry, fast
 ) -> None:
