@@ -83,5 +83,60 @@
         "name": "Balance"
       }
     }
+  },
+  "services": {
+    "give": {
+      "name": "Give Nuces",
+      "description": "A parent gives Nuces to a child.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Whole Nuces, 1 or more."
+        }
+      }
+    },
+    "take": {
+      "name": "Take Nuces",
+      "description": "A parent takes Nuces away from a child. The balance may go below 0.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Whole Nuces, 1 or more."
+        }
+      }
+    },
+    "pay_out": {
+      "name": "Pay out pocket money",
+      "description": "A parent pays out Nuces as pocket money, at the money value of a Nux now. Returns the amount. The parents hand the money over.",
+      "fields": {
+        "device_id": {
+          "name": "Child",
+          "description": "The device of the child."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Whole Nuces, 1 or more."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Lares is not set up."
+    },
+    "no_child": {
+      "message": "Choose the device of a child."
+    },
+    "not_enough_nuces": {
+      "message": "{needed} Nuces needed, but only {available} in the account."
+    }
   }
 }

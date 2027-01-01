@@ -22,6 +22,13 @@ release notes.
   midnight; days on which Home Assistant was off are made up at the next
   start. Removing a child removes their account and its history.
   *Requires restart.*
+- Three actions for parents: `lares.give`, `lares.take` and `lares.pay_out`,
+  each with the child's device and a number of whole Nuces. Only a parent
+  gets through; a child, an administrator who is not a parent and a call
+  without a user are refused and change nothing. Paying out more than is in
+  the account is refused with a readable message; a payout books the money
+  (0.25 per Nux) and returns it. Every change is recorded with who made it.
+  *Requires restart.*
 
 ### Removed
 

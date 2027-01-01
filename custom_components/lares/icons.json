@@ -1,0 +1,7 @@
+{
+  "services": {
+    "give": { "service": "mdi:plus-circle-outline" },
+    "take": { "service": "mdi:minus-circle-outline" },
+    "pay_out": { "service": "mdi:cash-multiple" }
+  }
+}
