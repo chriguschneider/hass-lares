@@ -83,5 +83,60 @@
         "name": "Kontostand"
       }
     }
+  },
+  "services": {
+    "give": {
+      "name": "Nuces geben",
+      "description": "Ein Elternteil gibt einem Kind Nuces.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Ganze Nuces, 1 oder mehr."
+        }
+      }
+    },
+    "take": {
+      "name": "Nuces wegnehmen",
+      "description": "Ein Elternteil nimmt einem Kind Nuces weg. Der Kontostand darf unter 0 fallen.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Ganze Nuces, 1 oder mehr."
+        }
+      }
+    },
+    "pay_out": {
+      "name": "Taschengeld auszahlen",
+      "description": "Ein Elternteil zahlt Nuces als Taschengeld aus, zum heutigen Geldwert eines Nux. Gibt den Betrag zurück. Das Geld übergeben die Eltern.",
+      "fields": {
+        "device_id": {
+          "name": "Kind",
+          "description": "Das Gerät des Kindes."
+        },
+        "nuces": {
+          "name": "Nuces",
+          "description": "Ganze Nuces, 1 oder mehr."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Lares ist nicht eingerichtet."
+    },
+    "no_child": {
+      "message": "Das Gerät eines Kindes auswählen."
+    },
+    "not_enough_nuces": {
+      "message": "{needed} Nuces nötig, aber nur {available} auf dem Konto."
+    }
   }
 }

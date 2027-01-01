@@ -8,8 +8,10 @@ from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.typing import ConfigType
 
 from .access import Family
+from .actions import async_setup_actions
 from .const import DOMAIN, VERSION
 from .store import LaresConfigEntry, LaresStore
 
@@ -23,6 +25,12 @@ CARD_URL_BASE = f"/{DOMAIN}/frontend"
 # again after an update instead of running a cached old card.
 CARD_URL = f"{CARD_URL_BASE}/{CARD_FILENAME}?v={VERSION}"
 _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions for parents (they check the user themselves)."""
+    async_setup_actions(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> bool:

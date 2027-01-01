@@ -1,0 +1,45 @@
+give:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lares
+    nuces:
+      required: true
+      example: 3
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+take:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lares
+    nuces:
+      required: true
+      example: 3
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+pay_out:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lares
+    nuces:
+      required: true
+      example: 4
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box

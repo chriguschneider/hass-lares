@@ -66,6 +66,20 @@ Copy `custom_components/lares/` into your Home Assistant
 Comes with the first release: who the parents are, which children there are, and,
 if you use it, which tablet belongs to whom.
 
+### Actions for parents
+
+| Action | What it does |
+|---|---|
+| `lares.give` | Adds Nuces to a child's account. |
+| `lares.take` | Takes Nuces away; the balance may go below 0. |
+| `lares.pay_out` | Spends Nuces as pocket money at 0.25 per Nux and returns the amount (`nuces`, `money`, `value`, `balance`). Refused if the account holds less. Lares only keeps count; the parents hand over the money. |
+
+Each takes the `device_id` of the child (the device Lares created for them) and
+`nuces`, a whole number of 1 or more. Only the parents chosen in the options get
+through. A child, an administrator who is not a parent, and a call without a
+user (an automation, for instance) are refused and nothing changes. Every call
+is a booking with the user who made it.
+
 What to know already: the view of a child is tidy, not secret. Whoever can sign in
 to your Home Assistant can read the state of every sensor.
 
