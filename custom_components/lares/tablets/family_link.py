@@ -552,6 +552,7 @@ class FamilyLinkAdapter:
         """Unlock, then put back the daily limit the unlock lifts (upstream.md,
         "Measured on a real tablet"), so the tablet is never more open than
         before the lock. The values are fresh: async_set_locked asked."""
+
         def time_left() -> State | None:
             return self._state(hass, device_id, Platform.SENSOR, KEY_TIME_LEFT)
 

@@ -8,6 +8,7 @@ nothing. Listeners (the sensors, later the page) are told after every change.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -23,6 +24,8 @@ from .access import Family
 from .const import DOMAIN
 from .ledger import STORAGE_VERSION, Ledger, LedgerError
 from .rules import Rules
+
+_LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY = f"{DOMAIN}.ledger"
 
@@ -139,10 +142,23 @@ class LaresStore:
 
     async def _async_midnight(self, now: datetime) -> None:
         async with self._lock:
-            if not self._credit_daily(dt_util.utcnow()):
+            # Days without a booking (every child at 0) still move
+            # ``last_daily``; that must reach the disk, or a restart after new
+            # Nuces per day would credit those days (ADR-0003, ADR-0007).
+            before = self.ledger.to_dict()
+            booked = self._credit_daily(dt_util.utcnow())
+            if self.ledger.to_dict() == before:
                 return
-            await self._async_save()
-        self._notify()
+            try:
+                await self._async_save()
+            except Exception:
+                # Nobody waits for a timer: go back and try again at the next
+                # midnight, which credits both days once.
+                self.ledger = Ledger.from_dict(before)
+                _LOGGER.exception("Could not save the daily Nuces")
+                return
+        if booked:
+            self._notify()
 
     def _credit_daily(self, now: datetime) -> list[dict[str, Any]]:
         booked: list[dict[str, Any]] = []

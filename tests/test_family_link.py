@@ -811,9 +811,7 @@ async def test_unlock_turns_the_switch_on(
     device = _device(hass, family_link_entry, "Blue tablet")
     google, switch = _lockable(hass, family_link_entry, device, "off", True)
     # Without a daily limit there is nothing to put back.
-    hass.states.async_set(
-        google.time_left, "20", {**MIN, "daily_limit_enabled": False}
-    )
+    hass.states.async_set(google.time_left, "20", {**MIN, "daily_limit_enabled": False})
 
     reading = await FamilyLinkAdapter().async_set_locked(hass, device.id, False)
 
@@ -981,8 +979,12 @@ async def test_unlock_sets_the_same_limit_again_after_the_unlock(
     assert hass.states.get(tablet.time_left).attributes["daily_limit_enabled"] is True
     # Fresh values first, including bedtime.
     restriction = _entity(
-        hass, family_link_entry, device, "sensor",
-        "Blue tablet-device_next_restriction", "device_next_restriction",
+        hass,
+        family_link_entry,
+        device,
+        "sensor",
+        "Blue tablet-device_next_restriction",
+        "device_next_restriction",
     ).entity_id
     assert restriction in google.updates[0]["entity_id"]
     assert google.bonuses == []

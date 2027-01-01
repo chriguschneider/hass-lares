@@ -115,9 +115,7 @@ async def _rules(client, **rules: Any) -> dict[str, Any]:
     return await _send(client, type="lares/rules", **rules)
 
 
-async def _action(
-    hass: HomeAssistant, service: str, user: MockUser, nuces: int
-) -> Any:
+async def _action(hass: HomeAssistant, service: str, user: MockUser, nuces: int) -> Any:
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, "alex"), entry.entry_id
@@ -378,9 +376,7 @@ async def test_a_release_beyond_the_limit_is_refused_and_says_what_is_left(
 ) -> None:
     client = await connect(users.robin)
     assert (await _rules(client, tablet_limit=30))["success"]
-    assert (await _send(client, type="lares/release", child="alex", nuces=4))[
-        "success"
-    ]
+    assert (await _send(client, type="lares/release", child="alex", nuces=4))["success"]
     bookings = list(store.ledger.bookings)
 
     answer = await _send(client, type="lares/release", child="alex", nuces=3)
@@ -402,13 +398,9 @@ async def test_a_release_beyond_the_limit_is_refused_and_says_what_is_left(
     assert store.ledger.bookings == bookings
 
     # Exactly what is left is fine; another child has a limit of its own.
-    assert (await _send(client, type="lares/release", child="alex", nuces=2))[
-        "success"
-    ]
+    assert (await _send(client, type="lares/release", child="alex", nuces=2))["success"]
     await store.async_book("sam", 6, "given", user=users.robin.id)
-    assert (await _send(client, type="lares/release", child="sam", nuces=6))[
-        "success"
-    ]
+    assert (await _send(client, type="lares/release", child="sam", nuces=6))["success"]
 
 
 async def test_the_limit_counts_the_bookings_of_the_local_day(
@@ -422,9 +414,7 @@ async def test_the_limit_counts_the_bookings_of_the_local_day(
     client = await connect(users.robin)
     # 20 minutes at 5 a Nux, then the value changes: what was released stays
     # 20 minutes.
-    assert (await _send(client, type="lares/release", child="alex", nuces=4))[
-        "success"
-    ]
+    assert (await _send(client, type="lares/release", child="alex", nuces=4))["success"]
     assert (await _rules(client, minutes=10, tablet_limit=30))["success"]
     answer = await _send(client, type="lares/release", child="alex", nuces=2)
     assert answer["error"]["translation_placeholders"] == {
@@ -438,9 +428,7 @@ async def test_the_limit_counts_the_bookings_of_the_local_day(
 
     # 23:30 UTC is already the next day in Zurich.
     freezer.move_to("2027-01-05 23:30:00+00:00")
-    assert (await _send(client, type="lares/release", child="alex", nuces=3))[
-        "success"
-    ]
+    assert (await _send(client, type="lares/release", child="alex", nuces=3))["success"]
 
 
 def test_the_ledger_sums_the_tablet_minutes_of_a_day() -> None:

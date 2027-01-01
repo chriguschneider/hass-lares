@@ -118,6 +118,81 @@ def _defaults(schema) -> dict:
     return {str(marker): marker.default for marker in schema.schema}
 
 
+def _suggested(schema, key: str):
+    for marker in schema.schema:
+        if marker == key:
+            return (marker.description or {}).get("suggested_value")
+    raise AssertionError(f"{key} not in the form")
+
+
+async def test_child_whose_user_is_gone_can_be_saved(
+    hass: HomeAssistant, users
+) -> None:
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_USER_ID: users.alex.id})
+    (child_id,) = entry.subentries
+
+    await hass.auth.async_remove_user(users.alex)
+    result = await _child_form(hass, entry, child_id)
+    assert _suggested(result["data_schema"], CONF_USER_ID) is None
+
+    result = await _change_child(hass, entry, child_id, {CONF_NAME: "Alex"})
+    assert result["reason"] == "reconfigure_successful"
+    assert Family.from_entry(entry).children[child_id].user_id is None
+
+
+async def test_parent_who_is_gone_is_not_suggested(hass: HomeAssistant, users) -> None:
+    entry = await _setup(hass, [users.robin.id, users.kim.id])
+    await hass.auth.async_remove_user(users.kim)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _defaults(result["data_schema"])[CONF_PARENTS]() == [users.robin.id]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PARENTS: [users.robin.id]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_stored_tablet_stays_while_others_are_offered(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    tablets.add("tablet-2", "Green tablet")
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    (child_id,) = entry.subentries
+
+    del tablets.devices["tablet-1"]
+    result = await _child_form(hass, entry, child_id)
+    assert _offered(result["data_schema"], CONF_TABLET) == ["tablet-2", "tablet-1"]
+    assert _suggested(result["data_schema"], CONF_TABLET) == "tablet-1"
+
+    # A new name alone does not drop the tablet.
+    result = await _change_child(
+        hass, entry, child_id, {CONF_NAME: "Alexa", CONF_TABLET: "tablet-1"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert Family.from_entry(entry).children[child_id].tablet == "tablet-1"
+
+
+async def test_cleared_fields_stay_cleared_after_an_error(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(
+        hass,
+        entry,
+        {CONF_NAME: "Alex", CONF_USER_ID: users.alex.id, CONF_TABLET: "tablet-1"},
+    )
+    (child_id,) = entry.subentries
+
+    result = await _change_child(hass, entry, child_id, {CONF_NAME: " "})
+    assert result["errors"] == {CONF_NAME: "no_name"}
+    assert _suggested(result["data_schema"], CONF_USER_ID) is None
+    assert _suggested(result["data_schema"], CONF_TABLET) is None
+
+
 def _assert_no_choice_filled_in(schema) -> None:
     """A required select without a default gets its first option from the UI."""
     for marker, selector in schema.schema.items():
@@ -141,9 +216,7 @@ async def test_setup_preselects_nobody(hass: HomeAssistant, users) -> None:
     assert _defaults(result["data_schema"])[CONF_PARENTS]() == []
 
 
-async def test_options_show_the_parents_who_are_set(
-    hass: HomeAssistant, users
-) -> None:
+async def test_options_show_the_parents_who_are_set(hass: HomeAssistant, users) -> None:
     entry = await _setup(hass, [users.robin.id])
     result = await hass.config_entries.options.async_init(entry.entry_id)
     _assert_no_choice_filled_in(result["data_schema"])
