@@ -30,6 +30,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import (
+    BEDTIME_UNKNOWN,
     LIMIT_NOT_SET,
     LIMIT_UNKNOWN,
     LOCK_NOT_CONFIRMED,
@@ -560,13 +561,23 @@ class FamilyLinkAdapter:
             limit = _daily_limit(time_left())
         except _Unknown:
             raise TabletError(LIMIT_UNKNOWN) from None
-        restriction = self._state(hass, device_id, Platform.SENSOR, KEY_RESTRICTION)
-        # What an unlock does during bedtime was not measured (upstream.md).
-        if (
-            restriction is not None
-            and restriction.attributes.get(ATTR_BEDTIME_ACTIVE) is True
-        ):
-            raise TabletError(UNLOCK_IN_BEDTIME)
+        # What an unlock does during bedtime was not measured (upstream.md), so
+        # a tablet that has the sensor and does not say is refused as strictly
+        # as an unknown daily limit. Without the sensor there is nothing to ask.
+        entity = _find(
+            _device_entities(hass, device_id), Platform.SENSOR, KEY_RESTRICTION
+        )
+        if entity is not None:
+            restriction = hass.states.get(entity.entity_id)
+            active = (
+                restriction.attributes.get(ATTR_BEDTIME_ACTIVE)
+                if restriction is not None and restriction.state != STATE_UNAVAILABLE
+                else None
+            )
+            if not isinstance(active, bool):
+                raise TabletError(BEDTIME_UNKNOWN)
+            if active:
+                raise TabletError(UNLOCK_IN_BEDTIME)
 
         domain, service = SERVICE_UNLOCK
         # A refused unlock sent nothing that could open the tablet.

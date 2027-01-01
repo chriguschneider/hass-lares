@@ -228,6 +228,9 @@
     "unlock_in_bedtime": {
       "message": "Auf dem Tablet ist Schlafenszeit, darum wurde es nicht entsperrt. Nach der Schlafenszeit kann es entsperrt werden."
     },
+    "bedtime_unknown": {
+      "message": "Das Tablet sagt nicht, ob Schlafenszeit ist. Nichts wurde geändert. Versuch es gleich noch einmal."
+    },
     "limit_not_set": {
       "message": "Das Tageslimit liess sich nach dem Entsperren nicht wieder setzen, darum wurde das Tablet wieder gesperrt. Es blieb gesperrt."
     },

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 DOMAIN = "lares"
+# Sent with the store after every change and after setup, with None when the
+# entry is unloaded; open pages listen for it.
+SIGNAL_FAMILY_CHANGED = f"{DOMAIN}_family_changed"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.0.1"
 
