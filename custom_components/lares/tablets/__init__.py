@@ -32,9 +32,12 @@ class TabletReading:
     """What a tablet reports now. ``None`` is unknown."""
 
     time_left: int | None = None
-    """Minutes left of the running bonus."""
+    """Minutes left: the bonus while one runs, else the rest of the daily limit.
+
+    Unknown without a daily limit and without a bonus."""
     ends_at: datetime | None = None
-    """When the time left runs out."""
+    """When the bonus runs out; unknown without a bonus (a daily limit runs by
+    use and has no end by the clock)."""
     screen_time_today: int | None = None
     """Minutes of screen time today."""
     next_bedtime: datetime | None = None
