@@ -419,13 +419,39 @@ export const STYLE = `
   display: block;
 }
 
-/* Setup: the second line of an area sits under its name. */
+/* Setup: the areas at the left, Family Link at the right; one below the
+   other on a narrow screen. The second line of an area sits under its
+   name, and a row that leads on is a button over its whole width. */
+.setup .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+  align-items: start;
+}
+.narrow .setup .columns {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
 .setup .row .text {
   display: grid;
   gap: 2px;
 }
-.setup .row.problem strong {
+.setup .row.link {
+  text-align: start;
+}
+.setup .row .round {
+  color: var(--accent-text);
+}
+.family-link {
+  display: grid;
+  gap: var(--s2);
+}
+.family-link > h2 {
+  margin-bottom: 0;
+}
+.family-link .problem-line {
   color: var(--error-color);
+  font-weight: 600;
 }
 
 /* Rules: two columns on a wide screen, one on a narrow one; fields below
