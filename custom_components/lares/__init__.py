@@ -76,8 +76,6 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     add_extra_js_url(hass, CARD_URL)
 
 
-async def _async_update_listener(
-    hass: HomeAssistant, entry: LaresConfigEntry
-) -> None:
+async def _async_update_listener(hass: HomeAssistant, entry: LaresConfigEntry) -> None:
     """Reload the entry so changed options take effect."""
     await hass.config_entries.async_reload(entry.entry_id)

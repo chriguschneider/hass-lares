@@ -20,6 +20,7 @@ from custom_components.lares.const import (
     DOMAIN,
     SUBENTRY_CHILD,
 )
+from custom_components.lares.ledger import KIND_GIVEN, KIND_POCKET_MONEY, KIND_TAKEN
 
 SECRET = "s3cr3t-api-key"
 
@@ -54,36 +55,56 @@ async def test_diagnostics_redact_secrets_and_location(
     assert "ledger" in result
 
 
-async def test_diagnostics_hold_no_names_or_user_ids(
-    hass: HomeAssistant, hass_client, mock_upstream
+async def test_diagnostics_hold_counts_and_settings_only(
+    hass: HomeAssistant, hass_client, users, mock_upstream
 ) -> None:
+    def child(child_id: str, name: str, user_id: str | None, nuces: int):
+        return ConfigSubentryData(
+            data={CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: nuces},
+            subentry_id=child_id,
+            subentry_type=SUBENTRY_CHILD,
+            title=name,
+            unique_id=None,
+        )
+
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Lares",
-        options={CONF_PARENTS: ["robin-id"]},
+        options={CONF_PARENTS: [users.robin.id, users.kim.id]},
         subentries_data=[
-            ConfigSubentryData(
-                data={CONF_USER_ID: "alex-id", CONF_NUCES_PER_DAY: 6},
-                subentry_type=SUBENTRY_CHILD,
-                title="Alex",
-                unique_id=None,
-            )
+            child("child-a", "Alex", users.alex.id, 6),
+            child("child-s", "Sam", users.sam.id, 4),
+            child("child-m", "Mia", None, 3),
         ],
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    store = entry.runtime_data
+    await store.async_book("child-a", 3, KIND_GIVEN, user=users.robin.id)
+    await store.async_book("child-s", -1, KIND_TAKEN, user=users.kim.id)
+    await store.async_book(
+        "child-a", -2, KIND_POCKET_MONEY, user=users.kim.id, value=0.5
+    )
 
     result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
 
     assert result["entry"]["options"][CONF_PARENTS] == REDACTED
     assert result["family"] == {
-        "parent_count": 1,
-        "child_count": 1,
-        "children_with_user": 1,
-        "nuces_per_day": [6],
+        "parent_count": 2,
+        "child_count": 3,
+        "children_with_user": 2,
+        "nuces_per_day": [3, 4, 6],
+    }
+    assert result["ledger"] == {
+        "account_count": 3,
+        "booking_count": 3,
+        "bookings_by_kind": {"given": 1, "pocket_money": 1, "taken": 1},
     }
     dumped = json.dumps(result)
-    assert "robin-id" not in dumped
-    assert "alex-id" not in dumped
-    assert "Alex" not in dumped
+    for name in ("Alex", "Sam", "Mia", "Robin", "Kim"):
+        assert name not in dumped
+    for user in (users.robin, users.kim, users.alex, users.sam):
+        assert user.id not in dumped
+    for child_id in ("child-a", "child-s", "child-m"):
+        assert child_id not in dumped

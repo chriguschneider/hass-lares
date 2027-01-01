@@ -161,8 +161,9 @@ package.json             # frontend tests only (vitest), nothing is shipped
 docs/adr/                # decisions
 ```
 
-The tree above is the plan; today only the skeleton exists, with a placeholder
-card and a coordinator that fetches nothing. Issues replace both.
+The tree above is the plan; ledger, store, access, config flow and sensor
+exist, the card is still the placeholder of the scaffold. Issues fill in the
+rest.
 
 ### Non-negotiables from the ADRs
 

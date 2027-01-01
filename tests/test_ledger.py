@@ -407,6 +407,27 @@ def test_add_account_twice_is_refused(ledger):
         ledger.add_account("alex", date(2027, 1, 10))
 
 
+def test_remove_account_takes_its_bookings(ledger):
+    first = give(ledger, "alex", 3, booking_id="a1")
+    give(ledger, "sam", 2, booking_id="s1")
+
+    ledger.remove_account("alex")
+
+    assert set(ledger.accounts) == {"sam"}
+    assert [b["id"] for b in ledger.bookings] == ["s1"]
+    with pytest.raises(UnknownChild):
+        ledger.balance("alex")
+    # The ID is free again; a new account with the same ID starts clean.
+    ledger.add_account("alex", date(2027, 1, 10))
+    assert give(ledger, "alex", 3, booking_id="a1") == first
+    assert ledger.balance("alex") == 3
+
+
+def test_remove_unknown_account_is_refused(ledger):
+    with pytest.raises(UnknownChild):
+        ledger.remove_account("mia")
+
+
 # -- standard library only --------------------------------------------------
 
 
