@@ -6,8 +6,37 @@
 // sent (ADR-0004) and the local state; TodayView only puts it into the DOM.
 // So every rule can be tested in Node, without a browser.
 
+import {
+  LOADING_DELAY,
+  element,
+  spoken,
+  button,
+  setOff,
+  setBusy,
+  answerLine,
+  showAnswer,
+  wordsIn,
+  showWords,
+  Placeholder,
+  EmptyState,
+} from './blocks.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
+
+export {
+  LOADING_DELAY,
+  element,
+  spoken,
+  button,
+  setOff,
+  setBusy,
+  answerLine,
+  showAnswer,
+  wordsIn,
+  showWords,
+  Placeholder,
+  EmptyState,
+} from './blocks.js';
 
 // Pages of Home Assistant an empty state or an entry of Needs you leads to
 // (docs/upstream.md, "The frontend of Home Assistant").
@@ -751,139 +780,6 @@ export function commandMessage(kind, childId, nuces) {
 
 // -- the DOM ----------------------------------------------------------------
 
-// Nothing for the first second, then quiet grey shapes (the family design):
-// a quick answer does not flash.
-export const LOADING_DELAY = 1000;
-
-export function element(tag, className) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  return el;
-}
-
-/**
- * Short text for the eye, whole words for screen readers: "+1" is shown and
- * "+1 Nux" is read (the class sr of style.js keeps it out of sight).
- */
-export function spoken(className, shownText, saidText) {
-  const el = element('span', className);
-  const seen = element('span');
-  seen.setAttribute('aria-hidden', 'true');
-  seen.textContent = shownText;
-  const said = element('span', 'sr');
-  said.textContent = saidText;
-  el.append(seen, said);
-  return el;
-}
-
-export function button(className, onClick) {
-  const el = element('button', className);
-  el.type = 'button';
-  el.addEventListener('click', () => {
-    if (el.getAttribute('aria-disabled') !== 'true') onClick();
-  });
-  return el;
-}
-
-// Off without `disabled`: a disabled button loses the keyboard focus, and
-// the focus must stay where the parent pressed (+ and − in a row).
-export function setOff(el, off) {
-  el.setAttribute('aria-disabled', String(Boolean(off)));
-}
-
-// The button that was pressed turns while its command runs; design.js draws it.
-function setBusy(el, busy) {
-  el.dataset.busy = String(Boolean(busy));
-}
-
-function answerLine() {
-  // Polite: the result of a release may take half a minute to come.
-  const el = element('p', 'answer');
-  el.setAttribute('role', 'status');
-  return el;
-}
-
-export function showAnswer(el, status) {
-  el.textContent = status?.text ?? '';
-  el.dataset.tone = status?.tone ?? '';
-  // design.js marks an error with the class problem; style.js draws a cross
-  // beside it and a check mark beside a good one, never colour alone.
-  const tone = { error: ' problem', ok: ' done' }[status?.tone] ?? '';
-  el.className = `answer${tone}`;
-}
-
-/**
- * The words of a button, and in the same place what it says while its
- * command runs. Only the one shown takes room (style.js), so the button is as
- * wide as what it says now; only that one is read out.
- */
-export function wordsIn(el) {
-  const words = element('span', 'words');
-  const idle = element('span');
-  const working = element('span', 'working');
-  words.append(idle, working);
-  el.append(words);
-  return { words, idle, working };
-}
-
-export function showWords(w, text, working, busy) {
-  w.idle.textContent = text;
-  w.working.textContent = working;
-  w.words.className = busy ? 'words running' : 'words';
-  w.idle.setAttribute('aria-hidden', String(Boolean(busy)));
-  w.working.setAttribute('aria-hidden', String(!busy));
-}
-
-/** Grey shapes while loading, shown only after LOADING_DELAY. */
-export class Placeholder {
-  constructor(shapes) {
-    this.el = element('div', 'placeholder');
-    this.el.hidden = true;
-    this.el.setAttribute('aria-busy', 'true');
-    for (const shape of shapes) this.el.append(element('div', `loading ${shape}`));
-    this._timer = null;
-  }
-
-  show(loading, label) {
-    this.el.setAttribute('aria-label', label ?? '');
-    if (!loading) {
-      clearTimeout(this._timer);
-      this._timer = null;
-      this.el.hidden = true;
-      return;
-    }
-    if (this._timer || !this.el.hidden) return;
-    this._timer = setTimeout(() => {
-      this._timer = null;
-      this.el.hidden = false;
-    }, LOADING_DELAY);
-  }
-}
-
-/** Empty: the colour icon, one sentence, one button that leads on. */
-export class EmptyState {
-  constructor(icon, navigate) {
-    this.el = element('div', 'empty box');
-    const img = element('img');
-    img.alt = '';
-    if (icon) img.src = icon;
-    this._text = element('p');
-    this._action = button('button main', () => {
-      if (this._target) navigate?.(this._target);
-    });
-    this.el.append(img, this._text, this._action);
-  }
-
-  show(empty) {
-    this.el.hidden = !empty;
-    if (!empty) return;
-    this._text.textContent = empty.text;
-    this._target = empty.action ?? null;
-    this._action.hidden = !empty.action;
-    this._action.textContent = empty.action?.text ?? '';
-  }
-}
-
 /**
  * The tab in a container. ``callWS`` sends a command and resolves with its
  * result or rejects, as ``hass.callWS`` does. ``options``: ``navigate`` for
@@ -1248,7 +1144,7 @@ export class TodayView {
     const balance = element('span', 'balance');
     balance.append(number, unit);
     const answer = answerLine();
-    const steps = element('span', 'steps');
+    const steps = element('span', 'plus-minus');
     const take = button('button round-only', () => this._run('take', id, 1));
     const give = button('button round-only', () => this._run('give', id, 1));
     take.append(symbol('minus'));
