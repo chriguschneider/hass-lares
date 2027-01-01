@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lares",
-        "description": "Who are the parents? Only parents can give, take and spend Nuces. Children are added afterwards, under Lares in Devices & services.",
+        "description": "Who are the parents? Only parents can give, take and spend Nuces. You can leave this empty: the page of Lares asks for them. Children are added afterwards, under Lares in Devices & services.",
         "data": {
           "parents": "Parents"
         },
@@ -11,9 +11,6 @@
           "parents": "Home Assistant users. Being an administrator alone does not make anybody a parent."
         }
       }
-    },
-    "error": {
-      "no_parent": "Choose at least one parent."
     },
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration is possible."

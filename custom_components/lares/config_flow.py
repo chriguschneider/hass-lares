@@ -1,6 +1,7 @@
 """Config flow, options and child subentries for Lares.
 
-Setup asks for the parents (ADR-0004: without one nobody can book). Children
+Setup may ask for the parents; without one an administrator chooses them on
+the page (ADR-0004, ADR-0008). Children
 are subentries of type ``child``; the subentry ID is the child's ID, so a
 rename keeps the account. Parents stay in the options, where only
 administrators of Home Assistant can change them.
@@ -60,12 +61,17 @@ async def _user_options(hass: HomeAssistant) -> list[SelectOptionDict]:
 
 
 def _parents_schema(
-    options: list[SelectOptionDict], current: list[str] | None = None
+    options: list[SelectOptionDict],
+    current: list[str] | None = None,
+    *,
+    required: bool = True,
 ) -> vol.Schema:
     # The form of the frontend fills a required select that has no default with
     # its first option, which would make the first user a parent unasked. An
-    # empty list is no choice; submitting it is refused with no_parent.
-    key = vol.Required(CONF_PARENTS, default=list(current or []))
+    # empty list is no choice; where it is refused, it is refused with
+    # no_parent. Setup does not require one: the page asks (ADR-0008).
+    marker = vol.Required if required else vol.Optional
+    key = marker(CONF_PARENTS, default=list(current or []))
     return vol.Schema(
         {
             key: SelectSelector(
@@ -78,7 +84,7 @@ def _parents_schema(
 
 
 class LaresConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Set up Lares with at least one parent."""
+    """Set up Lares; the parents may be chosen now or on the page."""
 
     VERSION = 1
 
@@ -88,15 +94,12 @@ class LaresConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             parents = list(user_input.get(CONF_PARENTS) or [])
-            if not parents:
-                errors[CONF_PARENTS] = "no_parent"
-            else:
-                return self.async_create_entry(
-                    title="Lares", data={}, options={CONF_PARENTS: parents}
-                )
+            return self.async_create_entry(
+                title="Lares", data={}, options={CONF_PARENTS: parents}
+            )
         return self.async_show_form(
             step_id="user",
-            data_schema=_parents_schema(await _user_options(self.hass)),
+            data_schema=_parents_schema(await _user_options(self.hass), required=False),
             errors=errors,
         )
 

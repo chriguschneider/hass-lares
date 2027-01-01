@@ -86,16 +86,23 @@ async def test_user_flow_creates_entry_with_parents(hass: HomeAssistant, users) 
     assert result["options"] == {CONF_PARENTS: [users.robin.id, users.kim.id]}
 
 
-async def test_no_parent_is_refused(hass: HomeAssistant, users) -> None:
+async def test_lares_is_added_without_a_parent(hass: HomeAssistant, users) -> None:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_PARENTS: []}
     )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_PARENTS: "no_parent"}
-    assert not hass.config_entries.async_entries(DOMAIN)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"] == {CONF_PARENTS: []}
+    # Also with the field left out altogether.
+    await hass.config_entries.async_remove(result["result"].entry_id)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"] == {CONF_PARENTS: []}
 
 
 async def test_only_active_people_are_offered(hass: HomeAssistant, users) -> None:
@@ -207,13 +214,8 @@ async def test_setup_preselects_nobody(hass: HomeAssistant, users) -> None:
     _assert_no_choice_filled_in(result["data_schema"])
     assert _defaults(result["data_schema"])[CONF_PARENTS]() == []
 
-    # Refused, and the form comes back empty.
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_PARENTS: []}
-    )
-    assert result["errors"] == {CONF_PARENTS: "no_parent"}
-    _assert_no_choice_filled_in(result["data_schema"])
-    assert _defaults(result["data_schema"])[CONF_PARENTS]() == []
+    (marker,) = [m for m in result["data_schema"].schema if m == CONF_PARENTS]
+    assert isinstance(marker, vol.Optional)
 
 
 async def test_options_show_the_parents_who_are_set(hass: HomeAssistant, users) -> None:

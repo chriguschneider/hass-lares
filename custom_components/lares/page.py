@@ -32,7 +32,7 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .access import Family
+from .access import Family, async_access
 from .actions import (
     SERVICE_GIVE,
     SERVICE_PAY_OUT,
@@ -227,11 +227,11 @@ async def async_family_view(
     itself in the same colour as its parents see it.
     """
     family = store.family
-    access = family.access(user_id)
-    if access == "none":
+    access = await async_access(hass, family, user_id)
+    if access in ("none", "setup"):
         user = await hass.auth.async_get_user(user_id)
         return {
-            "access": "none",
+            "access": access,
             "parent": False,
             "children": [],
             "admin": user is not None and user.is_admin,

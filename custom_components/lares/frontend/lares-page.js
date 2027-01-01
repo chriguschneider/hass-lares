@@ -56,9 +56,13 @@ export function pathForTab(prefix, tab) {
   return `${prefix || PAGE_PREFIX}/${tab}`;
 }
 
-/** True when the server says the user is neither a parent nor a child. */
+/**
+ * True when the server says the user is neither a parent nor a child. An
+ * administrator who may only choose the parents (`setup`) sees the note too,
+ * until the page can ask for them.
+ */
 export function hasNoAccess(view) {
-  return view?.access === 'none';
+  return view?.access === 'none' || view?.access === 'setup';
 }
 
 /** The box shown instead of the tabs; the settings button for administrators only. */

@@ -840,7 +840,7 @@ async def test_a_cancelled_call_gives_its_turn_back(
     tablets.stop_holds["tab-alex"] = asyncio.Event()
     stop = hass.async_create_task(_action(hass, "stop_tablet", users.kim))
     await _until(lambda: tablets.stopping)
-    waiting =hass.async_create_task(_action(hass, "release", users.robin))
+    waiting = hass.async_create_task(_action(hass, "release", users.robin))
     await _settle()
 
     # Cancelled while it waits, and the one holding the turn too.

@@ -361,8 +361,7 @@ async def test_a_parent_who_stops_being_one_gets_the_new_view(
         entry, options={**entry.options, CONF_PARENTS: [users.robin.id]}
     )
     await hass.async_block_till_done()
-    # While the entry reloads there is no view, then the new one.
-    assert await _event(client, sub) is None
+    # Taken in place: the entry is not reloaded, so no gap in between.
     view = await _event(client, sub)
     assert view == {
         "access": "none",
@@ -379,7 +378,6 @@ async def test_a_parent_who_stops_being_one_gets_the_new_view(
         entry, options={**entry.options, CONF_PARENTS: [users.robin.id, users.kim.id]}
     )
     await hass.async_block_till_done()
-    assert await _event(client, sub) is None
     view = await _event(client, sub)
     assert view["access"] == "parent"
     assert view["children"] == _all_children()
