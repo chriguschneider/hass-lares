@@ -61,13 +61,10 @@ async def _user_options(hass: HomeAssistant) -> list[SelectOptionDict]:
 def _parents_schema(
     options: list[SelectOptionDict], current: list[str] | None = None
 ) -> vol.Schema:
-    # No default on a required field: the UI treats an empty default as "not
-    # filled in", and the list of parents must not be empty anyway.
-    key = (
-        vol.Required(CONF_PARENTS)
-        if current is None
-        else vol.Required(CONF_PARENTS, default=current)
-    )
+    # The form of the frontend fills a required select that has no default with
+    # its first option, which would make the first user a parent unasked. An
+    # empty list is no choice; submitting it is refused with no_parent.
+    key = vol.Required(CONF_PARENTS, default=list(current or []))
     return vol.Schema(
         {
             key: SelectSelector(
