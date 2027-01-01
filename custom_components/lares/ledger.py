@@ -83,6 +83,17 @@ class Ledger:
         self.accounts[child] = account
         return account
 
+    def remove_account(self, child: str) -> None:
+        """Close the account of a child who was removed, with its bookings.
+
+        Not a correction: a child that is gone has no account left to put
+        right, and its bookings would only keep data about it around.
+        """
+        self._account(child)
+        del self.accounts[child]
+        self.bookings = [b for b in self.bookings if b["child"] != child]
+        self._ids = {b["id"] for b in self.bookings}
+
     def balance(self, child: str) -> int:
         return self._account(child).balance
 

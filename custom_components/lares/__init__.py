@@ -9,11 +9,13 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from .access import Family
 from .const import DOMAIN, VERSION
-from .coordinator import IntegrationConfigEntry, IntegrationCoordinator, IntegrationData
+from .store import LaresConfigEntry, LaresStore
 
-# Platforms are added by the issues that implement them.
-PLATFORMS: list[Platform] = []
+# Sensors only: a number, button, switch or select would let every signed-in
+# user change an account (ADR-0004).
+PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 CARD_FILENAME = "lares-card.js"
 CARD_URL_BASE = f"/{DOMAIN}/frontend"
@@ -23,30 +25,34 @@ CARD_URL = f"{CARD_URL_BASE}/{CARD_FILENAME}?v={VERSION}"
 _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> bool:
     """Set up Lares from a config entry."""
-    # Before the first refresh: while upstream is down the card still loads
-    # and shows the entities as unavailable instead of "custom element
-    # doesn't exist". async_on_unload also runs when setup is retried.
+    # Before the ledger is read: if that fails the card still loads instead
+    # of "custom element doesn't exist". async_on_unload also runs when setup
+    # is retried.
     await _async_register_card(hass)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
 
-    coordinator = IntegrationCoordinator(hass, entry)
-    # An upstream service that does not answer at startup is a temporary
-    # problem: this raises ConfigEntryNotReady and HA retries with back-off.
-    await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = IntegrationData(coordinator=coordinator)
+    # A child added, changed or removed reloads the entry (update listener),
+    # so the store always works with the family as it is now.
+    store = LaresStore(hass, Family.from_entry(entry))
+    await store.async_load()
+    entry.async_on_unload(store.async_unload)
+    entry.runtime_data = store
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(
-    hass: HomeAssistant, entry: IntegrationConfigEntry
-) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> None:
+    """Lares is removed: delete the accounts and their bookings."""
+    await LaresStore(hass, Family.from_entry(entry)).async_remove()
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
@@ -71,7 +77,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 
 async def _async_update_listener(
-    hass: HomeAssistant, entry: IntegrationConfigEntry
+    hass: HomeAssistant, entry: LaresConfigEntry
 ) -> None:
     """Reload the entry so changed options take effect."""
     await hass.config_entries.async_reload(entry.entry_id)

@@ -76,5 +76,12 @@
         "user_taken": "Dieser Benutzer gehört schon zu einem anderen Kind."
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "balance": {
+        "name": "Kontostand"
+      }
+    }
   }
 }

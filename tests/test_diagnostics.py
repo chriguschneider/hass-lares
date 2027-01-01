@@ -51,7 +51,7 @@ async def test_diagnostics_redact_secrets_and_location(
     dumped = json.dumps(result)
     assert SECRET not in dumped
     assert "46.948" not in dumped
-    assert "coordinator" in result
+    assert "ledger" in result
 
 
 async def test_diagnostics_hold_no_names_or_user_ids(
