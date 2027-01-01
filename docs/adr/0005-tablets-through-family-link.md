@@ -89,3 +89,22 @@ reported as closed in between.
 Wrong in the amendment above: **locking does end the running bonus**, and
 **unlocking also lifts the daily limit**. The account stays untouched in both
 cases. What Lares does about it is decided in the issue that follows from this.
+
+## Amendment 2027-01-01 (#52)
+
+**Unlock never opens more than the lock had closed.** The adapter asks for
+fresh values and reads today's daily limit from the attributes
+`daily_limit_enabled` and `daily_limit_minutes` of the time left. If they
+cannot be read, it refuses and sends nothing. During bedtime (`bedtime_active`)
+it refuses with a reason of its own, because what an unlock does then was not
+measured. Otherwise it unlocks as before and, if the limit was on, calls
+`familylink.set_daily_limit` with the switch and the same `daily_minutes`,
+after the unlock and never before, and waits up to 90 s until the tablet is
+unlocked and the limit is on again. If that fails or is not confirmed, it locks
+again and tells the parent that the tablet stayed locked; if locking again
+fails too, it says that the tablet may be open.
+
+**Lock ends the running time.** Locking works as before; the page says before
+the tap, while time runs, that the time left ends and the Nuces stay booked,
+and the description of `lares.lock_tablet` says it too. Neither path changes
+the account (ADR-0003). Decided by: owner (#18, #52).

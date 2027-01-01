@@ -76,6 +76,12 @@ NO_MORE_TIME = "no_more_time"
 TABLET_LOCKED = "tablet_locked"
 LOCK_UNKNOWN = "lock_unknown"
 LOCK_NOT_CONFIRMED = "lock_not_confirmed"
+# An unlock also lifts the daily limit (docs/upstream.md), so the adapter puts
+# it back; these say why an unlock did not happen or did not stay.
+LIMIT_UNKNOWN = "limit_unknown"
+UNLOCK_IN_BEDTIME = "unlock_in_bedtime"
+LIMIT_NOT_SET = "limit_not_set"
+MAYBE_OPEN = "maybe_open"
 
 
 class TabletError(Exception):
@@ -128,8 +134,9 @@ class TabletAdapter(Protocol):
         """Lock or unlock; nothing is sent when the tablet already is so.
 
         Returns only once the tablet reports the new state, with that reading;
-        raises ``TabletError`` otherwise. Never touches time given or the
-        account.
+        raises ``TabletError`` otherwise. Never touches the account. Locking
+        ends the time that runs; unlocking never opens more than the lock had
+        closed.
         """
 
 

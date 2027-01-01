@@ -362,6 +362,7 @@ describe('today: texts and numbers', () => {
       'connection_lost', 'not_loaded', 'unauthorized', 'not_found', 'not_enough_nuces', 'no_tablet',
       'release_running', 'time_left_unknown', 'tablet_refused', 'tablet_locked',
       'no_more_time', 'time_given_not_booked', 'lock_unknown', 'lock_not_confirmed',
+      'limit_unknown', 'unlock_in_bedtime', 'limit_not_set', 'maybe_open',
     ];
     for (const texts of Object.values(TEXTS)) {
       for (const code of codes) expect(errorText(code, texts)).not.toBe(texts.errors.other);
@@ -495,8 +496,34 @@ describe('today: lock and unlock', () => {
       symbol: 'lock-open-variant',
       text: 'Unlock',
       label: 'Unlock the tablet of Alex',
+      note: null,
       disabled: false,
     });
+  });
+
+  it('says before Lock that it ends the running time, in every language', () => {
+    // Locking deletes the running bonus (docs/upstream.md, measured on a tablet).
+    for (const [lang, texts] of Object.entries(TEXTS)) {
+      expect(texts.today.lockEndsTime).toBeTruthy();
+      const running = todayModel(parentView([withLock(false)]), INITIAL_STATE, texts, lang).cards[0];
+      expect(running.controls.lock.kind).toBe('lock');
+      expect(running.controls.lock.note).toBe(texts.today.lockEndsTime);
+    }
+    expect(en.today.lockEndsTime).toMatch(/Nuces stay booked/);
+    // Nothing runs: nothing to warn about; Unlock ends nothing.
+    const idle = alex({ tablet: { ...alex().tablet, ends_at: null, locked: false } });
+    expect(todayModel(parentView([idle]), INITIAL_STATE, en, 'en').cards[0].controls.lock.note).toBeNull();
+    expect(todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en').cards[0].controls.lock.note).toBeNull();
+  });
+
+  it('names the new reasons of an unlock', () => {
+    for (const code of ['limit_unknown', 'unlock_in_bedtime', 'limit_not_set', 'maybe_open']) {
+      const status = resultStatus('unlock', alex(), { error: { code } }, en, 'en');
+      expect(status).toEqual({ tone: 'error', text: `Not unlocked: ${en.errors[code]}`, place: 'card' });
+    }
+    expect(en.errors.unlock_in_bedtime).toMatch(/after bedtime/);
+    expect(en.errors.limit_not_set).toMatch(/locked again/);
+    expect(en.errors.maybe_open).toMatch(/may be open/);
   });
 
   it('says the result, or that it is not confirmed', () => {
@@ -1225,7 +1252,23 @@ describe('today: the view in a page', () => {
     expect(STYLE).toMatch(/\.child\s*{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
     expect(STYLE).toMatch(/\.child > \.actions\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView()), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'left', 'lines', 'actions', 'answer']);
+    expect(card.children.map((el) => el.className)).toEqual([
+      'top', 'amount', 'left', 'lines', 'actions', 'small lock-note', 'answer',
+    ]);
+  });
+
+  it('shows the note of Lock below the buttons only while time runs', () => {
+    const locked = (value, ends) =>
+      alex({ tablet: { ...alex().tablet, locked: value, ...(ends ? {} : { ends_at: null }) } });
+    const today = mount(parentView([locked(false, true)]));
+    const card = cardOf(today, 'Alex');
+    const note = card.children.find((el) => el.className === 'small lock-note');
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe(en.today.lockEndsTime);
+    expect(buttonNamed(today, 'Lock').getAttribute('aria-describedby')).toBe(note.id);
+    today.update(parentView([locked(false, false)]), en, 'en');
+    expect(note.hidden).toBe(true);
+    expect(buttonNamed(today, 'Lock').getAttribute('aria-describedby')).toBeNull();
   });
 
   it('keeps the box to use Nuces narrow on a wide screen, and the buttons as wide as their words', () => {

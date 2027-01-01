@@ -44,6 +44,9 @@ export class FakeElement {
   setAttribute(key, value) {
     this.attributes[key] = String(value);
   }
+  removeAttribute(key) {
+    delete this.attributes[key];
+  }
   getAttribute(key) {
     return this.attributes[key] ?? null;
   }

@@ -91,7 +91,13 @@ release notes.
   reports, not whether time is left, and is not there while the lock state is
   unknown. The page shows the change as under way until the tablet reports it,
   and says after 90 seconds if it is not confirmed. Neither changes the
-  account or the time given. *Requires restart.*
+  account. Locking ends the tablet time that is running, and unlocking does
+  not bring it back; while time runs, the box says so before *Lock* is
+  pressed, and the Nuces stay booked. Unlocking never opens more than the
+  lock had closed: Lares sets the tablet's daily limit again right after the
+  unlock, and locks it again (and says so) if that does not work. Unlocking
+  is refused during bedtime and while the daily limit is unknown.
+  *Requires restart.*
 - The tab *Rules*: parents set what a Nux is worth in tablet minutes (at
   least 3) and in pocket money, switch the uses tablet time and pocket money
   on or off, set the most tablet time a child can be given a day, and the

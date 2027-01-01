@@ -30,13 +30,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import (
+    LIMIT_NOT_SET,
+    LIMIT_UNKNOWN,
     LOCK_NOT_CONFIRMED,
     LOCK_UNKNOWN,
+    MAYBE_OPEN,
     NO_MORE_TIME,
     TABLET_LOCKED,
     TABLET_REFUSED,
     TIME_LEFT_UNKNOWN,
     UNKNOWN,
+    UNLOCK_IN_BEDTIME,
     App,
     AppsReading,
     Tablet,
@@ -58,6 +62,10 @@ SERVICE_UPDATE_ENTITY = ("homeassistant", "update_entity")
 # Turning the switch of a tablet off locks it, on unlocks it (upstream.md).
 SERVICE_LOCK = (Platform.SWITCH, "turn_off")
 SERVICE_UNLOCK = (Platform.SWITCH, "turn_on")
+# An unlock also lifts the daily limit; setting today's limit again with the
+# same minutes puts it back (upstream.md, "Measured on a real tablet").
+SERVICE_SET_DAILY_LIMIT = "set_daily_limit"
+ATTR_DAILY_MINUTES = "daily_minutes"
 
 # ADR-0005, step 3: how long to wait for more time than before.
 WAIT_FOR_MORE_TIME = 90.0
@@ -75,8 +83,14 @@ KEY_BONUS = "device_active_bonus"
 # Attribute of KEY_BONUS: the length of the newest bonus (upstream.md).
 ATTR_BONUS_GRANTED = "bonus_granted_minutes"
 KEY_TIME_LEFT = "device_screen_time_remaining"
+# Attributes of KEY_TIME_LEFT: today's daily limit, also while locked
+# (upstream.md).
+ATTR_LIMIT_ENABLED = "daily_limit_enabled"
+ATTR_LIMIT_MINUTES = "daily_limit_minutes"
 KEY_SCREEN_TIME = "device_daily_screen_time"
 KEY_RESTRICTION = "device_next_restriction"
+# Attribute of KEY_RESTRICTION (upstream.md).
+ATTR_BEDTIME_ACTIVE = "bedtime_active"
 # Sensors of the account of the child, reached through via_device_id.
 KEY_ACCOUNT_SCREEN_TIME = "screen_time"
 KEY_ALWAYS_ALLOWED = "always_allowed_apps"
@@ -186,6 +200,42 @@ def _locked(state: State | None) -> bool | None:
         return None
     value = state.attributes.get("locked")
     return value if isinstance(value, bool) else None
+
+
+class _Unknown(Exception):
+    """A value an unlock needs cannot be read."""
+
+
+def _daily_limit(state: State | None) -> int | None:
+    """Today's limit in minutes from the time left, ``None`` when it is off.
+
+    Raises ``_Unknown`` when it cannot be read. Not ``_usable``: the state is
+    ``unknown`` without a bonus and without time of the limit left, while the
+    attributes still tell (upstream.md).
+    """
+    if state is None or state.state == STATE_UNAVAILABLE:
+        raise _Unknown
+    enabled = state.attributes.get(ATTR_LIMIT_ENABLED)
+    if not isinstance(enabled, bool):
+        raise _Unknown
+    if not enabled:
+        return None
+    minutes = state.attributes.get(ATTR_LIMIT_MINUTES)
+    if (
+        isinstance(minutes, bool)
+        or not isinstance(minutes, int | float)
+        or minutes < 0
+        or minutes != int(minutes)
+    ):
+        raise _Unknown
+    return int(minutes)
+
+
+def _limit_on(state: State | None) -> bool:
+    try:
+        return _daily_limit(state) is not None
+    except _Unknown:
+        return False
 
 
 def _device_entities(hass: HomeAssistant, device_id: str) -> list[er.RegistryEntry]:
@@ -331,6 +381,7 @@ class FamilyLinkAdapter:
             for domain, key in (
                 (Platform.SENSOR, KEY_TIME_LEFT),
                 (Platform.SENSOR, KEY_BONUS),
+                (Platform.SENSOR, KEY_RESTRICTION),
                 (Platform.SWITCH, None),
             )
             if (entity := _find(entities, domain, key)) is not None
@@ -459,6 +510,15 @@ class FamilyLinkAdapter:
             raise TabletError(LOCK_UNKNOWN)
         if reading.locked is locked:
             return reading
+        if locked:
+            # Also ends the running bonus (upstream.md); the page says so
+            # before, and the account stays (ADR-0003).
+            return await self._async_switch(hass, device_id, True)
+        return await self._async_unlock(hass, device_id)
+
+    async def _async_switch(
+        self, hass: HomeAssistant, device_id: str, locked: bool
+    ) -> TabletReading:
         domain, service = SERVICE_LOCK if locked else SERVICE_UNLOCK
         await self._async_call(hass, device_id, service, {}, domain=domain)
         return await self._async_wait(
@@ -468,3 +528,52 @@ class FamilyLinkAdapter:
             WAIT_FOR_LOCK,
             LOCK_NOT_CONFIRMED,
         )
+
+    def _state(
+        self, hass: HomeAssistant, device_id: str, domain: str, key: str | None
+    ) -> State | None:
+        entity = _find(_device_entities(hass, device_id), domain, key)
+        return hass.states.get(entity.entity_id) if entity else None
+
+    async def _async_unlock(self, hass: HomeAssistant, device_id: str) -> TabletReading:
+        """Unlock, then put back the daily limit the unlock lifts (upstream.md,
+        "Measured on a real tablet"), so the tablet is never more open than
+        before the lock. The values are fresh: async_set_locked asked."""
+        def time_left() -> State | None:
+            return self._state(hass, device_id, Platform.SENSOR, KEY_TIME_LEFT)
+
+        try:
+            limit = _daily_limit(time_left())
+        except _Unknown:
+            raise TabletError(LIMIT_UNKNOWN) from None
+        restriction = self._state(hass, device_id, Platform.SENSOR, KEY_RESTRICTION)
+        # What an unlock does during bedtime was not measured (upstream.md).
+        if (
+            restriction is not None
+            and restriction.attributes.get(ATTR_BEDTIME_ACTIVE) is True
+        ):
+            raise TabletError(UNLOCK_IN_BEDTIME)
+
+        reading = await self._async_switch(hass, device_id, False)
+        if limit is None:
+            return reading
+        try:
+            # After the unlock, never before: the unlock is what lifts it.
+            await self._async_call(
+                hass, device_id, SERVICE_SET_DAILY_LIMIT, {ATTR_DAILY_MINUTES: limit}
+            )
+            return await self._async_wait(
+                hass,
+                device_id,
+                lambda r: r.locked is False and _limit_on(time_left()),
+                WAIT_FOR_LOCK,
+                LIMIT_NOT_SET,
+            )
+        except TabletError:
+            pass
+        # Without its limit the tablet would stay open: lock it again.
+        try:
+            await self._async_switch(hass, device_id, True)
+        except TabletError:
+            raise TabletError(MAYBE_OPEN) from None
+        raise TabletError(LIMIT_NOT_SET)
