@@ -375,11 +375,62 @@ async def test_stop_changes_no_balance(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/stop_tablet", child="sam")
     assert answer["success"]
+    assert answer["result"] == {"stopped": True}
 
     assert tablets.stopped == ["tab-alex", "tab-sam"]
     # No refund: what happens on a tablet never changes the account (ADR-0003).
     assert store.ledger.bookings == bookings
     assert store.ledger.balance("alex") == 8
+
+
+async def test_a_stop_not_seen_yet_is_not_claimed(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    tablets.stop_seen = False
+    bookings = list(store.ledger.bookings)
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/stop_tablet", child="alex")
+    assert answer["success"]
+    assert answer["result"] == {"stopped": False}
+    assert store.ledger.bookings == bookings
+
+
+async def _subscribed(connect, user: MockUser):
+    page = await connect(user)
+    await page.send_json_auto_id({"type": "lares/subscribe"})
+    await page.receive_json()
+    return page, (await page.receive_json())["event"]
+
+
+async def test_an_open_page_gets_the_stopped_tablet_at_once(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    ends = datetime(2027, 1, 1, 17, 30, tzinfo=UTC)
+    tablets.readings["tab-alex"] = TabletReading(time_left=25, ends_at=ends)
+    page, first = await _subscribed(connect, users.kim)
+    assert first["children"][0]["tablet"]["ends_at"] == ends.isoformat()
+
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/stop_tablet", child="alex")
+    assert answer["success"]
+    # Without waiting for the minute.
+    tablet = (await page.receive_json())["event"]["children"][0]["tablet"]
+    assert tablet["ends_at"] is None
+    assert tablet["time_left"] == 0
+
+
+async def test_an_open_page_gets_the_tablet_after_a_failed_release_at_once(
+    store: LaresStore, users: Users, tablets: FakeTablets, connect
+) -> None:
+    page, _ = await _subscribed(connect, users.kim)
+    tablets.fail = NO_MORE_TIME
+    # Google may have given the time all the same: the page must see it.
+    tablets.readings["tab-alex"] = TabletReading(time_left=30)
+    client = await connect(users.robin)
+    answer = await _command(client, type="lares/release", child="alex", nuces=2)
+    assert answer["error"]["code"] == NO_MORE_TIME
+    tablet = (await page.receive_json())["event"]["children"][0]["tablet"]
+    assert tablet["time_left"] == 30
 
 
 async def test_a_refused_stop_says_why(

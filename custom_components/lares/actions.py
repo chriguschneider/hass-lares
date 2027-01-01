@@ -213,15 +213,20 @@ async def async_release(
 
 async def async_stop_tablet(
     hass: HomeAssistant, store: LaresStore, user: str | None, child_id: str
-) -> None:
-    """End all time on the child's tablet; the account stays as it is."""
+) -> dict[str, Any]:
+    """End all time on the child's tablet; the account stays as it is.
+
+    ``stopped`` is whether the tablet already reports it; False is accepted
+    but not seen yet.
+    """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_STOP_TABLET)
     tablet = _tablet_of(store, child_id)
     try:
-        await get_adapter(hass).async_stop(hass, tablet)
+        stopped = await get_adapter(hass).async_stop(hass, tablet)
     except TabletError as err:
         raise ReleaseRefused(err.reason) from err
+    return {"stopped": stopped}
 
 
 async def async_set_tablet_lock(

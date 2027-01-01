@@ -63,6 +63,9 @@ SERVICE_UNLOCK = (Platform.SWITCH, "turn_on")
 WAIT_FOR_MORE_TIME = 90.0
 # As long for a new lock state; then the page says it is not confirmed.
 WAIT_FOR_LOCK = 90.0
+# A stop is a short wait: a change takes 5 to 25 s to show (upstream.md,
+# "Cadence and limits"); after that the page says it is not confirmed yet.
+WAIT_FOR_STOP = 30.0
 # A change takes 5 to 25 s to show (upstream.md, "Cadence and limits"), so
 # asking more often than every 5 s only adds load on Google.
 POLL_INTERVAL = 5.0
@@ -397,9 +400,26 @@ class FamilyLinkAdapter:
                 raise TabletError(reason)
             await asyncio.sleep(min(POLL_INTERVAL, remaining))
 
-    async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
+    def _bonus(self, hass: HomeAssistant, device_id: str) -> float | None:
+        bonus = _find(_device_entities(hass, device_id), Platform.SENSOR, KEY_BONUS)
+        return _minutes(hass.states.get(bonus.entity_id)) if bonus else None
+
+    async def async_stop(self, hass: HomeAssistant, device_id: str) -> bool:
         # Ends every bonus of the day (upstream.md), which is what stop means.
         await self._async_call(hass, device_id, SERVICE_RESET_BONUS, {})
+        # Only a bonus sensor that says 0 proves it; an unknown one does not.
+        try:
+            await self._async_wait(
+                hass,
+                device_id,
+                lambda _reading: self._bonus(hass, device_id) == 0,
+                WAIT_FOR_STOP,
+                # Never leaves the adapter: a stop not seen yet is no error.
+                "stop_not_seen",
+            )
+        except TabletError:
+            return False
+        return True
 
     async def async_set_locked(
         self, hass: HomeAssistant, device_id: str, locked: bool

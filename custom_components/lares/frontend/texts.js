@@ -59,6 +59,8 @@ export const TEXTS = {
       stopping: 'Stopping the tablet of {name}…',
       stopped: 'The tablet of {name} is stopped. The account stays as it is.',
       notStopped: 'Not stopped: {reason}',
+      stopNotSeen: 'The tablet of {name} accepted the stop but does not show it yet. The account stays as it is.',
+      unknownIfBooked: 'The connection to Home Assistant was lost. It is not known whether Nuces of {name} were booked; look at the balance once the page is back.',
       lock: 'Lock',
       unlock: 'Unlock',
       lockLabel: 'Lock the tablet of {name}',
@@ -84,6 +86,7 @@ export const TEXTS = {
       time_given_not_booked: 'The time was given, but the account no longer holds the Nuces, so nothing was booked.',
       lock_unknown: 'The tablet does not say whether it is locked. Nothing was changed.',
       lock_not_confirmed: 'The tablet did not report the new state after 90 seconds. It is not confirmed; it may still change.',
+      connection_lost: 'The connection to Home Assistant was lost, so it is not known whether it happened.',
       other: 'Something went wrong.',
     },
     activity: {
@@ -175,6 +178,8 @@ export const TEXTS = {
       stopping: 'Stoppe das Tablet von {name}…',
       stopped: 'Das Tablet von {name} ist gestoppt. Das Konto bleibt, wie es ist.',
       notStopped: 'Nicht gestoppt: {reason}',
+      stopNotSeen: 'Das Tablet von {name} hat das Stoppen angenommen, zeigt es aber noch nicht. Das Konto bleibt, wie es ist.',
+      unknownIfBooked: 'Die Verbindung zu Home Assistant ging verloren. Ob Nuces von {name} gebucht wurden, ist nicht bekannt; das Guthaben prüfen, sobald die Seite wieder da ist.',
       lock: 'Sperren',
       unlock: 'Entsperren',
       lockLabel: 'Das Tablet von {name} sperren',
@@ -200,6 +205,7 @@ export const TEXTS = {
       time_given_not_booked: 'Die Zeit wurde freigegeben, aber das Konto hat die Nuces nicht mehr, darum wurde nichts gebucht.',
       lock_unknown: 'Das Tablet sagt nicht, ob es gesperrt ist. Nichts wurde geändert.',
       lock_not_confirmed: 'Das Tablet meldete nach 90 Sekunden den neuen Zustand nicht. Er ist nicht bestätigt; er kann sich noch ändern.',
+      connection_lost: 'Die Verbindung zu Home Assistant ging verloren, darum ist nicht bekannt, ob es geschah.',
       other: 'Etwas ging schief.',
     },
     activity: {

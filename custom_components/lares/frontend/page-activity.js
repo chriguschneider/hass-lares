@@ -7,7 +7,7 @@
 // booking (ADR-0003). activityModel() decides what is shown, ActivityView puts
 // it into the DOM, so every rule can be tested in Node.
 
-import { childColor, formatMinutes, formatMoney } from './page-today.js';
+import { asLocale, childColor, formatMinutes, formatMoney, timeOptions } from './page-today.js';
 import { fill } from './texts.js';
 
 export const BOOKINGS_PAGE = 50;
@@ -40,18 +40,20 @@ function signed(amount, texts) {
   return fill(n === 1 ? texts.today.nuxOne : texts.today.nuxOther, { n: `${sign}${n}` });
 }
 
-function formatDateTime(iso, language) {
+/** Date and time of a booking, with the hour cycle of the user (hass.locale). */
+export function formatDateTime(iso, locale) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  const l = asLocale(locale);
+  return new Intl.DateTimeFormat(l.language, timeOptions(l, { dateStyle: 'medium', timeStyle: 'short' })).format(date);
 }
 
-function formatDay(iso, language) {
+function formatDay(iso, locale) {
   // A plain date: read as local, so the day does not move with the time zone.
   const [y, m, d] = String(iso).split('-').map(Number);
   const date = new Date(y, (m || 1) - 1, d || 1);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(date);
+  return new Intl.DateTimeFormat(asLocale(locale).language, { dateStyle: 'medium' }).format(date);
 }
 
 /** Who made a booking: a name, "a parent", "former user", or nobody. */
@@ -62,7 +64,7 @@ export function byText(by, texts) {
 }
 
 /** What a booking was for, with what it was worth where that is known. */
-export function useText(entry, nux, texts, language) {
+export function useText(entry, nux, texts, locale) {
   const a = texts.activity;
   const total = entry.lines.reduce((sum, line) => sum + Math.abs(line.amount), 0);
   switch (entry.kind) {
@@ -79,7 +81,7 @@ export function useText(entry, nux, texts, language) {
     case 'pocket_money':
       return entry.value
         ? fill(a.kinds.pocketMoneyWorth, {
-            money: formatMoney(total * entry.value, nux?.currency, language),
+            money: formatMoney(total * entry.value, nux?.currency, locale),
           })
         : a.kinds.pocket_money;
     default:
@@ -88,13 +90,13 @@ export function useText(entry, nux, texts, language) {
 }
 
 /** One row of the list, from an entry the server sent. */
-export function bookingRow(entry, children, nux, texts, language) {
+export function bookingRow(entry, children, nux, texts, locale) {
   const names = new Map(children.map((child) => [child.id, child]));
   return {
     id: entry.id,
-    time: formatDateTime(entry.time, language),
+    time: formatDateTime(entry.time, locale),
     iso: entry.time,
-    use: useText(entry, nux, texts, language),
+    use: useText(entry, nux, texts, locale),
     lines: entry.lines.map((line) => {
       const child = names.get(line.child);
       return {
@@ -174,7 +176,7 @@ export const INITIAL_STATE = Object.freeze({
 });
 
 /** Everything the tab shows, from the server's view and what was loaded. */
-export function activityModel(view, state, texts, language) {
+export function activityModel(view, state, texts, locale) {
   const a = texts.activity;
   if (view === undefined) return { message: texts.today.loading };
   if (view === null) return { message: texts.today.notLoaded };
@@ -186,7 +188,7 @@ export function activityModel(view, state, texts, language) {
   }
   const filter = children.some((c) => c.id === state.filter) ? state.filter : ALL_CHILDREN;
   const nux = view.nux ?? {};
-  const rows = state.bookings.map((entry) => bookingRow(entry, children, nux, texts, language));
+  const rows = state.bookings.map((entry) => bookingRow(entry, children, nux, texts, locale));
   return {
     // A filter only when there is a choice.
     filter:
@@ -204,8 +206,8 @@ export function activityModel(view, state, texts, language) {
     empty: rows.length ? null : a.noBookings,
     more: state.more ? a.more : null,
     weekTitle: fill(a.week, {
-      from: formatDay(state.week.start, language),
-      to: formatDay(state.week.end, language),
+      from: formatDay(state.week.start, locale),
+      to: formatDay(state.week.end, locale),
     }),
     week: state.week.children.map((entry) => weekRow(entry, children, texts)),
     appsTitle: a.appsTitle,
@@ -304,11 +306,11 @@ export class ActivityView {
   }
 
   /** Called with every new view from the server and when the tab changes. */
-  update(view, texts, language, active, firstDay) {
+  update(view, texts, locale, active, firstDay) {
     const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
     this._view = view;
     this._texts = texts;
-    this._language = language;
+    this._locale = locale;
     this._firstDay = firstDay;
     this._active = active;
     this._render();
@@ -364,7 +366,7 @@ export class ActivityView {
 
   _render() {
     if (!this._texts) return;
-    const model = activityModel(this._view, this._state, this._texts, this._language);
+    const model = activityModel(this._view, this._state, this._texts, this._locale);
     // textContent, never innerHTML: names are not trusted markup.
     this._message.hidden = !model.message;
     this._message.textContent = model.message ?? '';

@@ -35,6 +35,8 @@ class FakeTablets:
     readings: dict[str, TabletReading] = field(default_factory=dict)
     app_readings: dict[str, AppsReading] = field(default_factory=dict)
     fail: str | None = None
+    # False: a stop is accepted, but the tablet does not report it in time.
+    stop_seen: bool = True
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
     added: list[tuple[str, int]] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
@@ -77,11 +79,16 @@ class FakeTablets:
         self.readings[device_id] = reading
         return reading
 
-    async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
+    async def async_stop(self, hass: HomeAssistant, device_id: str) -> bool:
         if self.fail is not None:
             raise TabletError(self.fail)
         self.stopped.append(device_id)
-        self.readings[device_id] = replace(self.read(hass, device_id), time_left=0)
+        if not self.stop_seen:
+            return False
+        self.readings[device_id] = replace(
+            self.read(hass, device_id), time_left=0, ends_at=None
+        )
+        return True
 
     async def async_set_locked(
         self, hass: HomeAssistant, device_id: str, locked: bool

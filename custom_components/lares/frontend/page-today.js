@@ -38,33 +38,81 @@ export function formatMinutes(minutes, texts) {
   return fill(texts.today.hoursMinutes, { h, m });
 }
 
+// -- formats ------------------------------------------------------------------
+//
+// Numbers and times follow the settings of the user in Home Assistant
+// (hass.locale), as the frontend does it (docs/upstream.md, "The frontend of
+// Home Assistant"). A plain language tag stands for those settings at their
+// default, "language".
+
+/** {language, number_format, time_format} from a locale or a language tag. */
+export function asLocale(locale) {
+  if (typeof locale === 'string') return { language: locale };
+  return { ...locale, language: locale?.language ?? 'en' };
+}
+
+// The locales the frontend formats numbers with, per number_format.
+const NUMBER_LOCALES = {
+  comma_decimal: ['en-US', 'en'],
+  decimal_comma: ['de', 'es', 'it'],
+  space_comma: ['fr', 'sv', 'cs'],
+  quote_decimal: ['de-CH'],
+};
+
+export function numberFormat(locale, options = {}) {
+  const l = asLocale(locale);
+  switch (l.number_format) {
+    case 'system':
+      return new Intl.NumberFormat(undefined, options);
+    case 'none':
+      return new Intl.NumberFormat('en-US', { ...options, useGrouping: false });
+    default:
+      return new Intl.NumberFormat(NUMBER_LOCALES[l.number_format] ?? l.language, options);
+  }
+}
+
+/** Whether times are written with AM and PM, as the frontend decides it. */
+export function usesAmPm(locale) {
+  const l = asLocale(locale);
+  if (l.time_format === '12') return true;
+  if (l.time_format === '24') return false;
+  const test = l.time_format === 'system' ? undefined : l.language;
+  return new Date('January 1, 2023 22:00:00').toLocaleString(test).includes('10');
+}
+
+/** Options for Intl.DateTimeFormat with the hour cycle of the user. */
+export function timeOptions(locale, options) {
+  return { ...options, hourCycle: usesAmPm(locale) ? 'h12' : 'h23' };
+}
+
 /** The time of day of an ISO timestamp, or null. */
-export function formatClock(iso, language) {
+export function formatClock(iso, locale) {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(date);
+  const l = asLocale(locale);
+  return new Intl.DateTimeFormat(l.language, timeOptions(l, { hour: '2-digit', minute: '2-digit' })).format(date);
 }
 
-export function formatMoney(amount, currency, language) {
+export function formatMoney(amount, currency, locale) {
   const value = Math.round(amount * 100) / 100;
   if (currency) {
     try {
-      return new Intl.NumberFormat(language, { style: 'currency', currency }).format(value);
+      return numberFormat(locale, { style: 'currency', currency }).format(value);
     } catch {
       // An unknown code: the number and the code as they are.
     }
   }
-  const number = new Intl.NumberFormat(language, {
+  const number = numberFormat(locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
   return currency ? `${number} ${currency}` : number;
 }
 
-function formatList(names, language) {
+function formatList(names, locale) {
   try {
-    return new Intl.ListFormat(language, { type: 'conjunction' }).format(names);
+    return new Intl.ListFormat(asLocale(locale).language, { type: 'conjunction' }).format(names);
   } catch {
     return names.join(', ');
   }
@@ -83,9 +131,12 @@ export function clampNuces(value, balance) {
   return Math.min(Math.max(n, 1), max);
 }
 
-/** Time is running on the child's tablet. */
+/**
+ * Time given is running on the child's tablet: it has an end by the clock.
+ * A daily limit with minutes left runs by use and has nothing to stop.
+ */
 export function timeRunning(child) {
-  return (child?.tablet?.time_left ?? 0) > 0;
+  return Boolean(child?.tablet?.ends_at);
 }
 
 /**
@@ -105,13 +156,13 @@ export function errorText(code, texts) {
 }
 
 /** Label and value for each line of a card. Without a tablet, no tablet lines. */
-export function cardFacts(child, texts, language) {
+export function cardFacts(child, texts, locale) {
   const t = texts.today;
   const facts = [{ key: 'balance', label: t.balance, value: nucesText(child.balance, texts) }];
   const tablet = child.tablet;
   if (!tablet) return facts;
   const left = formatMinutes(tablet.time_left, texts);
-  const until = timeRunning(child) ? formatClock(tablet.ends_at, language) : null;
+  const until = timeRunning(child) ? formatClock(tablet.ends_at, locale) : null;
   facts.push(
     {
       key: 'timeLeft',
@@ -119,41 +170,61 @@ export function cardFacts(child, texts, language) {
       value: until ? fill(t.timeLeftUntil, { left, time: until }) : left,
     },
     { key: 'screenTime', label: t.screenTime, value: formatMinutes(tablet.screen_time_today, texts) },
-    { key: 'bedtime', label: t.bedtime, value: formatClock(tablet.bedtime, language) ?? t.unknown },
+    { key: 'bedtime', label: t.bedtime, value: formatClock(tablet.bedtime, locale) ?? t.unknown },
   );
   return facts;
 }
 
 /** One line on how things are, and what needs attention. */
-export function summaryText(children, texts, language) {
+export function summaryText(children, texts, locale) {
   const t = texts.today;
   const parts = [];
   if (children.some((child) => child.tablet)) {
     const running = children.filter(timeRunning).map((child) => child.name);
     parts.push(
       running.length
-        ? fill(t.summaryRunning, { names: formatList(running, language) })
+        ? fill(t.summaryRunning, { names: formatList(running, locale) })
         : t.summaryIdle,
     );
   }
   const empty = children.filter((child) => sliderMax(child.balance) < 1).map((child) => child.name);
-  parts.push(empty.length ? fill(t.summaryEmpty, { names: formatList(empty, language) }) : t.summaryFine);
+  parts.push(empty.length ? fill(t.summaryEmpty, { names: formatList(empty, locale) }) : t.summaryFine);
   return parts.join(' ');
 }
 
+// Commands on a card answer on the card, those of the panel in the panel:
+// the answer shows where the button was pressed.
+const CARD_COMMANDS = ['take', 'give', 'lock', 'unlock'];
+export const placeOf = (kind) => (CARD_COMMANDS.includes(kind) ? 'card' : 'panel');
+// Commands that book Nuces: when the answer is lost, nobody knows whether.
+const BOOKING_COMMANDS = ['release', 'pay_out', 'give', 'take'];
+// Uses of the slider; after one the slider starts again at 1.
+const SLIDER_COMMANDS = ['release', 'pay_out'];
+
+/**
+ * ``busy`` and ``status`` are per child: while a release for Alex waits for
+ * Google, Sam's buttons work (ADR-0005). A status is {tone, text, place}.
+ */
 export const INITIAL_STATE = Object.freeze({
   chosen: null,
   nuces: 1,
-  busy: null,
+  busy: Object.freeze({}),
   confirm: null,
-  status: null,
+  status: Object.freeze({}),
 });
+
+const isBusy = (state, childId) => Boolean(state.busy?.[childId]);
+
+function statusAt(state, childId, place) {
+  const status = state.status?.[childId];
+  return status && status.place === place ? status : null;
+}
 
 /**
  * Everything the tab shows, from the server's view (undefined while loading,
  * null while Lares is not loaded) and the local state.
  */
-export function todayModel(view, state, texts, language) {
+export function todayModel(view, state, texts, locale) {
   const t = texts.today;
   if (view === undefined) return { message: t.loading };
   if (view === null) return { message: t.notLoaded };
@@ -162,15 +233,15 @@ export function todayModel(view, state, texts, language) {
 
   // Controls only for a parent, as the server says; the server checks again.
   const parent = view.parent === true;
-  const busy = Boolean(state.busy);
   const chosen = parent ? (children.find((c) => c.id === state.chosen) ?? children[0]) : null;
   const cards = children.map((child) => {
     const lock = lockKind(child);
+    const busy = isBusy(state, child.id);
     return {
       id: child.id,
       name: child.name,
       color: childColor(child.color),
-      facts: cardFacts(child, texts, language),
+      facts: cardFacts(child, texts, locale),
       chosen: child === chosen,
       controls: parent
         ? {
@@ -187,43 +258,46 @@ export function todayModel(view, state, texts, language) {
               : null,
           }
         : null,
+      status: parent ? statusAt(state, child.id, 'card') : null,
     };
   });
   return {
-    summary: summaryText(children, texts, language),
+    summary: summaryText(children, texts, locale),
     cards,
-    panel: parent ? panelModel(chosen, view.nux ?? {}, state, texts, language) : null,
-    status: state.status,
+    panel: parent ? panelModel(chosen, view.nux ?? {}, state, texts, locale) : null,
+    busy: children.some((child) => isBusy(state, child.id)),
   };
 }
 
-function panelModel(child, nux, state, texts, language) {
+function panelModel(child, nux, state, texts, locale) {
   const t = texts.today;
   const max = sliderMax(child.balance);
   const nuces = clampNuces(state.nuces, child.balance);
-  const busy = Boolean(state.busy);
-  const off = max < 1 || busy;
+  const busy = isBusy(state, child.id);
   const uses = [];
-  // Without a tablet there is no tablet button at all, not a dead one.
-  if (child.tablet) {
+  // Nothing to spend: no use buttons at all, the note says why.
+  if (max >= 1) {
+    // Without a tablet there is no tablet button at all, not a dead one.
+    if (child.tablet) {
+      uses.push({
+        use: 'release',
+        text: fill(t.useTablet, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts) }),
+        disabled: busy,
+      });
+    }
     uses.push({
-      use: 'release',
-      text: fill(t.useTablet, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts) }),
-      disabled: off,
+      use: 'pay_out',
+      text: fill(t.usePocketMoney, {
+        money: formatMoney(nuces * (nux.money ?? 0), nux.currency, locale),
+      }),
+      disabled: busy,
     });
   }
-  uses.push({
-    use: 'pay_out',
-    text: fill(t.usePocketMoney, {
-      money: formatMoney(nuces * (nux.money ?? 0), nux.currency, language),
-    }),
-    disabled: off,
-  });
   const confirm =
     state.confirm && state.confirm.child === child.id
       ? {
           text: fill(t.confirmPayOut, {
-            money: formatMoney(state.confirm.nuces * (nux.money ?? 0), nux.currency, language),
+            money: formatMoney(state.confirm.nuces * (nux.money ?? 0), nux.currency, locale),
             name: child.name,
             nuces: nucesText(state.confirm.nuces, texts),
           }),
@@ -240,81 +314,139 @@ function panelModel(child, nux, state, texts, language) {
     uses,
     stop: child.tablet && timeRunning(child) ? { text: t.stop, disabled: busy } : null,
     confirm,
+    // An old answer does not stand under the question.
+    status: confirm ? null : statusAt(state, child.id, 'panel'),
     busy,
   };
 }
 
 // -- what a command does with the state ----------------------------------
 
+// What home-assistant-js-websocket rejects with when the connection is lost,
+// for example by a restart (docs/upstream.md, "The frontend of Home
+// Assistant").
+const ERR_CONNECTION_LOST = 3;
+export const CONNECTION_LOST = 'connection_lost';
+
+/** The code of a rejected command: the server's code, or connection_lost. */
+export function errorCode(error) {
+  const code = typeof error === 'number' ? error : (error?.error?.code ?? error?.code);
+  return code === ERR_CONNECTION_LOST ? CONNECTION_LOST : code;
+}
+
 /** The status line after a command answered; result or the reason. */
-export function resultStatus(kind, child, detail, texts, language, nux = {}) {
+export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
   const t = texts.today;
   const name = child.name;
+  const place = placeOf(kind);
   if (detail.error) {
-    const reason = errorText(detail.error.code, texts);
+    const code = detail.error.code;
+    if (code === CONNECTION_LOST && BOOKING_COMMANDS.includes(kind)) {
+      return { tone: 'error', text: fill(t.unknownIfBooked, { name }), place };
+    }
+    const reason = errorText(code, texts);
     const template =
       { release: t.notReleased, stop: t.notStopped, lock: t.notLocked, unlock: t.notUnlocked }[kind] ??
       t.notBooked;
-    return { tone: 'error', text: fill(template, { reason }) };
+    return { tone: 'error', text: fill(template, { reason }), place };
   }
   const result = detail.result ?? {};
   switch (kind) {
     case 'release': {
       const minutes = formatMinutes(result.minutes, texts);
-      const time = formatClock(result.ends_at, language);
+      const time = formatClock(result.ends_at, locale);
       return {
         tone: 'ok',
         text: time
           ? fill(t.releasedUntil, { minutes, name, time })
           : fill(t.released, { minutes, name, left: formatMinutes(result.time_left, texts) }),
+        place,
       };
     }
     case 'pay_out':
       return {
         tone: 'ok',
         text: fill(t.paidOut, {
-          money: formatMoney(result.money ?? 0, nux.currency, language),
+          money: formatMoney(result.money ?? 0, nux.currency, locale),
           name,
           balance: nucesText(result.balance, texts),
         }),
+        place,
       };
     case 'stop':
-      return { tone: 'ok', text: fill(t.stopped, { name }) };
+      // Only what the tablet reported: accepted is not yet stopped.
+      return { tone: 'ok', text: fill(result.stopped === false ? t.stopNotSeen : t.stopped, { name }), place };
     case 'lock':
-      return { tone: 'ok', text: fill(t.lockedDone, { name }) };
+      return { tone: 'ok', text: fill(t.lockedDone, { name }), place };
     case 'unlock':
-      return { tone: 'ok', text: fill(t.unlockedDone, { name }) };
+      return { tone: 'ok', text: fill(t.unlockedDone, { name }), place };
     default:
-      return { tone: 'ok', text: fill(t.booked, { name, balance: nucesText(result.balance, texts) }) };
+      return { tone: 'ok', text: fill(t.booked, { name, balance: nucesText(result.balance, texts) }), place };
   }
 }
 
 /** The status line while a command is under way. */
-export function busyStatus(kind, child, nuces, texts, language, nux = {}) {
+export function busyStatus(kind, child, nuces, texts, locale, nux = {}) {
   const t = texts.today;
   const name = child.name;
+  const place = placeOf(kind);
   switch (kind) {
     case 'release':
       return {
         tone: 'busy',
         text: fill(t.releasing, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts), name }),
+        place,
       };
     case 'pay_out':
       return {
         tone: 'busy',
-        text: fill(t.payingOut, { money: formatMoney(nuces * (nux.money ?? 0), nux.currency, language), name }),
+        text: fill(t.payingOut, { money: formatMoney(nuces * (nux.money ?? 0), nux.currency, locale), name }),
+        place,
       };
     case 'stop':
-      return { tone: 'busy', text: fill(t.stopping, { name }) };
+      return { tone: 'busy', text: fill(t.stopping, { name }), place };
     // The server answers once the tablet reports the new state, or says
     // after 90 s that it is not confirmed; until then it is under way.
     case 'lock':
-      return { tone: 'busy', text: fill(t.locking, { name }) };
+      return { tone: 'busy', text: fill(t.locking, { name }), place };
     case 'unlock':
-      return { tone: 'busy', text: fill(t.unlocking, { name }) };
+      return { tone: 'busy', text: fill(t.unlocking, { name }), place };
     default:
-      return { tone: 'busy', text: fill(t.booking, { name }) };
+      return { tone: 'busy', text: fill(t.booking, { name }), place };
   }
+}
+
+/** The state once a command started. */
+export function startedState(state, kind, childId, status) {
+  return {
+    ...state,
+    busy: { ...state.busy, [childId]: kind },
+    confirm: state.confirm?.child === childId ? null : state.confirm,
+    status: { ...state.status, [childId]: status },
+  };
+}
+
+/** The state once a command answered; a used slider starts again at 1. */
+export function finishedState(state, kind, childId, status, ok) {
+  const busy = { ...state.busy };
+  delete busy[childId];
+  const reset = ok && SLIDER_COMMANDS.includes(kind) && (state.chosen ?? childId) === childId;
+  return {
+    ...state,
+    busy,
+    nuces: reset ? 1 : state.nuces,
+    status: { ...state.status, [childId]: status },
+  };
+}
+
+/** The state once a parent picks a child with Use: another child starts at 1. */
+export function chosenState(state, childId, current) {
+  return {
+    ...state,
+    chosen: childId,
+    nuces: childId === current ? state.nuces : 1,
+    confirm: null,
+  };
 }
 
 /** The websocket message for a command of the page. */
@@ -344,13 +476,33 @@ function element(tag, className) {
 function button(className, onClick) {
   const el = element('button', className);
   el.type = 'button';
-  el.addEventListener('click', onClick);
+  el.addEventListener('click', () => {
+    if (el.getAttribute('aria-disabled') !== 'true') onClick();
+  });
   return el;
+}
+
+// Off without `disabled`: a disabled button loses the keyboard focus, and
+// the focus must stay where the parent pressed (-1 and +1 in a row).
+function setOff(el, off) {
+  el.setAttribute('aria-disabled', String(Boolean(off)));
+}
+
+function statusLine() {
+  // Polite: the result of a release may take half a minute to come.
+  const el = element('p', 'status');
+  el.setAttribute('role', 'status');
+  return el;
+}
+
+function showStatus(el, status) {
+  el.textContent = status?.text ?? '';
+  el.dataset.tone = status?.tone ?? '';
 }
 
 /**
  * The tab in a container. ``callWS`` sends a command and resolves with its
- * result or rejects with ``{code, message}``, as ``hass.callWS`` does.
+ * result or rejects, as ``hass.callWS`` does.
  */
 export class TodayView {
   constructor(container, callWS) {
@@ -363,10 +515,7 @@ export class TodayView {
     this._summary = element('p', 'summary');
     this._list = element('ul', 'cards');
     this._buildPanel();
-    // Polite: the result of a release may take half a minute to come.
-    this._status = element('p', 'status');
-    this._status.setAttribute('role', 'status');
-    this.root.append(this._message, this._summary, this._list, this._panel, this._status);
+    this.root.append(this._message, this._summary, this._list, this._panel);
     container.append(this.root);
   }
 
@@ -405,6 +554,8 @@ export class TodayView {
     this._confirmYes = button('primary', () => {
       const { child, nuces } = this._state.confirm;
       this._run('pay_out', child, nuces);
+      // The question goes away: the focus goes back to where it came from.
+      this._useButtons.pay_out.focus();
     });
     this._confirmNo = button('', () => {
       this._set({ confirm: null });
@@ -414,13 +565,15 @@ export class TodayView {
     row.append(this._confirmYes, this._confirmNo);
     this._confirm.append(this._confirmText, row);
 
-    this._panel.append(this._panelTitle, this._sliderRow, this._note, this._uses, this._confirm);
+    // Right below the buttons, so the answer is seen where it was asked for.
+    this._panelStatus = statusLine();
+    this._panel.append(this._panelTitle, this._sliderRow, this._note, this._uses, this._confirm, this._panelStatus);
   }
 
-  update(view, texts, language) {
+  update(view, texts, locale) {
     this._view = view;
     this._texts = texts;
-    this._language = language;
+    this._locale = locale;
     this._render();
   }
 
@@ -447,28 +600,25 @@ export class TodayView {
 
   async _run(kind, childId, nuces) {
     const child = this._child(childId);
-    if (!child || this._state.busy) return;
+    if (!child || isBusy(this._state, childId)) return;
     const nux = this._view.nux ?? {};
-    this._set({
-      busy: { kind, child: childId },
-      confirm: null,
-      status: busyStatus(kind, child, nuces, this._texts, this._language, nux),
-    });
+    const started = busyStatus(kind, child, nuces, this._texts, this._locale, nux);
+    this._state = startedState(this._state, kind, childId, started);
+    this._render();
     let detail;
     try {
       detail = { result: await this._callWS(commandMessage(kind, childId, nuces)) };
     } catch (error) {
-      detail = { error: { code: error?.code } };
+      detail = { error: { code: errorCode(error) } };
     }
-    this._set({
-      busy: null,
-      status: resultStatus(kind, child, detail, this._texts, this._language, nux),
-    });
+    const status = resultStatus(kind, child, detail, this._texts, this._locale, nux);
+    this._state = finishedState(this._state, kind, childId, status, !detail.error);
+    this._render();
   }
 
   _render() {
     if (!this._texts) return;
-    const model = todayModel(this._view, this._state, this._texts, this._language);
+    const model = todayModel(this._view, this._state, this._texts, this._locale);
     this._model = model;
     // textContent, never innerHTML: names are not trusted markup.
     this._message.hidden = !model.message;
@@ -477,10 +627,7 @@ export class TodayView {
     this._summary.textContent = model.summary ?? '';
     this._renderCards(model.cards ?? []);
     this._renderPanel(model.panel);
-    const status = model.message ? null : model.status;
-    this._status.textContent = status?.text ?? '';
-    this._status.dataset.tone = status?.tone ?? '';
-    this.root.setAttribute('aria-busy', String(Boolean(model.panel?.busy)));
+    this.root.setAttribute('aria-busy', String(Boolean(model.busy)));
   }
 
   _renderCards(cards) {
@@ -516,17 +663,20 @@ export class TodayView {
     const take = button('', () => this._run('take', id, 1));
     const give = button('', () => this._run('give', id, 1));
     const use = button('', () => {
-      this._set({ chosen: id, confirm: null });
+      this._state = chosenState(this._state, id, this._model?.panel?.child);
+      this._render();
       if (this._sliderRow.hidden) this._panel.focus();
       else this._slider.focus();
     });
-    const card = { li, dot, name, facts, controls, take, give, use, lockKind: null };
+    // Right below the buttons of the card, as in the panel.
+    const status = statusLine();
+    const card = { li, dot, name, facts, controls, take, give, use, status, lockKind: null };
     // Sends what the button said when it was drawn: lock or unlock, no toggle.
     card.lock = button('', () => {
       if (card.lockKind) this._run(card.lockKind, id, 0);
     });
     controls.append(take, give, use, card.lock);
-    li.append(head, facts, controls);
+    li.append(head, facts, controls, status);
     return card;
   }
 
@@ -543,13 +693,14 @@ export class TodayView {
       rows.push(dt, dd);
     }
     card.facts.replaceChildren(...rows);
+    showStatus(card.status, model.status);
     card.controls.hidden = !model.controls;
     if (!model.controls) return;
     for (const key of ['take', 'give', 'use']) {
       const spec = model.controls[key];
       card[key].textContent = spec.text;
       card[key].setAttribute('aria-label', spec.label);
-      card[key].disabled = Boolean(spec.disabled);
+      setOff(card[key], spec.disabled);
     }
     card.use.setAttribute('aria-pressed', String(model.chosen));
     const lock = model.controls.lock;
@@ -558,7 +709,7 @@ export class TodayView {
     if (lock) {
       card.lock.textContent = lock.text;
       card.lock.setAttribute('aria-label', lock.label);
-      card.lock.disabled = Boolean(lock.disabled);
+      setOff(card.lock, lock.disabled);
     }
   }
 
@@ -586,20 +737,22 @@ export class TodayView {
       el.hidden = !spec;
       if (!spec) continue;
       el.textContent = spec.text;
-      el.disabled = spec.disabled;
+      setOff(el, spec.disabled);
     }
     this._stop.hidden = !panel.stop;
     if (panel.stop) {
       this._stop.textContent = panel.stop.text;
-      this._stop.disabled = panel.stop.disabled;
+      setOff(this._stop, panel.stop.disabled);
     }
+    this._uses.hidden = !panel.uses.length && !panel.stop;
 
     this._confirm.hidden = !panel.confirm;
     if (panel.confirm) {
       this._confirmText.textContent = panel.confirm.text;
       this._confirmYes.textContent = panel.confirm.yes;
       this._confirmNo.textContent = panel.confirm.no;
-      this._confirmYes.disabled = panel.confirm.disabled;
+      setOff(this._confirmYes, panel.confirm.disabled);
     }
+    showStatus(this._panelStatus, panel.status);
   }
 }

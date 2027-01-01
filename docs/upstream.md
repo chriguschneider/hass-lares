@@ -9,6 +9,31 @@ Write what you **measured**, with the date and how (command, file), not what
 a documentation page promises. When the upstream changes, add a dated entry
 instead of rewriting history.
 
+## The frontend of Home Assistant
+
+Used by the page (ADR-0006) to write numbers and times as the user set them, and
+to tell a lost connection from an error of the server.
+
+- **Read:** 2027-01-01 in the built code of `home-assistant-frontend` 20260930.5
+  (the package `hass_frontend` installed with the test requirements), files
+  `frontend_latest/app.*.js`, `core.*.js` and the chunk with `formatNumber`.
+- **`hass.locale.number_format`** is one of `language`, `system`, `comma_decimal`,
+  `decimal_comma`, `quote_decimal`, `space_comma`, `none`. Numbers are formatted
+  with `Intl.NumberFormat` and these locales: `comma_decimal` `["en-US", "en"]`,
+  `decimal_comma` `["de", "es", "it"]`, `space_comma` `["fr", "sv", "cs"]`,
+  `quote_decimal` `["de-CH"]`, `system` `undefined` (the browser), otherwise the
+  language. `none` is `"en-US"` with `useGrouping: false`.
+- **`hass.locale.time_format`** is one of `language`, `system`, `12`, `24`. `12`
+  means AM/PM, `24` not; for `language` and `system` the frontend formats
+  `new Date("January 1, 2023 22:00:00")` with `toLocaleString` (the language, or
+  `undefined` for `system`) and uses AM/PM when the result contains `10`. Times are
+  then written with `hourCycle` `h12` or `h23`.
+- **A lost connection** (for example a restart) rejects every command still open
+  with `{type: "result", success: false, error: {code: 3, message: "Connection
+  lost"}}` (home-assistant-js-websocket, `_handleClose`). A command sent while
+  disconnected is rejected with the number `3`. An error of the server rejects with
+  its `error` object, `{code, message}`.
+
 ## Google Family Link through HAFamilyLink
 
 Used by the tablet adapter (ADR-0005). Google has no public API for this.

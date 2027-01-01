@@ -626,6 +626,9 @@ async def ws_release(
     except ReleaseRefused as err:
         connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
         return
+    finally:
+        # Also after a failure: the tablet may show more time all the same.
+        _announce(hass)
     connection.send_result(msg["id"], result)
 
 
@@ -642,11 +645,22 @@ async def ws_stop_tablet(
     if (store := _parent_store(hass, connection, msg)) is None:
         return
     try:
-        await async_stop_tablet(hass, store, connection.user.id, msg["child"])
+        result = await async_stop_tablet(
+            hass, store, connection.user.id, msg["child"]
+        )
     except ReleaseRefused as err:
         connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
         return
-    connection.send_result(msg["id"])
+    _announce(hass)
+    connection.send_result(msg["id"], result)
+
+
+@callback
+def _announce(hass: HomeAssistant) -> None:
+    """Send the view to open pages now. A tablet changes without a booking,
+    so no store listener does it, and the next minute would show old values."""
+    if (current := _loaded_store(hass)) is not None:
+        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, current)
 
 
 async def _async_set_lock(
@@ -664,10 +678,7 @@ async def _async_set_lock(
     except ReleaseRefused as err:
         connection.send_error(msg["id"], err.reason, _REFUSED[err.reason])
         return
-    # No booking tells open pages about it, so the new state is sent here
-    # rather than with the next minute.
-    if (current := _loaded_store(hass)) is not None:
-        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, current)
+    _announce(hass)
     connection.send_result(msg["id"], result)
 
 

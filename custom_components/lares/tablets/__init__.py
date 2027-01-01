@@ -108,8 +108,13 @@ class TabletAdapter(Protocol):
         that reading; raises ``TabletError`` otherwise. Never books anything.
         """
 
-    async def async_stop(self, hass: HomeAssistant, device_id: str) -> None:
-        """End all time given; raises ``TabletError`` when refused."""
+    async def async_stop(self, hass: HomeAssistant, device_id: str) -> bool:
+        """End all time given; raises ``TabletError`` when refused.
+
+        True once the tablet reports that no time given runs any more, False
+        when it did not say so within a short wait: the stop was accepted,
+        but nobody may claim that it has arrived.
+        """
 
     async def async_set_locked(
         self, hass: HomeAssistant, device_id: str, locked: bool
