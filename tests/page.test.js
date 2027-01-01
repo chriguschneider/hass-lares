@@ -207,14 +207,14 @@ describe('texts', () => {
 });
 
 describe('the design of the family', () => {
-  // design.css of repo-standard at 6ae30dc, as the owner approved it. A new
+  // design.css of repo-standard at 8cbc018, as the owner approved it. A new
   // version is copied in whole, with this hash and the first line changed.
-  const DESIGN_SHA256 = '7ff8ef404120c8be257e37c5b27453b7518d75d2914359d59ce60f5834dc0520';
+  const DESIGN_SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
 
   it('goes in unchanged', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(DESIGN_SHA256);
     expect(read(`${FRONTEND}/design.js`).split('\n')[0]).toMatch(
-      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit 6ae30dc/,
+      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit 8cbc018/,
     );
   });
 
@@ -301,10 +301,11 @@ describe('style', () => {
   it('leaves to design.js what it does: height, [hidden], the slider, the busy mark, centring', () => {
     // :host(.page) .frame is as high as the window (docs/upstream.md), and
     // .frame keeps head and content in the middle, at most 1240 px wide.
-    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: 100dvh; \}/);
+    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: calc\(var\(--screen\) - var\(--safe-area-inset-top, 0px\) - var\(--safe-area-inset-bottom, 0px\)\); \}/);
     expect(DESIGN).toMatch(/--page-width, 1240px/);
     expect(STYLE).not.toMatch(/:host/);
     expect(STYLE).not.toMatch(/\b(100dvh|100vh)\b/);
+    expect(STYLE).not.toMatch(/safe-area-inset/);
     expect(STYLE).not.toMatch(/height:\s*100%/);
     expect(STYLE).not.toMatch(/\[hidden\]/);
     expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track/);
@@ -328,10 +329,10 @@ describe('style', () => {
     expect(tab).not.toMatch(/overflow-wrap:\s*anywhere/);
     expect(tab).not.toMatch(/word-break:\s*break-all/);
     expect(STYLE).not.toMatch(/text-transform:\s*uppercase/);
-    expect(DESIGN).toMatch(/\.tabs button \{[^}]*white-space: nowrap/);
+    expect(DESIGN).toMatch(/\.tabs :is\(button, a\) \{[^}]*white-space: nowrap/);
     // On a narrow screen the four tabs share the width equally: 80 px each
     // at 320 px, 12 px type, about 7 px a letter at most.
-    expect(DESIGN).toMatch(/\.narrow \.tabs button \{ flex: 1; min-width: 0;[^}]*font-size: 12px/);
+    expect(DESIGN).toMatch(/\.narrow \.tabs :is\(button, a\) \{ flex: 1; min-width: 0;[^}]*font-size: 12px/);
     for (const texts of Object.values(TEXTS)) {
       for (const name of Object.values(texts.tabs)) expect(name.length * 7, name).toBeLessThanOrEqual(320 / TABS.length);
     }
@@ -347,8 +348,9 @@ describe('style', () => {
   it('is as high as the window, not as its content', () => {
     // Seen in a browser: ha-panel-custom has no height, so 100% let the whole
     // document scroll, and the bar of a phone lay below the content.
-    expect(DESIGN).toMatch(/:host\(\.page\) \{ display: block; \}/);
-    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: 100dvh; \}/);
+    expect(DESIGN).toMatch(/:host\(\.page\) \{ display: block; --screen: 100vh; \}/);
+    expect(DESIGN).toMatch(/--screen: 100dvh/);
+    expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: calc\(var\(--screen\) - /);
     expect(read(`${FRONTEND}/lares-page.js`)).toMatch(/this\.classList\.add\('page'\)/);
   });
 
@@ -1065,12 +1067,10 @@ describe('today: the view in a page', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(answer().textContent).toBe('');
     expect(answer().hidden).toBe(false);
-    // design.js shows an empty answer without a margin, and style.js hides
-    // none but the one of Rules.
-    expect(DESIGN).toMatch(/\.answer:empty \{ margin: 0; \}/);
-    expect([...STYLE.matchAll(/([^}]*)\.answer:empty\s*{\s*display:\s*none;/g)].map((m) => m[1].trim())).toEqual([
-      expect.stringMatching(/\.rules >$/),
-    ]);
+    // design.css takes an empty answer out of the flow; style.js hides none,
+    // so the room beside the balance comes from the grid.
+    expect(DESIGN).toMatch(/\.answer:empty \{ position: absolute; margin: 0; \}/);
+    expect(STYLE).not.toMatch(/\.answer:empty/);
 
     // An error stays until the next press, above the buttons (#62).
     buttons(today).find(isGive).click();
@@ -1432,6 +1432,8 @@ describe('today: the view in a page', () => {
       /@container child \(max-width: \d+px\)\s*{\s*\.amount\s*{\s*grid-template-areas:\s*"balance \. steps" "answer answer answer";/,
     );
     expect(STYLE).toMatch(/\.amount > \.answer\s*{[^}]*min-height:\s*1\.3em;/);
+    // An empty answer is out of the flow: the line below the balance is a row of the grid.
+    expect(STYLE).toMatch(/grid-template-areas:\s*"balance \. steps" "answer answer answer";\s*grid-template-rows:\s*auto 1\.3em;/);
     // The answer is still the one element between balance and − and +.
     expect(amountOf(mount(parentView()), 'Alex').children.map((el) => el.className)).toEqual(['balance', 'answer', 'steps']);
   });

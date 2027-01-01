@@ -112,7 +112,8 @@ export const STYLE = `
 }
 /* The balance at the left, the answer to − and + beside it, the two buttons
    together at the right. The answer has its place even when empty, so
-   nothing moves when it comes or goes; an error stands above the buttons
+   nothing moves when it comes or goes (an empty answer is out of the flow
+   in design.css, so the room comes from the grid); an error stands above the buttons
    instead (page-today.js). A number and its word never break. */
 .amount {
   display: grid;
@@ -148,6 +149,7 @@ export const STYLE = `
 @container child (max-width: 259px) {
   .amount {
     grid-template-areas: "balance . steps" "answer answer answer";
+    grid-template-rows: auto 1.3em;
   }
 }
 .steps .symbol {
@@ -528,9 +530,5 @@ export const STYLE = `
 .rules > .actions,
 .rules > .answer {
   margin-top: 0;
-}
-/* In the grid of the view an empty answer would still add a gap. */
-.rules > .answer:empty {
-  display: none;
 }
 `;
