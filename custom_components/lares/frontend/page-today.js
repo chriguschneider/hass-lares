@@ -154,6 +154,12 @@ export function formatMoney(amount, currency, locale) {
   return currency ? `${number} ${currency}` : number;
 }
 
+/** The amount without its currency, for beside the symbol of cash. */
+export function moneyNumber(amount, locale) {
+  const value = Math.round(amount * 100) / 100;
+  return numberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
 function formatList(names, locale) {
   try {
     return new Intl.ListFormat(asLocale(locale).language, { type: 'conjunction' }).format(names);
@@ -451,9 +457,21 @@ export function todayModel(view, state, texts, locale, since = null) {
       },
       timeLeft: fact('timeLeft'),
       bar: cardBar(child),
-      lines: [fact('screenTime'), fact('bedtime')]
-        .filter(Boolean)
-        .map((f) => fill(t.fact, { label: f.label, value: f.value })),
+      // The one line at the bottom of the card: bedtime, then screen time.
+      // Without a tablet there are none, not empty ones.
+      extras: [
+        ['bedtime', 'weather-night'],
+        ['screenTime', 'chart-bar'],
+      ]
+        .map(([key, name]) => ({ key, symbol: name, f: fact(key) }))
+        .filter((e) => e.f)
+        .map(({ key, symbol: name, f }) => ({
+          key,
+          symbol: name,
+          label: f.label,
+          value: f.value,
+          title: fill(t.fact, { label: f.label, value: f.value }),
+        })),
       locked: child.tablet?.locked === true ? t.locked : null,
       // The button that was pressed turns while its command runs.
       pressed: parent ? (state.busy?.[child.id] ?? null) : null,
@@ -464,8 +482,7 @@ export function todayModel(view, state, texts, locale, since = null) {
             // Stopping needs no Nuces and no use: it is there while time runs.
             stop: timeRunning(child)
               ? {
-                  text: t.stop,
-                  working: t.working.stop,
+                  symbol: 'stop',
                   label: fill(t.stopLabel, { name: child.name }),
                   disabled: busy,
                 }
@@ -474,8 +491,6 @@ export function todayModel(view, state, texts, locale, since = null) {
               ? {
                   kind: lock,
                   symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
-                  text: t[lock],
-                  working: t.working[lock],
                   label: fill(t[`${lock}Label`], { name: child.name }),
                   // Locking ends the running bonus for good (docs/upstream.md),
                   // so the parent reads it before the tap, not after.
@@ -524,7 +539,8 @@ export function spendModel(child, nux, rules, state, texts, locale) {
     const minutes = formatMinutes(worth * (nux.minutes ?? 0), texts);
     uses.push({
       use: 'release',
-      text: fill(t.useTablet, { minutes }),
+      symbol: 'tablet',
+      text: minutes,
       label: fill(t.useTabletLabel, { minutes, name }),
       working: t.working.release,
       off: empty || tabletOff,
@@ -534,7 +550,9 @@ export function spendModel(child, nux, rules, state, texts, locale) {
     const money = formatMoney(worth * (nux.money ?? 0), nux.currency, locale);
     uses.push({
       use: 'pay_out',
-      text: fill(t.usePocketMoney, { money }),
+      symbol: 'cash',
+      // The currency is in the label, and in the question before paying.
+      text: moneyNumber(worth * (nux.money ?? 0), locale),
       label: fill(t.usePocketMoneyLabel, { money, name }),
       working: t.working.pay_out,
       off: empty,
@@ -569,6 +587,8 @@ export function spendModel(child, nux, rules, state, texts, locale) {
       min: empty ? 0 : 1,
       max,
       value: nuces,
+      // Seen: the hazelnut and the number; read: valueText, the whole words.
+      number: numberFormat(locale).format(nuces),
       valueText: nucesText(nuces, texts),
       fill: empty ? 0 : sliderFill(nuces, 1, max),
       disabled: busy || empty,
@@ -973,10 +993,7 @@ export class TodayView {
     name.id = `child-${id}`;
     el.setAttribute('aria-labelledby', name.id);
     who.append(person, name);
-    const locked = element('span', 'small locked');
-    const lockedText = element('span');
-    locked.append(symbol('lock'), lockedText);
-    top.append(who, locked);
+    top.append(who);
 
     // The balance at the left, − and + together at the right, and between
     // them the answer to those two: always there, so nothing moves when it
@@ -995,49 +1012,65 @@ export class TodayView {
     steps.append(take, give);
     amount.append(balance, answer, steps);
 
-    const left = element('div', 'left');
-    const leftLine = element('p', 'line');
-    // The symbol says what the line is about; screen readers get the word.
+    // The line of the tablet (.dev): what it has left, whether it is locked,
+    // and the round buttons for it. The symbol says what the line is about;
+    // screen readers get the word.
+    const left = element('div', 'dev');
+    const leftLine = element('div', 'line dev-line');
     const leftMark = element('span', 'what');
     leftMark.setAttribute('role', 'img');
     leftMark.append(symbol('tablet'));
-    const leftValue = element('span');
-    leftLine.append(leftMark, leftValue);
+    const leftValue = element('span', 'time');
+    // Never by colour alone: the lock and the word.
+    const locked = element('span', 'small locked');
+    const lockedText = element('span');
+    locked.append(symbol('lock'), lockedText);
+    const controls = element('span', 'dev-buttons');
+    leftLine.append(leftMark, leftValue, locked, controls);
     const bar = element('div', 'bar');
     bar.setAttribute('aria-hidden', 'true');
     const share = element('i');
     bar.append(share);
     left.append(leftLine, bar);
-    const lines = element('div', 'lines');
 
     // The answer to Stop, Lock and Unlock, and an error after − or +: above
-    // the buttons at the bottom, in place of the note of Lock.
+    // the line of facts, in place of the note of Lock.
     const status = answerLine();
-    const controls = element('div', 'actions');
     const card = {
       el, person, name, locked, lockedText, amount, answer, steps, take, give, number, unit,
-      left, leftMark, leftValue, bar, share, lines, controls, status, lockKind: null,
+      left, leftMark, leftValue, bar, share, controls, status, lockKind: null,
     };
     this._buildSpend(card, id);
-    card.stop = button('button', () => this._run('stop', id, 0));
-    card.stopWords = wordsIn(card.stop);
+    card.stop = button('button round-only', () => this._run('stop', id, 0));
+    card.stop.append(symbol('stop'));
     // Sends what the button said when it was drawn: lock or unlock, no toggle.
-    card.lock = button('button', () => {
+    card.lock = button('button round-only', () => {
       if (card.lockKind) this._run(card.lockKind, id, 0);
     });
     card.lockSymbol = element('span', 'what');
     card.lock.append(card.lockSymbol);
-    card.lockWords = wordsIn(card.lock);
     controls.append(card.stop, card.lock);
-    // Above the buttons, in the free part of the box: the buttons stay level
-    // with those of the boxes beside it (style.js). An answer takes the place
-    // of the note.
+    // In the free part of the box, so the line of facts stays at the bottom,
+    // level with those of the boxes beside it (style.js). An answer takes the
+    // place of the note.
     card.lockNote = element('p', 'small lock-note');
     card.lockNote.id = `lock-note-${id}`;
     card.lockNote.hidden = true;
     const said = element('div', 'said');
     said.append(card.lockNote, status);
-    el.append(top, amount, card.spend, left, lines, said, controls);
+    // Bedtime, then screen time: a symbol and the value, the word as a label.
+    card.facts = element('div', 'facts');
+    card.factEls = {};
+    for (const key of ['bedtime', 'screenTime']) {
+      const fact = element('span', 'fact');
+      const mark = element('span', 'what');
+      mark.setAttribute('role', 'img');
+      const value = element('span');
+      fact.append(mark, value);
+      card.factEls[key] = { fact, mark, value, symbol: null };
+      card.facts.append(fact);
+    }
+    el.append(top, amount, card.spend, left, said, card.facts);
     return card;
   }
 
@@ -1045,15 +1078,20 @@ export class TodayView {
   // paying out in their place, and the answer right below them.
   _buildSpend(card, id) {
     card.spend = element('div', 'spend');
-    const row = element('div', 'slider');
-    card.sliderLabel = element('label');
+    const row = element('div', 'slider line1');
+    // Not seen: the hazelnut and the number say it; the slider is named by
+    // its aria-label and read by its aria-valuetext.
+    card.sliderLabel = element('label', 'sr');
     card.sliderLabel.htmlFor = `nuces-${id}`;
     card.slider = element('input');
     card.slider.type = 'range';
     card.slider.id = `nuces-${id}`;
     card.slider.step = '1';
-    card.sliderValue = element('output', 'value');
+    card.sliderValue = element('output', 'nut');
     card.sliderValue.htmlFor = card.slider.id;
+    card.sliderValue.setAttribute('aria-hidden', 'true');
+    card.sliderNumber = element('span');
+    card.sliderValue.append(symbol('hazelnut'), card.sliderNumber);
     card.slider.addEventListener('input', () => {
       this._state = slidState(this._state, id, Number(card.slider.value));
       this._render();
@@ -1063,11 +1101,16 @@ export class TodayView {
 
     card.note = element('p', 'small');
     card.note.id = `use-note-${id}`;
-    card.uses = element('div', 'actions');
+    // Two buttons beside each other, equally wide.
+    card.uses = element('div', 'pair');
     card.useButtons = {};
     card.useWords = {};
+    card.useMarks = {};
     for (const use of ['release', 'pay_out']) {
       card.useButtons[use] = button('button', () => this._use(id, use));
+      card.useMarks[use] = element('span', 'what');
+      card.useMarks[use].append(symbol(use === 'release' ? 'tablet' : 'cash'));
+      card.useButtons[use].append(card.useMarks[use]);
       card.useWords[use] = wordsIn(card.useButtons[use]);
       card.uses.append(card.useButtons[use]);
     }
@@ -1110,20 +1153,24 @@ export class TodayView {
     card.left.hidden = !model.timeLeft;
     if (model.timeLeft) {
       card.leftMark.setAttribute('aria-label', model.timeLeft.label);
+      card.leftMark.title = model.timeLeft.label;
       card.leftValue.textContent = model.timeLeft.value;
     }
     card.bar.hidden = model.bar === null;
     if (model.bar !== null) card.share.style.setProperty('width', `${Math.round(model.bar * 100)}%`);
-    const key = model.lines.join('\n');
-    if (key !== card.linesKey) {
-      card.linesKey = key;
-      card.lines.replaceChildren(
-        ...model.lines.map((text) => {
-          const line = element('p', 'small');
-          line.textContent = text;
-          return line;
-        }),
-      );
+    // No tablet: no line of facts at all.
+    card.facts.hidden = !model.extras.length;
+    for (const [key, parts] of Object.entries(card.factEls)) {
+      const spec = model.extras.find((e) => e.key === key);
+      parts.fact.hidden = !spec;
+      if (!spec) continue;
+      if (parts.symbol !== spec.symbol) {
+        parts.symbol = spec.symbol;
+        parts.mark.replaceChildren(symbol(spec.symbol));
+      }
+      parts.mark.setAttribute('aria-label', spec.label);
+      parts.fact.title = spec.title;
+      parts.value.textContent = spec.value;
     }
     showAnswer(card.answer, model.answer);
     showAnswer(card.status, model.status);
@@ -1134,6 +1181,7 @@ export class TodayView {
     card.steps.hidden = !controls;
     card.answer.hidden = !controls;
     card.controls.hidden = !controls || (!controls.stop && !controls.lock);
+    // The buttons are round and have no words: the answer line says what runs.
     const note = model.status?.text ? null : (controls?.lock?.note ?? null);
     card.lockNote.hidden = !note;
     card.lockNote.textContent = note ?? '';
@@ -1149,8 +1197,8 @@ export class TodayView {
     const stop = controls.stop;
     card.stop.hidden = !stop;
     if (stop) {
-      showWords(card.stopWords, stop.text, stop.working, model.pressed === 'stop');
       card.stop.setAttribute('aria-label', stop.label);
+      card.stop.title = stop.label;
       setOff(card.stop, stop.disabled);
       setBusy(card.stop, model.pressed === 'stop');
     }
@@ -1158,8 +1206,8 @@ export class TodayView {
     card.lock.hidden = !lock;
     if (lock) {
       if (lock.kind !== card.lockKind) card.lockSymbol.replaceChildren(symbol(lock.symbol));
-      showWords(card.lockWords, lock.text, lock.working, model.pressed === lock.kind);
       card.lock.setAttribute('aria-label', lock.label);
+      card.lock.title = lock.label;
       setOff(card.lock, lock.disabled);
       setBusy(card.lock, model.pressed === lock.kind);
     }
@@ -1179,7 +1227,7 @@ export class TodayView {
     card.slider.setAttribute('aria-valuetext', slider.valueText);
     // The track left of the thumb in the accent colour (design.js).
     card.slider.style.setProperty('--filled', `${slider.fill}%`);
-    card.sliderValue.textContent = slider.valueText;
+    card.sliderNumber.textContent = slider.number;
     card.note.hidden = !spend.note;
     card.note.textContent = spend.note ?? '';
 
@@ -1190,6 +1238,7 @@ export class TodayView {
       el.className = spec.main ? 'button main' : 'button';
       showWords(card.useWords[use], spec.text, spec.working, pressed === use);
       el.setAttribute('aria-label', spec.label);
+      el.title = spec.label;
       setOff(el, spec.disabled);
       // A button that is off for a reason reads the note that gives it.
       el.setAttribute('aria-describedby', spec.explained && spend.note ? card.note.id : '');
