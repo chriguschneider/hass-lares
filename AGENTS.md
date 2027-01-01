@@ -135,7 +135,7 @@ by Google Family Link through another integration, and only if that is there),
 the parents, Lares only keeps count. Sibling repo and model for the page:
 [hass-bright-side](https://github.com/chriguschneider/hass-bright-side).
 
-### Repo structure (target)
+### Repo structure
 
 ```
 custom_components/lares/
@@ -144,6 +144,8 @@ custom_components/lares/
 ├── store.py             # keeps the ledger on disk, daily Nuces at midnight
 ├── access.py            # who is a parent, who sees what (ADR-0004)
 ├── actions.py           # actions for parents
+├── services.yaml        # fields of the actions
+├── rules.py             # what a Nux is worth, the uses, the daily limit
 ├── page.py              # the page in the sidebar and its commands (ADR-0006)
 ├── tablets/             # interface, and family_link.py behind it (ADR-0005)
 ├── config_flow.py       # parents, children, options
@@ -152,7 +154,11 @@ custom_components/lares/
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
 │   ├── lares-page.js    # the page: plain ES modules, no build step
-│   └── design.js        # design.css of the family, unchanged
+│   ├── page-today.js, page-activity.js, page-rules.js, page-setup.js
+│   ├── lares-icons.js   # icon set of the sidebar entry
+│   ├── design.js        # design.css of the family, unchanged
+│   ├── style.js, symbols.js, texts.js
+│   └── icon.svg
 ├── brand/               # icon.png, icon@2x.png
 ├── strings.json / translations/
 └── manifest.json
@@ -161,9 +167,6 @@ tests/                   # pytest (+ HA harness) and vitest (*.test.js)
 package.json             # frontend tests only (vitest), nothing is shipped
 docs/adr/                # decisions
 ```
-
-The tree above is the plan; ledger, store, access, actions, config flow,
-sensor and an empty page with its four tabs exist. Issues fill in the rest.
 
 ### Non-negotiables from the ADRs
 

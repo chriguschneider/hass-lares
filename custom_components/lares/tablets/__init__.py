@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-# Tests (and later slices) put a fake adapter here; see ``get_adapter``.
+# Tests put a fake adapter here; see ``get_adapter``.
 DATA_ADAPTER = "lares_tablet_adapter"
 
 
