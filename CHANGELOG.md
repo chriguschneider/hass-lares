@@ -9,127 +9,78 @@ release notes.
 
 ## [Unreleased]
 
+The first version of Lares: Nuces for the family, an account per child that
+parents fill and that is spent on tablet time or pocket money.
+
 ### Added
 
-- The tab Setup, for parents only: the areas *Children*, *Tablets* and
-  *Who may book?* with how many children and connected tablets there are and
-  the names of the parents, each row leading administrators to the settings;
-  beside them the Family Link connection with the time of the last value.
-  Other users do not see the tab. A connection without a value for 15
-  minutes is named as a problem there and under *Needs you* on Today.
-  *Requires restart.*
-- Icon: a winking python guards a hazelnut.
+- An account of Nuces per child that survives a restart, with a *Balance*
+  sensor in whole Nuces on a device of their own. The daily Nuces arrive at
+  local midnight; days on which Home Assistant was off are made up at the next
+  start. Removing a child removes their account and its history. *Requires
+  restart.*
 - Setup asks who the parents are (at least one Home Assistant user; being an
   administrator is not enough). Children are added under Lares in Devices &
-  services, each with a name, an optional Home Assistant user and Nuces per
-  day (6 by default). Renaming a child keeps their account. *Requires
-  restart.*
-- Every child has an account that survives a restart, and a *Balance* sensor
-  in whole Nuces on a device of their own. The daily Nuces arrive at local
-  midnight; days on which Home Assistant was off are made up at the next
-  start. Removing a child removes their account and its history.
+  services, each with a name, an optional Home Assistant user, an optional
+  tablet and Nuces per day (6 by default). Renaming a child keeps their
+  account. *Requires restart.*
+- Three actions for parents: `lares.give`, `lares.take` and `lares.pay_out`.
+  Only a parent gets through; a child, an administrator who is not a parent and
+  a call without a user are refused and change nothing. Paying out more than is
+  in the account is refused; a payout books the money (0.25 per Nux) and
+  returns it. Every change is recorded with who made it, and bookings can be
+  neither edited nor deleted. *Requires restart.*
+- A page of its own in the sidebar, *Lares* at `/lares`, in the look shared by
+  the Home Assistant extensions of this family, with the tabs Today, Activity,
+  Rules and Setup, each with its own address. English and German, light and
+  dark themes, usable on a phone from 320 px and with the keyboard. Shown by
+  default; the option *Page in the sidebar* hides it without a restart.
   *Requires restart.*
-- Three actions for parents: `lares.give`, `lares.take` and `lares.pay_out`,
-  each with the child's device and a number of whole Nuces. Only a parent
-  gets through; a child, an administrator who is not a parent and a call
-  without a user are refused and change nothing. Paying out more than is in
-  the account is refused with a readable message; a payout books the money
-  (0.25 per Nux) and returns it. Every change is recorded with who made it.
+- The tab *Today*: how things are, and a box per child with the balance, the
+  time left on the tablet, screen time today, bedtime and whether it is locked,
+  refreshed every minute. Parents get − and +, a slider to spend Nuces as
+  tablet minutes or pocket money, and *Stop tablet*. Children and everybody
+  else see the boxes without any control. A problem with the Family Link
+  connection shows under *Needs you*. *Requires restart.*
+- The tab *Activity*: the bookings grouped by day with who made them, filtered
+  by child, and the week with what came in and what it went to. A child sees
+  only their own bookings, and only parents see names. For children with a
+  tablet it also shows the apps used today; Lares neither stores nor logs
+  anything about them. *Requires restart.*
+- The tab *Rules*, for parents: what a Nux is worth in tablet minutes (at least
+  3) and in pocket money, the uses tablet time and pocket money on or off, the
+  most tablet time a child can be given a day, and the Nuces per day of every
+  child. A new value applies to later bookings; balances and past bookings stay
+  as they are. Everybody else sees the rules without a way to change them.
   *Requires restart.*
-- A page of its own in the sidebar, *Lares* at `/lares`, in the look shared
-  by the Home Assistant extensions of this family: the colour icon and the
-  name at the top, the tabs Today, Activity, Rules and Setup with a symbol
-  each, on a phone as a bar at the bottom. Every tab has its own address, so
-  the back button, a reload and a bookmark land on the same tab.
-  English and German, light and dark themes, usable on a phone from 320 px
-  and with the keyboard. Shown by default; the option *Page in the sidebar*
-  hides it without a restart. Dashboards do not load it. *Requires restart.*
-- The tab *Today*: a status field on how things are, with how many tablets
-  are on (*One tablet is on, 20 min left*; with several, when the first ends)
-  and who has no Nuces left; for parents *Needs you* when a tablet gives no values;
-  then a box per child with the balance as the big number and, with a
-  tablet, a line on the time in words (*20 of 30 min left, until 17:30*,
-  what is left of the daily limit, *No time released*, or *unknown*, with a
-  bar that stays empty while no time runs), screen time today, bedtime and whether it is
-  locked, refreshed every minute. When updates stop, the page says since
-  when. Parents get − and + at the right of the balance, whose answer stands
-  beside the balance and goes away after 4 seconds, *Use* and *Lock* or
-  *Unlock* at the bottom of every box, with the answer to *Lock* and an
-  error after − or + right above them (an error stays until the next
-  press), and one slider up to the balance with a button per use that says
-  what it is worth: tablet minutes, or pocket money (asked once before it is
-  booked), plus *Stop tablet* while time is running, also with both uses
-  off. Buttons wrap onto a second line rather than break a word. On a phone the slider opens
-  right below the chosen child. Beside the slider, or below it on a phone,
-  *This week* for all children together: Nuces received, for the tablet and
-  as pocket money. A button turns while its command runs. The
-  chosen child and the slider stay when you come back to the page. Children
-  and everybody else see the boxes without any control. *Requires restart.*
-- The tab *Activity*: chips to filter by child (*All* first), the bookings
-  grouped by day (*Today*, *Yesterday*, then the date, each a title of the
-  box), each with the letter of the child, what it was for, the time, who
-  made it and the amount (*+1*, *−2*); the first 20, then *Show older
-  bookings*. The daily Nuces of a day come once for every child. Beside
-  them, or above them when the page is narrower than about 760 px (a phone,
-  or beside an open sidebar), the week with its days below the title and a
-  row per child: the name and the Nuces spent, a bar in the colour of the
-  child below them, and below that what came in
-  and what it went to, summed from the bookings; the week begins on the day your
-  settings or language say. A child sees only their own bookings, and only
-  parents see names; a parent who no longer exists shows as *former user*.
-  Bookings can be neither edited nor deleted. *Requires restart.*
-- *Activity* also shows the apps a child used today, for children with a
-  tablet: the five most used with a bar and their minutes, the others after
-  *Show all*, and the apps that Family Link always allows folded away with
-  their sum behind a line with an arrow. Where the tablet does not say, the page says so instead of
-  showing 0 minutes. A child sees only their own apps. Lares neither stores
-  nor logs anything about apps. *Requires restart.*
-- A child can be given a tablet in their settings, chosen from the devices of
-  the Family Link integration (familylink). Optional: without that
-  integration no tablet is offered and everything else works as before, and
-  one tablet belongs to one child. *Requires restart.*
-- Two more actions for parents: `lares.release` spends Nuces as time on the
-  child's tablet (5 minutes for a Nux), `lares.stop_tablet` ends all time on
-  it and gives no Nuces back. A release books the Nuces only once the tablet
-  shows more time left than before, and otherwise books nothing and says why
-  (also for a locked tablet, which gets no time); a second release for the same child waits for the first. Not yet confirmed
-  on a real tablet that adding time leaves a tablet in use alone. *Requires
+- The tab *Setup*, for parents only: the children, tablets and parents, and
+  the Family Link connection with the time of its last value. *Requires
   restart.*
-- Parents lock and unlock a child's tablet: with the actions
-  `lares.lock_tablet` and `lares.unlock_tablet`, and with *Lock* or *Unlock*
-  on the child's box in *Today*. The button follows the lock Family Link
-  reports, not whether time is left, and is not there while the lock state is
-  unknown. The page shows the change as under way until the tablet reports it,
-  and says after 90 seconds if it is not confirmed. Neither changes the
-  account. Locking ends the tablet time that is running, and unlocking does
-  not bring it back; while time runs, the box says so before *Lock* is
-  pressed, and the Nuces stay booked. Unlocking never opens more than the
-  lock had closed: Lares sets the tablet's daily limit again right after the
-  unlock, and locks it again (and says so) if that does not work. Unlocking
-  is refused during bedtime and while the daily limit is unknown.
+- A tablet for a child, chosen from the devices of the Family Link integration
+  (HAFamilyLink, checked with 2.11.0). Optional: without that integration no
+  tablet is offered and everything else works, and one tablet belongs to one
+  child. *Requires restart.*
+- `lares.release` spends Nuces as time on the child's tablet (5 minutes for a
+  Nux at the start) and books them only once the tablet shows more time left
+  than before; otherwise it books nothing and says why, for a locked tablet,
+  unknown time left, a use that is off or a release beyond the daily limit.
+  Adding time is a new bonus over the one that runs. Checked on one real
+  tablet with its screen off. *Requires restart.*
+- `lares.stop_tablet` ends all time on the tablet and gives no Nuces back.
   *Requires restart.*
-- The tab *Rules*: parents set what a Nux is worth in tablet minutes (at
-  least 3) and in pocket money, switch the uses tablet time and pocket money
-  on or off, set the most tablet time a child can be given a day, and the
-  Nuces per day of every child, with what each child would have after 30 days
-  of saving everything. A new value applies to later bookings; balances and
-  past bookings stay as they are, and new Nuces per day come from the next
-  midnight. On a wide screen in two columns, one row per child with its
-  field. A release beyond the limit of the day is refused and says how
-  much is left; the limit counts what was released today, and stopping early
-  gives nothing back. A use that is off has no button on *Today* and is
-  refused by the actions too. Everybody else sees the rules without a way to
-  change them. *Requires restart.*
+- Parents lock and unlock a child's tablet, with `lares.lock_tablet` and
+  `lares.unlock_tablet` and with *Lock* or *Unlock* on the child's box.
+  Locking ends the tablet time that is running and the Nuces stay booked.
+  Unlocking puts the daily limit of today back and is refused during bedtime
+  and while the daily limit is unknown. *Requires restart.*
+- Release, stop, lock and unlock on one tablet take turns, and open pages learn
+  about the result. *Requires restart.*
+- Icon: a winking python guards a hazelnut.
 
-### Removed
+### Under the hood
 
-- The *update interval* option: Lares fetches nothing. *Requires restart.*
-
-### Fixed
-
-- The page is no longer too high on phones with a notch: it leaves the room
-  free that Home Assistant keeps at the top and the bottom. *Requires
-  restart.*
+- Tests for the integration (pytest) and for the page (vitest), and ADRs for
+  every decision.
 
 ## [v0.0.1] — 2027-01-01
 
@@ -138,5 +89,5 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.0.1...HEAD
-[v0.0.1]: https://github.com/chriguschneider/hass-lares/releases/tag/v0.0.1
+[Unreleased]: https://github.com/chriguschneider/hass-lares/commits/master
+[v0.0.1]: https://github.com/chriguschneider/hass-lares/commits/master

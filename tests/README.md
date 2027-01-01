@@ -8,9 +8,13 @@ ruff check custom_components tests
 pytest -q
 ```
 
+The page has its own tests (vitest, Node, no browser): `npm ci` once, then
+`npm run check` (syntax of every module) and `npm test`.
+
 Integration tests use `pytest-homeassistant-custom-component` (`hass`
 fixture). Every test that sets up an entry requests `mock_upstream`
-(`tests/conftest.py`), so the suite never touches the network.
+(`tests/conftest.py`), which keeps the suite off the network should an adapter
+ever call out; Lares itself calls nothing.
 
 ## No fixtures of data
 

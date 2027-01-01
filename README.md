@@ -27,90 +27,89 @@
 
 ## What it does
 
-> [!WARNING]
-> **Nothing to use yet.** This repo holds the plan and an empty skeleton. There
-> is no release, and installing it gives you nothing.
-
-The plan: every child has an account of **Nuces**. (One is a Nux. Roman children
-played with them, as with marbles.) Some arrive every day, parents give or take
-some, and they are spent on what the family agreed on:
+Every child has an account of **Nuces**. (One is a Nux. Roman children played
+with them, as with marbles.) Some arrive every day at midnight, parents give or
+take some, and they are spent on what the family agreed on:
 
 - **Tablet time**, 5 minutes for a Nux, released through Google Family Link
-- **Pocket money**, 0.25 for a Nux, which the parents hand over
+- **Pocket money**, 0.25 for a Nux, which the parents hand over. Lares only
+  keeps count.
 
-A page in the sidebar of Home Assistant shows how every child is doing today, what
-happened and who did it, and has the rules in one place. Parents can change
-things there. Children can look, and Home Assistant itself refuses the rest.
+These are the values at the start; parents change them on the tab Rules.
 
-How it is meant to work, and why, is in the [decisions](docs/adr/). What is open
-is in the [issues](https://github.com/chriguschneider/hass-lares/issues).
+A page in the sidebar of Home Assistant, *Lares* at `/lares`, has four tabs:
+
+- **Today**: each child's balance and time left, and for parents the buttons
+  to give, take, spend, stop and lock.
+- **Activity**: every booking with who made it, the week, and the apps used today.
+- **Rules**: what a Nux is worth, which uses are on, the most tablet time a
+  day, and the Nuces per day.
+- **Setup**: for parents only, children, tablets, parents and the Family Link
+  connection.
+
+Only parents change something, and Home Assistant itself refuses everybody
+else. A child sees only their own account. Every change is a booking with the
+user who made it; bookings are never edited or deleted. How it works, and why,
+is in the [decisions](docs/adr/).
 
 ## Installation
 
-For later. There is no release yet.
-
-### HACS (recommended)
+Install it with HACS:
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
    `https://github.com/chriguschneider/hass-lares` as type *Integration*.
-2. Download **Lares** and restart Home Assistant.
+2. Download **Lares** and restart Home Assistant. To try a beta, open Lares in
+   HACS, choose *Redownload* and pick the version.
 3. Settings → Devices & services → **Add integration** → *Lares*.
 
-### Manual
+It needs the Home Assistant version named in `hacs.json`. For tablets it needs
+the integration [HAFamilyLink](https://github.com/noiwid/HAFamilyLink), checked
+with 2.11.0. Without it everything but the tablets works.
 
-Copy `custom_components/lares/` into your Home Assistant
-`config/custom_components/` folder and restart.
+Removing the integration deletes all accounts and bookings.
 
 ## Configuration
 
-Comes with the first release: who the parents are, which children there are, and,
-if you use it, which tablet belongs to whom.
+- **Parents**: the Home Assistant users who may change things (an
+  administrator alone is not enough), chosen in setup and in the options.
+- **Children**: added under Lares in Devices & services, each with a name, an
+  optional user, an optional tablet and Nuces per day (6 by default).
+- **Rules**: on the tab Rules.
+- **Page in the sidebar**: an option, on by default.
 
-### Actions for parents
+## Actions for parents
 
 | Action | What it does |
 |---|---|
 | `lares.give` | Adds Nuces to a child's account. |
 | `lares.take` | Takes Nuces away; the balance may go below 0. |
-| `lares.pay_out` | Spends Nuces as pocket money at 0.25 per Nux and returns the amount (`nuces`, `money`, `value`, `balance`). Refused if the account holds less. Lares only keeps count; the parents hand over the money. |
+| `lares.pay_out` | Spends Nuces as pocket money and returns the amount. Refused if the account holds less. |
+| `lares.release` | Spends Nuces as time on the child's tablet and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
+| `lares.stop_tablet` | Ends all time given on the tablet today. No Nuces come back. |
+| `lares.lock_tablet` | Locks the tablet. **This ends the running time; the Nuces stay booked.** |
+| `lares.unlock_tablet` | Unlocks the tablet and puts the daily limit of today back. Refused during bedtime. |
 
-Each takes the `device_id` of the child (the device Lares created for them) and
-`nuces`, a whole number of 1 or more. Only the parents chosen in the options get
-through. A child, an administrator who is not a parent, and a call without a
-user (an automation, for instance) are refused and nothing changes. Every call
-is a booking with the user who made it.
+Each takes the `device_id` of the child and, except stop, lock and unlock,
+`nuces`, a whole number of 1 or more. A child, an administrator who is not a
+parent, and a call without a user are refused and nothing changes. The tablet
+actions need a tablet chosen for the child and Family Link; lock and unlock
+change neither the account nor the time given.
 
-| Action | What it does |
-|---|---|
-| `lares.release` | Spends Nuces as time on the child's tablet, 5 minutes for a Nux, and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
-| `lares.stop_tablet` | Ends all time given on the child's tablet today. The account stays as it is: no Nuces come back. |
-| `lares.lock_tablet` | Locks the child's tablet. Nothing happens when it is locked already. |
-| `lares.unlock_tablet` | Unlocks the child's tablet. Nothing happens when it is not locked. |
+A release books the Nuces only once the tablet shows more time left than before.
+It books nothing and says why when:
 
-All of them need a tablet chosen for the child and the Family Link integration,
-and all are for parents only, like the others. Locking and unlocking change
-neither the account nor the time given. They follow the lock Family Link
-reports, not whether the tablet is off (it is off too when the time is used up
-or at bedtime); while the lock state is not known they change nothing. Each
-returns once the tablet reports the new state, or says after 90 seconds that
-it is not confirmed. A release first gives the time and
-books the Nuces only once the tablet shows more time left than before. It books
-nothing and says why when the tablet is locked, when the time left is not
-known, when Google refuses (for whatever reason), or when no more time shows
-within 90 seconds (the time may still arrive then; the
-mistake is in favour of the child). While a release for a child is under way, a
-second one for the same child is refused.
+- the tablet is locked;
+- the tablet has neither a daily limit nor a bonus, so no time left is known;
+- the use is switched off in the rules;
+- the release is beyond the daily limit of the rules;
+- Google refuses, or no more time shows within 90 seconds.
 
-> [!IMPORTANT]
-> **Not confirmed on a real tablet yet.** Lares adds time as a new bonus on top
-> of the one that runs, so that the tablet is not interrupted. That this really
-> leaves a tablet in use alone, and that the time left afterwards is the one
-> intended, has not been checked on a real device
-> ([ADR-0005](docs/adr/0005-tablets-through-family-link.md), *Not proven
-> yet*). Do not rely on it yet.
+Lares adds time as a new bonus on top of the one that runs, so that a tablet
+in use is not interrupted. Checked on one real tablet, its screen was off. Not
+checked is what the screen shows at the moment time is added.
 
-What to know already: the view of a child is tidy, not secret. Whoever can sign in
-to your Home Assistant can read the state of every sensor.
+The view of a child is tidy, not secret: whoever can sign in to your Home
+Assistant can read every sensor.
 
 ## AI-assisted development
 

@@ -137,3 +137,11 @@ Open pages are told after each of them, also after a failure. An unlock is
 refused with `bedtime_unknown` when the tablet has the sensor
 `device_next_restriction` and it does not say whether it is bedtime. Decided
 by: owner (#71).
+
+## Amendment 2027-01-01 (#68)
+
+**The values measured on a real tablet are enough.** Nobody has to watch the
+screen before the first household moves to Lares; "Not proven yet" above no
+longer blocks a release or a move. What stays unchecked is what the screen shows
+at the moment time is added, and the README says so. The original text stays.
+Decided by: owner (#18).

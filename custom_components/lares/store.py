@@ -2,7 +2,7 @@
 
 Balances and bookings are written together to one ``Store``. A booking is on
 disk before ``async_book`` returns, so a restart right after the answer loses
-nothing. Listeners (the sensors, later the page) are told after every change.
+nothing. Listeners (the sensors and the open pages) are told after every change.
 """
 
 from __future__ import annotations
