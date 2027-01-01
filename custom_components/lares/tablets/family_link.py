@@ -12,9 +12,9 @@ composing an entity ID, so a renamed entity still works.
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timedelta
 
-import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -24,13 +24,13 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import (
     NO_MORE_TIME,
+    TABLET_LOCKED,
     TABLET_REFUSED,
     TIME_LEFT_UNKNOWN,
     UNKNOWN,
@@ -38,6 +38,8 @@ from . import (
     TabletError,
     TabletReading,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 FAMILY_LINK_DOMAIN = "familylink"
 
@@ -231,10 +233,11 @@ class FamilyLinkAdapter:
                 {ATTR_ENTITY_ID: entity_ids},
                 blocking=True,
             )
-        except (HomeAssistantError, vol.Invalid):
+        except Exception as err:  # noqa: BLE001 - a foreign action
             # Unavailable for a few seconds is normal (upstream.md); the
-            # wait below decides, not one failed refresh.
-            pass
+            # wait below decides, not one failed refresh. A cancelled task is
+            # no Exception and passes. Only the type is logged: no IDs, no names.
+            _LOGGER.debug("Refreshing a tablet failed: %s", type(err).__name__)
 
     async def _async_call(
         self, hass: HomeAssistant, device_id: str, service: str, data: dict
@@ -249,7 +252,10 @@ class FamilyLinkAdapter:
                 {ATTR_ENTITY_ID: switch.entity_id, **data},
                 blocking=True,
             )
-        except (HomeAssistantError, vol.Invalid) as err:
+        except Exception as err:  # noqa: BLE001 - a foreign action
+            # Whatever the other integration raises is a refusal for the
+            # parent; a cancelled task is no Exception and passes.
+            _LOGGER.warning("%s was refused: %s", service, type(err).__name__)
             raise TabletError(TABLET_REFUSED) from err
 
     async def async_add_time(
@@ -258,7 +264,12 @@ class FamilyLinkAdapter:
         # 1. Fresh values. Without a known time left the new bonus could be
         #    shorter than the one that runs.
         await self._async_refresh(hass, device_id)
-        before = self.read(hass, device_id).time_left
+        reading = self.read(hass, device_id)
+        # A locked tablet gets no time; an unknown lock state does not stop
+        # a release.
+        if reading.locked is True:
+            raise TabletError(TABLET_LOCKED)
+        before = reading.time_left
         if before is None:
             raise TabletError(TIME_LEFT_UNKNOWN)
         # 2. A new bonus over everything left plus the new minutes: a bonus

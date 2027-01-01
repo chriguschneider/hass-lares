@@ -88,8 +88,9 @@ is a booking with the user who made it.
 Both need a tablet chosen for the child and the Family Link integration, and
 both are for parents only, like the others. A release first gives the time and
 books the Nuces only once the tablet shows more time left than before. It books
-nothing and says why when the time left is not known, when Google refuses, or
-when no more time shows within 90 seconds (the time may still arrive then; the
+nothing and says why when the tablet is locked, when the time left is not
+known, when Google refuses (for whatever reason), or when no more time shows
+within 90 seconds (the time may still arrive then; the
 mistake is in favour of the child). While a release for a child is under way, a
 second one for the same child is refused.
 

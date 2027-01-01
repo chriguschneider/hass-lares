@@ -181,6 +181,9 @@
     "tablet_refused": {
       "message": "Das Tablet hat es nicht angenommen. Nichts wurde gebucht."
     },
+    "tablet_locked": {
+      "message": "Das Tablet ist gesperrt, darum wurde keine Zeit freigegeben. Nichts wurde gebucht."
+    },
     "no_more_time": {
       "message": "Das Tablet zeigte nach 90 Sekunden nicht mehr Zeit. Nichts wurde gebucht; die Zeit kann noch ankommen."
     },

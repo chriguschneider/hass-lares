@@ -305,6 +305,7 @@ _REFUSED = {
     "time_left_unknown": "The tablet does not say how much time is left",
     "tablet_refused": "The tablet did not accept it",
     "no_more_time": "The tablet showed no more time after 90 seconds",
+    "tablet_locked": "The tablet is locked",
     "time_given_not_booked": "The time was given, but the Nuces were not booked",
 }
 

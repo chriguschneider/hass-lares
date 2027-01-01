@@ -7,6 +7,7 @@ child, not an administrator who is no parent, not a call without a user.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
@@ -46,6 +47,11 @@ ATTR_NUCES = "nuces"
 NO_TABLET = "no_tablet"
 RELEASE_RUNNING = "release_running"
 NOT_BOOKED = "time_given_not_booked"
+
+# After the time has arrived the booking goes to the store loaded *now*: a
+# settings change reloads the entry while Google works. Wait this long for it.
+STORE_WAIT = 10.0
+STORE_POLL = 0.5
 
 # Children with a release under way, for this Home Assistant run: not in the
 # store, because an entry reload must not forget one that still waits.
@@ -96,6 +102,19 @@ def _child_id(hass: HomeAssistant, store: LaresStore, device_id: str) -> str:
             if domain == DOMAIN and identifier in store.family.children:
                 return identifier
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_child")
+
+
+async def _current_store(hass: HomeAssistant) -> LaresStore | None:
+    """The store that is loaded now, waiting a few seconds for a reload."""
+    deadline = hass.loop.time() + STORE_WAIT
+    while True:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if entries:
+            return entries[0].runtime_data
+        remaining = deadline - hass.loop.time()
+        if remaining <= 0:
+            return None
+        await asyncio.sleep(min(STORE_POLL, remaining))
 
 
 async def async_book_use(
@@ -161,6 +180,11 @@ async def async_release(
             reading = await get_adapter(hass).async_add_time(hass, tablet, minutes)
         except TabletError as err:
             raise ReleaseRefused(err.reason) from err
+        # Not the store from before the wait: a reload may have replaced it,
+        # and a booking in the old one would be overwritten by the new one.
+        store = await _current_store(hass)
+        if store is None or child_id not in store.family.children:
+            raise ReleaseRefused(NOT_BOOKED)
         try:
             await store.async_book(
                 child_id, -nuces, KIND_TABLET, user=user, value=NUX_TABLET_MINUTES

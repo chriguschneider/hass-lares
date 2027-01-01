@@ -50,6 +50,7 @@ UNKNOWN = TabletReading()
 TIME_LEFT_UNKNOWN = "time_left_unknown"
 TABLET_REFUSED = "tablet_refused"
 NO_MORE_TIME = "no_more_time"
+TABLET_LOCKED = "tablet_locked"
 
 
 class TabletError(Exception):

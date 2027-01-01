@@ -43,8 +43,8 @@ release notes.
 - Two more actions for parents: `lares.release` spends Nuces as time on the
   child's tablet (5 minutes for a Nux), `lares.stop_tablet` ends all time on
   it and gives no Nuces back. A release books the Nuces only once the tablet
-  shows more time left than before, and otherwise books nothing and says why;
-  a second release for the same child waits for the first. Not yet confirmed
+  shows more time left than before, and otherwise books nothing and says why
+  (also for a locked tablet, which gets no time); a second release for the same child waits for the first. Not yet confirmed
   on a real tablet that adding time leaves a tablet in use alone. *Requires
   restart.*
 

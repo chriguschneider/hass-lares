@@ -34,6 +34,7 @@ from custom_components.lares.const import (
 from custom_components.lares.store import LaresStore
 from custom_components.lares.tablets import (
     NO_MORE_TIME,
+    TABLET_LOCKED,
     TABLET_REFUSED,
     TIME_LEFT_UNKNOWN,
     TabletReading,
@@ -163,7 +164,9 @@ async def test_a_parent_releases_on_the_page(
     assert tablets.added == [("tab-alex", 15)]
 
 
-@pytest.mark.parametrize("reason", [TIME_LEFT_UNKNOWN, TABLET_REFUSED, NO_MORE_TIME])
+@pytest.mark.parametrize(
+    "reason", [TIME_LEFT_UNKNOWN, TABLET_REFUSED, NO_MORE_TIME, TABLET_LOCKED]
+)
 async def test_a_failed_release_books_nothing_and_says_why(
     hass: HomeAssistant,
     store: LaresStore,
@@ -283,6 +286,55 @@ async def test_nuces_spent_while_google_works_are_not_booked_twice(
     assert err.value.translation_key == "time_given_not_booked"
     # The time stays, the account does not go below 0 for it.
     assert store.ledger.balance("alex") == 0
+    assert _tablet_bookings(store) == []
+
+
+async def test_a_reload_during_a_release_keeps_the_booking(
+    hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hold = tablets.holds["tab-alex"] = asyncio.Event()
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _until_added(tablets, "tab-alex")
+
+    # A setting changed while Google works: a new store takes over.
+    # No async_block_till_done here: it would wait for the release itself.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    new_store: LaresStore = entry.runtime_data
+    assert new_store is not store
+
+    hold.set()
+    response = await release
+
+    assert response["balance"] == 8
+    assert new_store.ledger.balance("alex") == 8
+    assert len(_tablet_bookings(new_store)) == 1
+    # Not lost when the next reload loads from disk.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.ledger.balance("alex") == 8
+
+
+async def test_no_store_after_the_wait_is_time_given_not_booked(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("custom_components.lares.actions.STORE_WAIT", 0.05)
+    monkeypatch.setattr("custom_components.lares.actions.STORE_POLL", 0.01)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hold = tablets.holds["tab-alex"] = asyncio.Event()
+    release = hass.async_create_task(_action(hass, "release", users.robin, nuces=2))
+    await _until_added(tablets, "tab-alex")
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hold.set()
+
+    with pytest.raises(ServiceValidationError) as err:
+        await release
+    assert err.value.translation_key == "time_given_not_booked"
     assert _tablet_bookings(store) == []
 
 

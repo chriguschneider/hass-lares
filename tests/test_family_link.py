@@ -22,6 +22,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lares.tablets import (
     NO_MORE_TIME,
+    TABLET_LOCKED,
     TABLET_REFUSED,
     TIME_LEFT_UNKNOWN,
     UNKNOWN,
@@ -481,6 +482,72 @@ async def test_no_more_time_than_before_is_no_success(
     assert err.value.reason == NO_MORE_TIME
     assert len(google.bonuses) == 1
     assert google.resets == []
+
+
+async def test_any_error_of_google_is_a_refusal(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device)
+
+    async def broken(call: ServiceCall) -> None:
+        raise ValueError("not what the client expected")
+
+    hass.services.async_register(FAMILY_LINK_DOMAIN, "add_time_bonus", broken)
+    hass.services.async_register(FAMILY_LINK_DOMAIN, "reset_bonus", broken)
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+    assert err.value.reason == TABLET_REFUSED
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_stop(hass, device.id)
+    assert err.value.reason == TABLET_REFUSED
+    assert google.resets == []
+
+
+async def test_a_broken_refresh_does_not_stop_a_release(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="20")
+
+    async def broken(call: ServiceCall) -> None:
+        raise ValueError("not what the client expected")
+
+    hass.services.async_register("homeassistant", "update_entity", broken)
+
+    reading = await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+    assert reading.time_left == 30
+    assert len(google.bonuses) == 1
+
+
+async def test_a_locked_tablet_gets_no_time(
+    hass: HomeAssistant, family_link_entry, fast
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="20")
+    _switch(hass, family_link_entry, device, state="off", locked=True)
+
+    with pytest.raises(TabletError) as err:
+        await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert err.value.reason == TABLET_LOCKED
+    assert google.bonuses == []
+    assert google.resets == []
+
+
+@pytest.mark.parametrize("locked", [False, None])
+async def test_a_tablet_not_known_to_be_locked_gets_time(
+    hass: HomeAssistant, family_link_entry, fast, locked
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    google = _google(hass, family_link_entry, device, time_left="20")
+    _switch(hass, family_link_entry, device, locked=locked)
+
+    reading = await FamilyLinkAdapter().async_add_time(hass, device.id, 10)
+
+    assert reading.time_left == 30
+    assert len(google.bonuses) == 1
 
 
 def test_waits_the_full_90_seconds() -> None:

@@ -181,6 +181,9 @@
     "tablet_refused": {
       "message": "The tablet did not accept it. Nothing was booked."
     },
+    "tablet_locked": {
+      "message": "The tablet is locked, so no time was given. Nothing was booked."
+    },
     "no_more_time": {
       "message": "The tablet showed no more time after 90 seconds. Nothing was booked; the time may still arrive."
     },
