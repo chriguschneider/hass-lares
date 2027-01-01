@@ -1,8 +1,13 @@
-"""The page in the sidebar (ADR-0006).
+"""The page in the sidebar (ADR-0006) and its websocket commands (ADR-0004).
 
 Registered with ``panel_custom`` on every setup and removed on every unload,
 so the page comes and goes with the entry and its option without a restart.
 Dashboards do not load it: nothing is added with ``add_extra_js_url``.
+
+The commands are registered once per Home Assistant run, not per entry: a
+changed parent or child reloads the entry, and an open page must get the new
+view instead of losing its subscription. The server decides what a user sees;
+no user ID leaves it, only the names of parents, and only to a parent.
 """
 
 from __future__ import annotations
@@ -10,14 +15,35 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
+from typing import Any
 
-from homeassistant.components import frontend, panel_custom
+import voluptuous as vol
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 
-from .const import DOMAIN
+from .actions import (
+    SERVICE_GIVE,
+    SERVICE_PAY_OUT,
+    SERVICE_TAKE,
+    async_book_use,
+    whole_nuces,
+)
+from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
+from .ledger import NotEnoughNuces
+from .store import LaresStore
 
 _LOGGER = logging.getLogger(__name__)
+
+# Sent with the store after every change and after setup, with None when the
+# entry is unloaded.
+SIGNAL_FAMILY_CHANGED = f"{DOMAIN}_family_changed"
+ERR_NOT_LOADED = "not_loaded"
+ERR_NOT_ENOUGH_NUCES = "not_enough_nuces"
 
 PAGE_URL_PATH = DOMAIN
 PAGE_ELEMENT = "lares-page"
@@ -84,3 +110,174 @@ async def async_register_page(hass: HomeAssistant) -> bool:
 def async_unregister_page(hass: HomeAssistant) -> None:
     """Remove the page. Only called when it was ours."""
     frontend.async_remove_panel(hass, PAGE_URL_PATH, warn_if_unknown=False)
+
+
+# -- commands ---------------------------------------------------------------
+
+
+@callback
+def async_setup_commands(hass: HomeAssistant) -> None:
+    """Register the commands of the page, once per Home Assistant run."""
+    websocket_api.async_register_command(hass, ws_family)
+    websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_book)
+
+
+@callback
+def async_announce_store(hass: HomeAssistant, store: LaresStore) -> CALLBACK_TYPE:
+    """Tell open pages about this store now and after every change.
+
+    Returns the callback for unload, which also tells them it is gone.
+    """
+    remove = store.async_add_listener(
+        lambda: async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, store)
+    )
+    async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, store)
+
+    @callback
+    def unload() -> None:
+        remove()
+        async_dispatcher_send(hass, SIGNAL_FAMILY_CHANGED, None)
+
+    return unload
+
+
+def _loaded_store(hass: HomeAssistant) -> LaresStore | None:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    return entries[0].runtime_data if entries else None
+
+
+async def async_family_view(
+    hass: HomeAssistant, store: LaresStore, user_id: str
+) -> dict[str, Any]:
+    """What this user sees: children, the worth of a Nux, whether a parent.
+
+    The colour of a child is its place in the whole family, so a child sees
+    itself in the same colour as its parents see it.
+    """
+    family = store.family
+    colours = {child_id: index for index, child_id in enumerate(family.children)}
+    parent = family.is_parent(user_id)
+    view: dict[str, Any] = {
+        "parent": parent,
+        "children": [
+            {
+                "id": child.child_id,
+                "name": child.name,
+                "balance": store.ledger.balance(child.child_id),
+                "color": colours[child.child_id],
+            }
+            for child in family.visible_children(user_id)
+        ],
+        "nux": {
+            "minutes": NUX_TABLET_MINUTES,
+            "money": NUX_MONEY_VALUE,
+            "currency": hass.config.currency,
+        },
+    }
+    if parent:
+        names = []
+        for parent_id in sorted(family.parents):
+            user = await hass.auth.async_get_user(parent_id)
+            if user is not None and user.name:
+                names.append(user.name)
+        view["parents"] = sorted(names)
+    return view
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/family"})
+@websocket_api.async_response
+async def ws_family(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The view of the user who asks."""
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    connection.send_result(
+        msg["id"], await async_family_view(hass, store, connection.user.id)
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@callback
+def ws_subscribe(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The view now and after every change; ``None`` while Lares is not loaded.
+
+    The view is worked out again for every change, so somebody who stops
+    being a parent or a child gets the new one with the next message.
+    """
+    msg_id = msg["id"]
+    user_id = connection.user.id
+    # Only the newest change is sent: a slower older one must not overwrite it.
+    state = {"latest": 0, "open": True}
+
+    async def send(store: LaresStore | None, number: int) -> None:
+        view = None if store is None else await async_family_view(hass, store, user_id)
+        if state["open"] and number == state["latest"]:
+            connection.send_message(websocket_api.event_message(msg_id, view))
+
+    @callback
+    def changed(store: LaresStore | None) -> None:
+        state["latest"] += 1
+        hass.async_create_task(send(store, state["latest"]), eager_start=True)
+
+    remove = async_dispatcher_connect(hass, SIGNAL_FAMILY_CHANGED, changed)
+
+    @callback
+    def unsubscribe() -> None:
+        state["open"] = False
+        remove()
+
+    connection.subscriptions[msg_id] = unsubscribe
+    connection.send_result(msg_id)
+    changed(_loaded_store(hass))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/book",
+        vol.Required("child"): str,
+        vol.Required("use"): vol.In([SERVICE_GIVE, SERVICE_TAKE, SERVICE_PAY_OUT]),
+        vol.Required("nuces"): whole_nuces,
+    }
+)
+@websocket_api.async_response
+async def ws_book(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Give, take or pay out, for parents only (ADR-0004)."""
+    store = _loaded_store(hass)
+    user_id = connection.user.id
+    # Before anything else; without a loaded entry nobody is a parent.
+    if store is None or not store.family.is_parent(user_id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can book"
+        )
+        return
+    child_id = msg["child"]
+    if child_id not in store.family.children:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
+        return
+    try:
+        result = await async_book_use(
+            store, user_id, child_id, msg["use"], msg["nuces"]
+        )
+    except NotEnoughNuces:
+        connection.send_error(
+            msg["id"],
+            ERR_NOT_ENOUGH_NUCES,
+            f"{msg['nuces']} Nuces needed, but only "
+            f"{max(store.ledger.balance(child_id), 0)} there",
+        )
+        return
+    connection.send_result(msg["id"], result)

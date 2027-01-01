@@ -24,3 +24,6 @@ DEFAULT_NUCES_PER_DAY = 6
 # Money a Nux is worth, in the currency of Home Assistant (ADR-0003). Not an
 # option yet: changing it is a later issue and will replace this constant.
 NUX_MONEY_VALUE = 0.25
+# Tablet minutes a Nux is worth, the default of ADR-0003. Not an option yet
+# either.
+NUX_TABLET_MINUTES = 5
