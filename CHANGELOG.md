@@ -22,6 +22,12 @@ release notes.
   each slider keeps its number until a booking. Without Nuces the buttons stay
   in place, switched off. The box *This week* is gone from Today; the week is
   still on Activity. Requires restart.
+- The cards of Today say the same with fewer words and more symbols: the
+  slider ends in a hazelnut and a number, the two use buttons stand beside
+  each other with a tablet or cash symbol and their value, and *locked*, Stop
+  and Lock sit in the line of the tablet as round buttons. Bedtime and screen
+  time are one line at the bottom of the card. Screen readers and a tooltip
+  still get the full words. Requires restart.
 
 ## [v0.1.0-beta.1] — 2027-01-01
 

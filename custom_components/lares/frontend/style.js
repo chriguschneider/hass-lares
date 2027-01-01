@@ -69,13 +69,13 @@ export const STYLE = `
   flex-direction: column;
   container: child / inline-size;
 }
-.child > .lines {
-  margin-bottom: 12px;
+.kid {
+  gap: 4px;
 }
 /* The note of Lock, or in its place the answer to Stop, Lock and Unlock or
    an error after − and +, takes its room from the free part of the box,
-   right above the buttons, so they stay level with those of the boxes beside
-   it. The buttons may wrap onto a second line rather than break a word. */
+   right above the line of facts, so that stays level with those of the boxes
+   beside it. */
 .child > .said {
   margin-top: auto;
 }
@@ -83,9 +83,58 @@ export const STYLE = `
 .said > .answer:not(:empty) {
   margin: 0 0 var(--s2);
 }
-.child > .actions {
-  margin-top: 0;
+/* One line at the bottom: bedtime and screen time, a symbol and a value. */
+.facts {
+  display: flex;
+  justify-content: space-between;
   flex-wrap: wrap;
+  gap: var(--s2);
+  padding-top: 12px;
+  margin-top: var(--s2);
+  border-top: 1px solid var(--divider-color);
+}
+.child > .said + .facts {
+  margin-top: 0;
+}
+.fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--secondary-text-color);
+  white-space: nowrap;
+}
+.fact .symbol {
+  width: 18px;
+  height: 18px;
+}
+/* The tablet: its time, whether it is locked, and the round buttons for it.
+   The line wraps before anything is wider than the box. */
+.dev {
+  display: grid;
+  gap: var(--s1);
+  border-top: 1px solid var(--divider-color);
+  padding-top: 6px;
+  margin-bottom: var(--s2);
+}
+.dev .bar {
+  margin: 4px 0 8px;
+}
+.dev-line {
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+.dev-line > .time {
+  flex: 1 1 0;
+  min-width: 8ch;
+}
+.dev-buttons {
+  display: inline-flex;
+  gap: var(--s2);
+}
+.dev-buttons .symbol {
+  width: 24px;
+  height: 24px;
 }
 .who {
   display: flex;
@@ -190,18 +239,48 @@ export const STYLE = `
 .spend > .answer {
   margin-top: 0;
 }
-.slider {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--s1) 12px;
+.line1 {
+  display: flex;
   align-items: center;
+  gap: 8px;
+  min-height: 44px;
 }
-.slider label {
-  grid-column: 1 / -1;
+.slider {
+  min-width: 0;
+}
+.slider input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* The hazelnut and the number, room for three digits. */
+.nut {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 46px;
+  justify-content: flex-end;
   font-weight: 600;
-}
-.slider .value {
   white-space: nowrap;
+}
+.nut .symbol {
+  width: 20px;
+  height: 20px;
+}
+/* The two uses beside each other, equally wide. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pair .button {
+  min-width: 0;
+  justify-content: center;
+  gap: var(--s1);
+  white-space: nowrap;
+}
+.pair .button .symbol {
+  width: 20px;
+  height: 20px;
 }
 /* The buttons of every box, and Save of Rules, are as wide as their words. */
 .rules > .actions .button,
