@@ -17,6 +17,11 @@ export const STYLE = `
 .design {
   height: 100%;
   overflow-x: hidden;
+  color-scheme: light;
+}
+/* The slider, scroll bars and fields of the browser follow the theme too. */
+.design.dark {
+  color-scheme: dark;
 }
 [hidden] {
   display: none !important;
@@ -24,8 +29,10 @@ export const STYLE = `
 .brand .menu {
   color: inherit;
 }
+/* Content begins at the left edge of the head, also on a very wide screen:
+   no centring, the width ends at max-width of design.js. */
 .content {
-  margin: 0 auto;
+  margin: 0;
 }
 .content:focus-visible {
   outline-offset: -2px;
@@ -59,12 +66,13 @@ export const STYLE = `
   display: block;
 }
 
-/* Today: three children beside each other on a wide screen. */
+/* Today: three children beside each other on a wide screen, the boxes of a
+   row equally high and their buttons at the bottom. */
 .kids {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s3);
-  align-items: start;
+  align-items: stretch;
 }
 .kids > .use {
   grid-column: 1 / -1;
@@ -74,7 +82,15 @@ export const STYLE = `
   gap: 12px;
 }
 .child {
+  display: flex;
+  flex-direction: column;
   overflow-wrap: anywhere;
+}
+.child > .lines {
+  margin-bottom: 12px;
+}
+.child > .actions {
+  margin-top: auto;
 }
 /* The chosen child: a stronger line, and aria-pressed on its Use button. */
 .child[data-chosen='true'] {
@@ -96,10 +112,13 @@ export const STYLE = `
   width: 16px;
   height: 16px;
 }
+/* The balance at the left, the answer to − and + beside it, the two buttons
+   together at the right. The answer has its place even when empty, so
+   nothing moves when it comes or goes. */
 .amount {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: var(--s2);
   margin: var(--s2) 0;
 }
@@ -109,6 +128,22 @@ export const STYLE = `
   gap: var(--s1);
   min-width: 0;
 }
+.amount > .answer {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.amount > .answer:empty {
+  display: block;
+}
+.steps {
+  display: flex;
+  gap: var(--s2);
+}
+.steps .symbol {
+  width: 24px;
+  height: 24px;
+}
 .left {
   display: grid;
   gap: var(--s1);
@@ -116,9 +151,15 @@ export const STYLE = `
 }
 .line {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 var(--s2);
+  align-items: center;
+  gap: var(--s2);
+}
+.what {
+  display: inline-flex;
+  color: var(--secondary-text-color);
+}
+.button .what {
+  color: inherit;
 }
 .lines {
   display: grid;
@@ -135,11 +176,58 @@ export const STYLE = `
   grid-column: 1 / -1;
   font-weight: 600;
 }
+/* A track of its own, the same in light and dark: --soft-strong, the part
+   left of the thumb in --accent (--fill, set by page-today.js), a thumb of
+   24 px on a slider 44 px high to grab. */
 .slider input {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   min-width: 0;
   min-height: var(--tap);
-  accent-color: var(--accent);
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.slider input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--soft-strong) var(--fill, 0%));
+}
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.slider input::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--soft-strong);
+}
+.slider input::-moz-range-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.slider input::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* On a wide screen the box to use Nuces is no wider than it needs, and its
+   buttons are as wide as their words. */
+.design:not(.narrow) .view > .use {
+  max-width: 560px;
+}
+.use .actions .button {
+  flex: 0 1 auto;
 }
 .confirm {
   display: grid;
@@ -166,8 +254,8 @@ export const STYLE = `
   animation: turn 1s linear infinite;
 }
 /* A round button has room for the turning mark only. */
-.button.round-only[data-busy='true'] {
-  font-size: 0;
+.button.round-only[data-busy='true'] .symbol {
+  display: none;
 }
 /* The answer to a button, right below it. */
 .answer {
@@ -202,7 +290,27 @@ export const STYLE = `
   gap: 12px;
 }
 
-/* Activity. */
+/* Activity: the chips over the full width, the bookings in two thirds and
+   the week with the apps in one third; one below the other on a narrow
+   screen, where the week comes first (page-activity.js). */
+.activity {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+}
+.activity > :not(.bookings):not(.side) {
+  grid-column: 1 / -1;
+}
+.narrow .activity {
+  grid-template-columns: minmax(0, 1fr);
+}
+.side {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.narrow .side {
+  gap: 12px;
+}
 .box > h2 {
   margin-bottom: var(--s2);
 }
@@ -210,32 +318,55 @@ export const STYLE = `
   flex: none;
   max-width: 50%;
 }
-.row .amounts {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  text-align: right;
+.day + .day {
+  margin-top: var(--s3);
 }
-.amounts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.day-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--secondary-text-color);
 }
-.dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--person);
+.day-title + .row {
+  border-top: 0;
+}
+.booking time {
+  display: block;
 }
 .groups {
   display: grid;
   gap: var(--s4);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.group {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+.group > .top {
+  margin-bottom: 0;
 }
 .group h3 {
   font-size: 15px;
-  margin-top: var(--s2);
+}
+.measure {
+  display: grid;
+  gap: 2px;
+}
+.measure .line {
+  justify-content: space-between;
+}
+.measure .text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group > .more {
+  justify-self: start;
+}
+.allowed summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
 }
 .problem-box strong {
   display: block;

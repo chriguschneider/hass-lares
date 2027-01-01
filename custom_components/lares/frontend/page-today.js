@@ -171,20 +171,33 @@ export function errorText(code, texts, values = {}) {
   return fill(Object.hasOwn(texts.errors, code) ? texts.errors[code] : texts.errors.other, values);
 }
 
+/**
+ * The line of the time in words: what runs and until when, the rest of the
+ * daily limit, no time, or unknown. Never 0 for unknown.
+ */
+export function timeLeftText(tablet, texts, locale) {
+  const t = texts.today;
+  const minutes = tablet?.time_left;
+  if (minutes === null || minutes === undefined) return t.unknown;
+  if (!tablet.ends_at) return minutes > 0 ? fill(t.leftOfLimit, { left: formatMinutes(minutes, texts) }) : t.noTime;
+  const time = formatClock(tablet.ends_at, locale);
+  const length = Number(tablet.length);
+  // "20 of 30 min": both as plain minutes, so the two numbers compare.
+  if (time && length > 0) {
+    return fill(t.leftOfUntil, { left: Math.max(0, Math.round(minutes)), length: Math.round(length), time });
+  }
+  const left = formatMinutes(minutes, texts);
+  return time ? fill(t.leftUntil, { left, time }) : fill(t.left, { left });
+}
+
 /** Label and value for each line of a card. Without a tablet, no tablet lines. */
 export function cardFacts(child, texts, locale) {
   const t = texts.today;
   const facts = [{ key: 'balance', label: t.balance, value: nucesText(child.balance, texts) }];
   const tablet = child.tablet;
   if (!tablet) return facts;
-  const left = formatMinutes(tablet.time_left, texts);
-  const until = timeRunning(child) ? formatClock(tablet.ends_at, locale) : null;
   facts.push(
-    {
-      key: 'timeLeft',
-      label: t.timeLeft,
-      value: until ? fill(t.timeLeftUntil, { left, time: until }) : left,
-    },
+    { key: 'timeLeft', label: t.timeLeft, value: timeLeftText(tablet, texts, locale) },
     { key: 'screenTime', label: t.screenTime, value: formatMinutes(tablet.screen_time_today, texts) },
     { key: 'bedtime', label: t.bedtime, value: formatClock(tablet.bedtime, locale) ?? t.unknown },
   );
@@ -283,10 +296,37 @@ export function statusModel(children, needs, texts, locale, since) {
   return { tone: 'ok', symbol: 'check', title: t.allWell, line };
 }
 
-// Commands on a card answer on the card, those of the panel in the panel:
-// the answer shows where the button was pressed.
-const CARD_COMMANDS = ['take', 'give', 'lock', 'unlock'];
-export const placeOf = (kind) => (CARD_COMMANDS.includes(kind) ? 'card' : 'panel');
+// The answer shows where the button was pressed: − and + beside the balance,
+// lock and unlock below the buttons of the card, the rest in the panel.
+const BALANCE_COMMANDS = ['take', 'give'];
+const CARD_COMMANDS = ['lock', 'unlock'];
+export function placeOf(kind) {
+  if (BALANCE_COMMANDS.includes(kind)) return 'balance';
+  return CARD_COMMANDS.includes(kind) ? 'card' : 'panel';
+}
+
+// How long a good answer beside the balance stays; the balance itself has
+// changed already. Errors stay until the next press.
+export const ANSWER_FOR = 4000;
+
+/** Whether an answer goes away by itself after ANSWER_FOR. */
+export function fadesAway(status) {
+  return status?.place === 'balance' && status.tone === 'ok';
+}
+
+/** The state once an answer went away, unless a newer one took its place. */
+export function fadedState(state, childId, status) {
+  if (state.status?.[childId] !== status) return state;
+  const next = { ...state.status };
+  delete next[childId];
+  return { ...state, status: next };
+}
+
+/** How far the slider is filled, 0 to 100, for the track left of the thumb. */
+export function sliderFill(value, min, max) {
+  if (!(max > min)) return 100;
+  return Math.round((Math.min(Math.max(value, min), max) - min) / (max - min) * 100);
+}
 // Commands that book Nuces: when the answer is lost, nobody knows whether.
 const BOOKING_COMMANDS = ['release', 'pay_out', 'give', 'take'];
 // Uses of the slider; after one the slider starts again at 1.
@@ -345,6 +385,7 @@ export function todayModel(view, state, texts, locale, since = null) {
         label: fact('balance').value,
       },
       timeLeft: fact('timeLeft'),
+      // Only while a release runs and its length is known.
       bar: barShare(child.tablet),
       lines: [fact('screenTime'), fact('bedtime')]
         .filter(Boolean)
@@ -355,12 +396,13 @@ export function todayModel(view, state, texts, locale, since = null) {
       pressed: parent ? (state.busy?.[child.id] ?? null) : null,
       controls: parent
         ? {
-            take: { text: t.take, label: fill(t.takeLabel, { name: child.name }), disabled: busy },
-            give: { text: t.give, label: fill(t.giveLabel, { name: child.name }), disabled: busy },
+            take: { symbol: 'minus', label: fill(t.takeLabel, { name: child.name }), disabled: busy },
+            give: { symbol: 'plus', label: fill(t.giveLabel, { name: child.name }), disabled: busy },
             use: { text: t.use, label: fill(t.useLabel, { name: child.name }) },
             lock: lock
               ? {
                   kind: lock,
+                  symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
                   text: t[lock],
                   label: fill(t[`${lock}Label`], { name: child.name }),
                   disabled: busy,
@@ -368,6 +410,7 @@ export function todayModel(view, state, texts, locale, since = null) {
               : null,
           }
         : null,
+      answer: parent ? statusAt(state, child.id, 'balance') : null,
       status: parent ? statusAt(state, child.id, 'card') : null,
     };
   });
@@ -432,7 +475,15 @@ function panelModel(child, nux, rules, state, texts, locale) {
     slider:
       max < 1 || !uses.length
         ? null
-        : { label: t.slider, min: 1, max, value: nuces, valueText: nucesText(nuces, texts), disabled: busy },
+        : {
+            label: t.slider,
+            min: 1,
+            max,
+            value: nuces,
+            valueText: nucesText(nuces, texts),
+            fill: sliderFill(nuces, 1, max),
+            disabled: busy,
+          },
     note:
       max < 1
         ? fill(t.nothingToUse, { name: child.name })
@@ -524,8 +575,11 @@ export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
       return { tone: 'ok', text: fill(t.lockedDone, { name }), place };
     case 'unlock':
       return { tone: 'ok', text: fill(t.unlockedDone, { name }), place };
+    // Short, beside the balance that shows the new number already.
+    case 'take':
+      return { tone: 'ok', text: t.taken, place };
     default:
-      return { tone: 'ok', text: fill(t.booked, { name, balance: nucesText(result.balance, texts) }), place };
+      return { tone: 'ok', text: t.given, place };
   }
 }
 
@@ -556,7 +610,7 @@ export function busyStatus(kind, child, nuces, texts, locale, nux = {}) {
     case 'unlock':
       return { tone: 'busy', text: fill(t.unlocking, { name }), place };
     default:
-      return { tone: 'busy', text: fill(t.booking, { name }), place };
+      return { tone: 'busy', text: t.booking, place };
   }
 }
 
@@ -856,7 +910,8 @@ export class TodayView {
   // phone the button may sit right above the bar, and its answer below it.
   _reveal(kind, childId) {
     if (this.root.hidden) return;
-    const el = placeOf(kind) === 'card' ? this._cards.get(childId)?.status : this._panelStatus;
+    const card = this._cards.get(childId);
+    const el = { balance: card?.answer, card: card?.status, panel: this._panelStatus }[placeOf(kind)];
     if (el && !el.hidden && el.textContent) el.scrollIntoView?.({ block: 'nearest' });
   }
 
@@ -879,6 +934,12 @@ export class TodayView {
     this._render();
     // The answer may be longer than the line while it ran.
     this._reveal(kind, childId);
+    if (fadesAway(status)) {
+      setTimeout(() => {
+        this._state = fadedState(this._state, childId, status);
+        this._render();
+      }, ANSWER_FOR);
+    }
   }
 
   _render() {
@@ -991,20 +1052,31 @@ export class TodayView {
     locked.append(symbol('lock'), lockedText);
     top.append(who, locked);
 
+    // The balance at the left, − and + together at the right, and between
+    // them the answer to those two: always there, so nothing moves when it
+    // comes or goes.
     const amount = element('div', 'amount');
-    const take = button('button round-only', () => this._run('take', id, 1));
-    const give = button('button round-only', () => this._run('give', id, 1));
     const number = element('span', 'number');
     const unit = element('span', 'small');
     const balance = element('span', 'balance');
     balance.append(number, unit);
-    amount.append(take, balance, give);
+    const answer = answerLine();
+    const steps = element('span', 'steps');
+    const take = button('button round-only', () => this._run('take', id, 1));
+    const give = button('button round-only', () => this._run('give', id, 1));
+    take.append(symbol('minus'));
+    give.append(symbol('plus'));
+    steps.append(take, give);
+    amount.append(balance, answer, steps);
 
     const left = element('div', 'left');
     const leftLine = element('p', 'line');
-    const leftLabel = element('span', 'small');
-    const leftValue = element('span', 'value');
-    leftLine.append(leftLabel, leftValue);
+    // The symbol says what the line is about; screen readers get the word.
+    const leftMark = element('span', 'what');
+    leftMark.setAttribute('role', 'img');
+    leftMark.append(symbol('tablet'));
+    const leftValue = element('span');
+    leftLine.append(leftMark, leftValue);
     const bar = element('div', 'bar');
     bar.setAttribute('aria-hidden', 'true');
     const share = element('i');
@@ -1022,13 +1094,16 @@ export class TodayView {
     // Right below the buttons of the card, as in the panel.
     const status = answerLine();
     const card = {
-      el, person, name, locked, lockedText, amount, take, give, number, unit,
-      left, leftLabel, leftValue, bar, share, lines, controls, use, status, lockKind: null,
+      el, person, name, locked, lockedText, amount, answer, steps, take, give, number, unit,
+      left, leftMark, leftValue, bar, share, lines, controls, use, status, lockKind: null,
     };
     // Sends what the button said when it was drawn: lock or unlock, no toggle.
     card.lock = button('button', () => {
       if (card.lockKind) this._run(card.lockKind, id, 0);
     });
+    card.lockSymbol = element('span', 'what');
+    card.lockWord = element('span');
+    card.lock.append(card.lockSymbol, card.lockWord);
     controls.append(use, card.lock);
     el.append(top, amount, left, lines, controls, status);
     return card;
@@ -1048,7 +1123,7 @@ export class TodayView {
 
     card.left.hidden = !model.timeLeft;
     if (model.timeLeft) {
-      card.leftLabel.textContent = model.timeLeft.label;
+      card.leftMark.setAttribute('aria-label', model.timeLeft.label);
       card.leftValue.textContent = model.timeLeft.value;
     }
     card.bar.hidden = model.bar === null;
@@ -1064,29 +1139,32 @@ export class TodayView {
         }),
       );
     }
+    showAnswer(card.answer, model.answer);
     showAnswer(card.status, model.status);
 
-    card.take.hidden = !model.controls;
-    card.give.hidden = !model.controls;
+    // Without controls there is nothing to answer beside the balance either.
+    card.steps.hidden = !model.controls;
+    card.answer.hidden = !model.controls;
     card.controls.hidden = !model.controls;
     if (!model.controls) return;
     for (const key of ['take', 'give', 'use']) {
       const spec = model.controls[key];
-      card[key].textContent = spec.text;
+      if (spec.text) card[key].textContent = spec.text;
       card[key].setAttribute('aria-label', spec.label);
       setOff(card[key], spec.disabled);
       setBusy(card[key], model.pressed === key);
     }
     card.use.setAttribute('aria-pressed', String(model.chosen));
     const lock = model.controls.lock;
-    card.lockKind = lock?.kind ?? null;
     card.lock.hidden = !lock;
     if (lock) {
-      card.lock.textContent = lock.text;
+      if (lock.kind !== card.lockKind) card.lockSymbol.replaceChildren(symbol(lock.symbol));
+      card.lockWord.textContent = lock.text;
       card.lock.setAttribute('aria-label', lock.label);
       setOff(card.lock, lock.disabled);
       setBusy(card.lock, model.pressed === lock.kind);
     }
+    card.lockKind = lock?.kind ?? null;
   }
 
   _renderPanel(panel) {
@@ -1103,6 +1181,8 @@ export class TodayView {
       this._slider.value = String(panel.slider.value);
       this._slider.disabled = panel.slider.disabled;
       this._slider.setAttribute('aria-valuetext', panel.slider.valueText);
+      // The track left of the thumb in the accent colour (style.js).
+      this._slider.style.setProperty('--fill', `${panel.slider.fill}%`);
       this._sliderValue.textContent = panel.slider.valueText;
     }
     this._note.hidden = !panel.note;

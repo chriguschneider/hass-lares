@@ -1,5 +1,6 @@
-// The tab Activity (ADR-0006): chips to filter by child, the bookings as
-// rows, newest first, and below them the week and the apps of today per child.
+// The tab Activity (ADR-0006): chips to filter by child over the full width,
+// then the bookings grouped by day, and beside them the week and the apps of
+// today per child. On a narrow screen the week comes before the bookings.
 //
 // The server decides who sees what (ADR-0004): it answers `lares/bookings`
 // and `lares/week` with the children the user may see, and only a parent gets
@@ -17,6 +18,7 @@ import {
   element,
   errorCode,
   errorText,
+  formatClock,
   formatMinutes,
   formatMoney,
   letterOf,
@@ -24,8 +26,10 @@ import {
 } from './page-today.js';
 import { fill } from './texts.js';
 
-export const BOOKINGS_PAGE = 50;
+export const BOOKINGS_PAGE = 20;
 export const ALL_CHILDREN = '';
+// The apps of a child shown with a bar; the others behind Show all.
+export const TOP_APPS = 5;
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -48,6 +52,10 @@ export function firstDayOf(hass, language) {
   return 1;
 }
 
+function nucesOf(n, texts) {
+  return fill(n === 1 || n === -1 ? texts.today.nuxOne : texts.today.nuxOther, { n });
+}
+
 function signed(amount, texts) {
   const n = Math.abs(amount);
   const sign = amount < 0 ? '−' : '+';
@@ -68,6 +76,33 @@ function formatDay(iso, locale) {
   const date = new Date(y, (m || 1) - 1, d || 1);
   if (Number.isNaN(date.getTime())) return '';
   return new Intl.DateTimeFormat(asLocale(locale).language, { dateStyle: 'medium' }).format(date);
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+
+/**
+ * The calendar day of a moment where the browser is, as "2027-03-28". By the
+ * calendar, never by 24 hours: a day with a change of the clock has 23 or 25.
+ */
+export function dayKey(moment) {
+  const date = moment instanceof Date ? moment : new Date(moment);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Today, Yesterday, or the date, for the day of dayKey(). */
+export function dayTitle(key, now, texts, locale) {
+  const a = texts.activity;
+  if (key === dayKey(now)) return a.today;
+  // The day before by the calendar; the Date constructor handles the month.
+  const before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (key === dayKey(before)) return a.yesterday;
+  const [y, m, d] = key.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  if (Number.isNaN(date.getTime())) return '';
+  const options = { weekday: 'long', day: 'numeric', month: 'long' };
+  if (y !== now.getFullYear()) options.year = 'numeric';
+  return new Intl.DateTimeFormat(asLocale(locale).language, options).format(date);
 }
 
 /** Who made a booking: a name, "a parent", "former user", or nobody. */
@@ -103,78 +138,129 @@ export function useText(entry, nux, texts, locale) {
   }
 }
 
-/** One row of the list, from an entry the server sent. */
-export function bookingRow(entry, children, nux, texts, locale) {
+/**
+ * The rows of an entry the server sent, one per child: the daily Nuces of a
+ * day come as one entry for all children, and each child has its letter.
+ */
+export function bookingRows(entry, children, nux, texts, locale) {
   const names = new Map(children.map((child) => [child.id, child]));
-  return {
-    id: entry.id,
-    time: formatDateTime(entry.time, locale),
-    iso: entry.time,
-    use: useText(entry, nux, texts, locale),
-    lines: entry.lines.map((line) => {
-      const child = names.get(line.child);
-      return {
-        name: child?.name ?? texts.activity.unknownChild,
-        color: childColor(child?.color),
-        amount: signed(line.amount, texts),
-      };
-    }),
-    by: byText(entry.by, texts),
-  };
+  const use = useText(entry, nux, texts, locale);
+  const by = byText(entry.by, texts);
+  const time = formatClock(entry.time, locale) ?? '';
+  return entry.lines.map((line) => {
+    const child = names.get(line.child);
+    const name = child?.name ?? texts.activity.unknownChild;
+    return {
+      id: `${entry.id}|${line.child}`,
+      entry: entry.id,
+      name,
+      letter: letterOf(name),
+      color: childColor(child?.color),
+      use,
+      iso: entry.time,
+      full: formatDateTime(entry.time, locale),
+      time,
+      by,
+      small: by ? fill(texts.activity.timeBy, { time, by }) : time,
+      amount: signed(line.amount, texts),
+    };
+  });
 }
 
-/** The numbers of one child's week; the sum of its bookings, from the server. */
-export function weekRow(entry, children, texts) {
-  const child = children.find((c) => c.id === entry.child);
-  const a = texts.activity;
-  const nuces = (n) => fill(n === 1 ? texts.today.nuxOne : texts.today.nuxOther, { n });
-  return {
-    id: entry.child,
-    name: child?.name ?? a.unknownChild,
-    color: childColor(child?.color),
-    facts: [
-      { key: 'received', label: a.received, value: nuces(entry.received) },
-      { key: 'spent', label: a.spent, value: nuces(entry.spent) },
-      { key: 'paid_out', label: a.paidOut, value: nuces(entry.paid_out) },
-      { key: 'taken', label: a.taken, value: nuces(entry.taken) },
-    ],
-  };
+/** The bookings by day, newest first, as the server sent them. */
+export function bookingDays(entries, children, nux, texts, locale, now) {
+  const days = [];
+  for (const entry of entries) {
+    const key = dayKey(entry.time);
+    let day = days.at(-1);
+    if (!day || day.key !== key) {
+      day = { key, title: dayTitle(key, now, texts, locale), rows: [] };
+      days.push(day);
+    }
+    day.rows.push(...bookingRows(entry, children, nux, texts, locale));
+  }
+  return days;
 }
 
 /**
- * The apps of one child today from the server: two groups, each with the
- * sum the server worked out from its apps. Unknown (null) is said, never 0
- * minutes.
+ * The week of one child from the sums of the server: what was spent (on the
+ * tablet and as pocket money) against what came in, both in words, and the
+ * bar between them. Taken away is not spent.
  */
-export function appsRow(entry, children, texts) {
+export function weekRow(entry, children, texts) {
   const child = children.find((c) => c.id === entry.child);
   const a = texts.activity;
+  const name = child?.name ?? a.unknownChild;
+  const tablet = entry.spent ?? 0;
+  const money = entry.paid_out ?? 0;
+  const spent = tablet + money;
+  const received = entry.received ?? 0;
+  const detail = [
+    spent > 0 ? fill(a.weekOn, { tablet: nucesOf(tablet, texts), money: nucesOf(money, texts) }) : a.weekNothing,
+  ];
+  if (entry.taken > 0) detail.push(fill(a.weekTaken, { taken: nucesOf(entry.taken, texts) }));
+  return {
+    id: entry.child,
+    name,
+    letter: letterOf(name),
+    color: childColor(child?.color),
+    words: fill(a.weekSpent, { spent: nucesOf(spent, texts), received: nucesOf(received, texts) }),
+    share: received > 0 ? Math.min(1, spent / received) : spent > 0 ? 1 : 0,
+    detail: detail.join(' · '),
+  };
+}
+
+function appLines(apps, texts) {
+  const most = Math.max(0, ...apps.map((app) => app.minutes));
+  return apps.map((app) => ({
+    name: app.name,
+    minutes: formatMinutes(app.minutes, texts),
+    share: most > 0 ? app.minutes / most : 0,
+  }));
+}
+
+/**
+ * The apps of one child today from the server: the most used with a bar and
+ * the others behind Show all, then the apps that are always allowed, closed,
+ * with their sum. Unknown (null) is said, never 0 minutes.
+ */
+export function appsRow(entry, children, texts, open = false) {
+  const child = children.find((c) => c.id === entry.child);
+  const a = texts.activity;
+  const name = child?.name ?? a.unknownChild;
   const row = {
     id: entry.child,
-    name: child?.name ?? a.unknownChild,
+    name,
+    letter: letterOf(name),
     color: childColor(child?.color),
     unknown: null,
-    groups: [],
+    used: null,
+    allowed: null,
     note: null,
   };
   if (!entry.apps) {
     row.unknown = a.appsUnknown;
     return row;
   }
-  const groups = [
-    ['used', a.appsUsed, entry.apps.used],
-    ['always_allowed', a.appsAlwaysAllowed, entry.apps.always_allowed],
-  ];
-  for (const [key, title, group] of groups) {
-    if (!group.apps.length) continue;
-    row.groups.push({
-      key,
-      title,
-      sum: fill(a.appsSum, { minutes: formatMinutes(group.minutes, texts) }),
-      apps: group.apps.map((app) => ({ name: app.name, minutes: formatMinutes(app.minutes, texts) })),
-    });
+  const used = entry.apps.used;
+  if (used.apps.length) {
+    // Most used first; the sort is stable, so equal minutes keep their order.
+    const apps = appLines([...used.apps].sort((x, y) => y.minutes - x.minutes), texts);
+    const others = apps.length - TOP_APPS;
+    row.used = {
+      title: fill(a.appsUsed, { minutes: formatMinutes(used.minutes, texts) }),
+      apps: open || others <= 0 ? apps : apps.slice(0, TOP_APPS),
+      more: others > 0 ? { text: open ? a.appsFewer : fill(a.appsAll, { n: others }), open } : null,
+    };
   }
-  if (!row.groups.length) row.unknown = a.appsNone;
+  const allowed = entry.apps.always_allowed;
+  if (allowed.apps.length) {
+    row.allowed = {
+      title: fill(a.appsAlwaysAllowed, { minutes: formatMinutes(allowed.minutes, texts) }),
+      apps: allowed.apps.map((app) => ({ name: app.name, minutes: formatMinutes(app.minutes, texts) })),
+    };
+  }
+  if (!row.used && !row.allowed) row.unknown = a.appsNone;
   if (entry.apps.truncated) row.note = a.appsTruncated;
   return row;
 }
@@ -187,6 +273,7 @@ export const INITIAL_STATE = Object.freeze({
   week: undefined,
   apps: undefined, // undefined while loading, null when it failed
   appsFailed: null, // the code of the failure
+  appsOpen: Object.freeze({}), // per child: Show all was pressed
   failed: null, // the code of the failure of bookings and week
 });
 
@@ -195,7 +282,7 @@ function failure(what, code, texts) {
 }
 
 /** Everything the tab shows, from the server's view and what was loaded. */
-export function activityModel(view, state, texts, locale) {
+export function activityModel(view, state, texts, locale, now = new Date()) {
   const a = texts.activity;
   const t = texts.today;
   if (view === undefined) return { loading: true };
@@ -219,10 +306,12 @@ export function activityModel(view, state, texts, locale) {
   if (state.failed) return { filter: chips, error: failure(a.failed, state.failed, texts) };
   if (state.bookings === undefined || state.week === undefined) return { filter: chips, loading: true };
   const nux = view.nux ?? {};
-  const rows = state.bookings.map((entry) => bookingRow(entry, children, nux, texts, locale));
+  const days = bookingDays(state.bookings, children, nux, texts, locale, now);
+  const rows = days.flatMap((day) => day.rows);
   return {
     filter: chips,
     bookingsTitle: a.bookingsTitle,
+    days,
     rows,
     empty: rows.length ? null : { text: a.noBookings, action: { text: a.toToday, tab: 'today' } },
     more: state.more ? a.more : null,
@@ -242,7 +331,7 @@ export function activityModel(view, state, texts, locale) {
               error: null,
               rows: state.apps.children
                 .filter((entry) => filter === ALL_CHILDREN || entry.child === filter)
-                .map((entry) => appsRow(entry, children, texts)),
+                .map((entry) => appsRow(entry, children, texts, Boolean(state.appsOpen?.[entry.child]))),
             },
   };
 }
@@ -286,11 +375,18 @@ class ErrorNote {
   }
 }
 
-function person(row) {
+// The letter of a child in its colour. Where no name stands beside it, the
+// name is its label: never the colour alone.
+function person(row, named = true) {
   const mark = element('span', 'person');
-  mark.setAttribute('aria-hidden', 'true');
+  if (named) {
+    mark.setAttribute('aria-hidden', 'true');
+  } else {
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', row.name);
+  }
   mark.style.setProperty('--person', row.color);
-  mark.textContent = letterOf(row.name);
+  mark.textContent = row.letter;
   return mark;
 }
 
@@ -314,6 +410,24 @@ function valueRow(label, value) {
   return row;
 }
 
+// A bar with its number in words beside it: never the length alone.
+function barRow(label, value, share) {
+  const row = element('div', 'measure');
+  const line = element('div', 'line');
+  const text = element('span', 'text');
+  text.textContent = label;
+  const number = element('span', 'value');
+  number.textContent = value;
+  line.append(text, number);
+  const bar = element('div', 'bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const part = element('i');
+  part.style.setProperty('width', `${Math.round(share * 100)}%`);
+  bar.append(part);
+  row.append(line, bar);
+  return row;
+}
+
 /**
  * The tab in a container. ``callWS`` sends a command and resolves with its
  * result, as ``hass.callWS`` does. ``options`` as for TodayView.
@@ -325,6 +439,7 @@ export class ActivityView {
     this._state = { ...INITIAL_STATE, filter: this._memory.activity?.filter ?? ALL_CHILDREN };
     this._requests = 0;
     this._appsRequests = 0;
+    this._narrow = false;
 
     this.root = element('div', 'view activity');
     this._placeholder = new Placeholder(['bookings', 'week', 'week', 'week']);
@@ -336,12 +451,14 @@ export class ActivityView {
     this._bookings = element('section', 'box bookings');
     this._bookingsTitle = element('h2');
     this._error = new ErrorNote(() => this._retry());
-    this._list = element('div', 'rows');
+    this._list = element('div', 'days');
     this._none = new EmptyState(options.icon, options.navigate);
     this._none.el.className = 'empty';
     this._moreButton = button('button plain more', () => this._load(false));
     this._bookings.append(this._bookingsTitle, this._error.el, this._list, this._none.el, this._moreButton);
 
+    // The week and the apps: one column beside the bookings.
+    this._side = element('div', 'side');
     this._week = element('section', 'box week');
     this._weekTitle = element('h2');
     this._weekList = element('div', 'groups');
@@ -352,19 +469,24 @@ export class ActivityView {
     this._appsError = new ErrorNote(() => this._loadApps());
     this._appsList = element('div', 'groups');
     this._apps.append(this._appsTitle, this._appsError.el, this._appsList);
+    this._side.append(this._week, this._apps);
 
-    this.root.append(this._placeholder.el, this._empty.el, this._chips, this._bookings, this._week, this._apps);
+    this.root.append(this._placeholder.el, this._empty.el, this._chips, this._bookings, this._side);
     container.append(this.root);
   }
 
-  /** Called with every new view from the server and when the tab changes. */
-  update(view, texts, locale, active, firstDay) {
+  /**
+   * Called with every new view from the server and when the tab changes;
+   * ``extra``: ``narrow`` as Home Assistant says it.
+   */
+  update(view, texts, locale, active, firstDay, extra = {}) {
     const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._firstDay = firstDay;
     this._active = active;
+    this._narrow = Boolean(extra.narrow);
     this._render();
     // Loaded only while the tab is open, and again after every change of the
     // view: a booking made on Today, or by a parent elsewhere, shows up.
@@ -386,6 +508,12 @@ export class ActivityView {
     this._state = { ...this._state, failed: null, bookings: undefined };
     this._render();
     this._load(true);
+  }
+
+  _toggleApps(childId) {
+    const open = { ...this._state.appsOpen, [childId]: !this._state.appsOpen?.[childId] };
+    this._state = { ...this._state, appsOpen: open };
+    this._render();
   }
 
   // Apart from the bookings: a tablet that says nothing must not hide them.
@@ -439,6 +567,7 @@ export class ActivityView {
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
     this._empty.show(model.empty && !model.rows ? model.empty : null);
     this._renderChips(model.filter);
+    this._placeSide();
 
     // textContent, never innerHTML: names are not trusted markup.
     const ready = Boolean(model.rows);
@@ -446,11 +575,12 @@ export class ActivityView {
     this._bookingsTitle.textContent = this._texts.activity.bookingsTitle;
     this._error.show(model.error ?? null);
     this._list.hidden = !ready;
-    this._list.replaceChildren(...(model.rows ?? []).map((row) => this._row(row)));
+    this._list.replaceChildren(...(model.days ?? []).map((day) => this._day(day)));
     this._none.show(ready ? model.empty : null);
     this._moreButton.hidden = !model.more;
     this._moreButton.textContent = model.more ?? '';
 
+    this._side.hidden = !ready;
     this._week.hidden = !ready;
     if (ready) {
       this._weekTitle.textContent = model.weekTitle;
@@ -462,8 +592,19 @@ export class ActivityView {
     if (!this._apps.hidden) {
       this._appsTitle.textContent = model.appsTitle;
       this._appsError.show(apps.error);
-      this._appsList.replaceChildren(...apps.rows.map((row) => this._appsGroup(row)));
+      this._renderApps(apps.rows);
     }
+  }
+
+  // On a wide screen the week stands beside the bookings (style.js); on a
+  // narrow one it comes before them, in the order that is read too.
+  // Moved only when its place changes, so the focus stays otherwise.
+  _placeSide() {
+    const order = [...this.root.children];
+    const side = order.indexOf(this._side);
+    const bookings = order.indexOf(this._bookings);
+    if (this._narrow && side > bookings) this.root.insertBefore(this._side, this._bookings);
+    else if (!this._narrow && side < bookings) this.root.insertBefore(this._side, null);
   }
 
   // Single chips, the chosen one filled; built anew only when they change,
@@ -488,6 +629,18 @@ export class ActivityView {
     }
   }
 
+  // Built anew only when they change; after Show all the focus goes back to
+  // the button that was pressed.
+  _renderApps(rows) {
+    const key = JSON.stringify(rows);
+    if (key === this._appsKey) return;
+    this._appsKey = key;
+    this._appsButtons = new Map();
+    this._appsList.replaceChildren(...rows.map((row) => this._appsGroup(row)));
+    if (this._appsFocus) this._appsButtons.get(this._appsFocus)?.focus();
+    this._appsFocus = null;
+  }
+
   _appsGroup(row) {
     const group = element('div', 'group');
     group.append(groupTop(row));
@@ -496,13 +649,32 @@ export class ActivityView {
       p.textContent = row.unknown;
       group.append(p);
     }
-    for (const part of row.groups) {
+    if (row.used) {
       const title = element('p');
       const strong = element('strong');
-      strong.textContent = `${part.title}: ${part.sum}`;
+      strong.textContent = row.used.title;
       title.append(strong);
       group.append(title);
-      for (const app of part.apps) group.append(valueRow(app.name, app.minutes));
+      for (const app of row.used.apps) group.append(barRow(app.name, app.minutes, app.share));
+      if (row.used.more) {
+        const more = button('button plain more', () => {
+          this._appsFocus = row.id;
+          this._toggleApps(row.id);
+        });
+        more.textContent = row.used.more.text;
+        more.setAttribute('aria-expanded', String(row.used.more.open));
+        this._appsButtons.set(row.id, more);
+        group.append(more);
+      }
+    }
+    if (row.allowed) {
+      // Closed, with the sum in the line that opens it.
+      const details = element('details', 'allowed');
+      const summary = element('summary');
+      summary.textContent = row.allowed.title;
+      details.append(summary);
+      for (const app of row.allowed.apps) details.append(valueRow(app.name, app.minutes));
+      group.append(details);
     }
     if (row.note) {
       const note = element('p', 'small');
@@ -512,6 +684,14 @@ export class ActivityView {
     return group;
   }
 
+  _day(day) {
+    const el = element('div', 'day');
+    const title = element('h3', 'day-title');
+    title.textContent = day.title;
+    el.append(title, ...day.rows.map((row) => this._row(row)));
+    return el;
+  }
+
   _row(row) {
     const el = element('div', 'row booking');
     const text = element('div', 'text');
@@ -519,33 +699,28 @@ export class ActivityView {
     use.textContent = row.use;
     const time = element('time', 'small');
     time.dateTime = row.iso;
-    time.textContent = row.time;
+    time.title = row.full;
+    time.textContent = row.small;
     text.append(use, time);
-    if (row.by) {
-      const by = element('span', 'small');
-      by.textContent = row.by;
-      text.append(by);
-    }
-    const amounts = element('div', 'value amounts');
-    for (const line of row.lines) {
-      const item = element('span');
-      const dot = element('span', 'dot');
-      dot.setAttribute('aria-hidden', 'true');
-      dot.style.setProperty('--person', line.color);
-      const words = element('span');
-      // The name always stands next to the colour.
-      words.textContent = `${line.name} ${line.amount}`;
-      item.append(dot, words);
-      amounts.append(item);
-    }
-    el.append(text, amounts);
+    const amount = element('span', 'value');
+    amount.textContent = row.amount;
+    el.append(person(row, false), text, amount);
     return el;
   }
 
   _weekGroup(row) {
     const group = element('div', 'group');
     group.append(groupTop(row));
-    for (const fact of row.facts) group.append(valueRow(fact.label, fact.value));
+    const words = element('p');
+    words.textContent = row.words;
+    const bar = element('div', 'bar');
+    bar.setAttribute('aria-hidden', 'true');
+    const part = element('i');
+    part.style.setProperty('width', `${Math.round(row.share * 100)}%`);
+    bar.append(part);
+    const detail = element('p', 'small');
+    detail.textContent = row.detail;
+    group.append(words, bar, detail);
     return group;
   }
 }
