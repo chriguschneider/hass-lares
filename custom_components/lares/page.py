@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_send,
 )
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
 
 from .actions import (
     SERVICE_GIVE,
@@ -40,7 +41,14 @@ from .actions import (
     whole_nuces,
 )
 from .const import DOMAIN, NUX_MONEY_VALUE, NUX_TABLET_MINUTES
-from .ledger import NotEnoughNuces
+from .ledger import (
+    KIND_DAILY,
+    KIND_GIVEN,
+    KIND_POCKET_MONEY,
+    KIND_TABLET,
+    KIND_TAKEN,
+    NotEnoughNuces,
+)
 from .store import LaresStore
 from .tablets import TabletReading, get_adapter
 
@@ -131,6 +139,8 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     """Register the commands of the page, once per Home Assistant run."""
     websocket_api.async_register_command(hass, ws_family)
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_bookings)
+    websocket_api.async_register_command(hass, ws_week)
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_stop_tablet)
@@ -317,6 +327,192 @@ async def ws_book(
         )
         return
     connection.send_result(msg["id"], result)
+
+
+# -- the bookings -----------------------------------------------------------
+
+BOOKINGS_PAGE = 50
+BOOKINGS_PAGE_MAX = 200
+
+
+def _local_day(time: str) -> date:
+    return dt_util.as_local(datetime.fromisoformat(time)).date()
+
+
+async def _who(hass: HomeAssistant, user_id: str, parent: bool) -> dict[str, Any]:
+    """Who made a booking; a name only for a parent, never an ID."""
+    user = await hass.auth.async_get_user(user_id)
+    if user is None:
+        return {"former": True}
+    if parent and user.name:
+        return {"name": user.name}
+    return {}
+
+
+def _visible_bookings(
+    store: LaresStore, user_id: str, child_id: str | None
+) -> list[dict[str, Any]]:
+    """The bookings this user may see, of one child when asked for."""
+    visible = {child.child_id for child in store.family.visible_children(user_id)}
+    if child_id is not None:
+        visible &= {child_id}
+    return [b for b in store.ledger.bookings if b["child"] in visible]
+
+
+def _entries(bookings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Newest first; the daily Nuces of one day are one entry for all children."""
+    daily: dict[date, dict[str, Any]] = {}
+    entries: list[dict[str, Any]] = []
+    for booking in bookings:
+        line = {"child": booking["child"], "amount": booking["amount"]}
+        if booking["kind"] == KIND_DAILY:
+            day = _local_day(booking["time"])
+            entry = daily.get(day)
+            if entry is None:
+                entry = daily[day] = {
+                    "id": f"daily:{day.isoformat()}",
+                    "time": booking["time"],
+                    "kind": KIND_DAILY,
+                    "lines": [],
+                    "value": None,
+                    "user": None,
+                }
+                entries.append(entry)
+            entry["time"] = max(entry["time"], booking["time"])
+            entry["lines"].append(line)
+            continue
+        entries.append(
+            {
+                "id": booking["id"],
+                "time": booking["time"],
+                "kind": booking["kind"],
+                "lines": [line],
+                "value": booking["value"],
+                "user": booking["user"],
+            }
+        )
+    entries.sort(key=lambda e: (e["time"], e["id"]), reverse=True)
+    return entries
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bookings",
+        vol.Optional("child"): str,
+        # Where the last page ended: its "cursor".
+        vol.Optional("before"): str,
+        vol.Optional("limit", default=BOOKINGS_PAGE): vol.All(
+            int, vol.Range(min=1, max=BOOKINGS_PAGE_MAX)
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_bookings(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """One page of bookings, newest first, of the children this user may see.
+
+    Read only. A child gets its own bookings whatever it asks for; naming a
+    child it may not see is "not found".
+    """
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    user_id = connection.user.id
+    child_id = msg.get("child")
+    family = store.family
+    if child_id is not None and child_id not in {
+        child.child_id for child in family.visible_children(user_id)
+    }:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
+        return
+    entries = _entries(_visible_bookings(store, user_id, child_id))
+    cursor = None
+    if (before := msg.get("before")) is not None:
+        entries = [e for e in entries if _cursor(e) < before]
+    more = len(entries) > msg["limit"]
+    entries = entries[: msg["limit"]]
+    if entries:
+        cursor = _cursor(entries[-1])
+    parent = family.is_parent(user_id)
+    names: dict[str, dict[str, Any]] = {}
+    items = []
+    for entry in entries:
+        who = None
+        if entry["user"] is not None:
+            if entry["user"] not in names:
+                names[entry["user"]] = await _who(hass, entry["user"], parent)
+            who = names[entry["user"]]
+        items.append(
+            {
+                "id": entry["id"],
+                "time": entry["time"],
+                "kind": entry["kind"],
+                "lines": entry["lines"],
+                "value": entry["value"],
+                "by": who,
+            }
+        )
+    connection.send_result(
+        msg["id"], {"bookings": items, "more": more, "cursor": cursor}
+    )
+
+
+def _cursor(entry: dict[str, Any]) -> str:
+    return f"{entry['time']}|{entry['id']}"
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/week",
+        # ISO weekday the week begins with: 1 is Monday, 7 is Sunday.
+        vol.Required("first_day"): vol.All(int, vol.Range(min=1, max=7)),
+    }
+)
+@websocket_api.async_response
+async def ws_week(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The current week per child, summed from the bookings the user may see."""
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    today = dt_util.now().date()
+    start = today - timedelta(days=(today.isoweekday() - msg["first_day"]) % 7)
+    end = start + timedelta(days=7)
+    children = store.family.visible_children(connection.user.id)
+    sums = {
+        child.child_id: {"received": 0, "taken": 0, "spent": 0, "paid_out": 0}
+        for child in children
+    }
+    key = {
+        KIND_DAILY: ("received", 1),
+        KIND_GIVEN: ("received", 1),
+        KIND_TAKEN: ("taken", -1),
+        KIND_TABLET: ("spent", -1),
+        KIND_POCKET_MONEY: ("paid_out", -1),
+    }
+    for booking in store.ledger.bookings:
+        if booking["child"] not in sums:
+            continue
+        if not start <= _local_day(booking["time"]) < end:
+            continue
+        name, sign = key[booking["kind"]]
+        sums[booking["child"]][name] += sign * booking["amount"]
+    connection.send_result(
+        msg["id"],
+        {
+            "start": start.isoformat(),
+            "end": (end - timedelta(days=1)).isoformat(),
+            "children": [{"child": c, **values} for c, values in sums.items()],
+        },
+    )
 
 
 def _parent_store(
