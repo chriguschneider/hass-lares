@@ -127,7 +127,8 @@ Nuces for the family: an account per child that parents fill and that is spent o
 
 A Nux is worth 5 minutes of tablet or some pocket money, both adjustable.
 Children get some every day, parents give, take and spend them. Every change is
-recorded with who made it.
+recorded with who made it. In stages it becomes the place for everything about
+the children and their devices (ADR-0008); each new source needs an ADR first.
 
 It is deliberately **not** a parental control of its own (tablets are controlled
 by Google Family Link through another integration, and only if that is there),

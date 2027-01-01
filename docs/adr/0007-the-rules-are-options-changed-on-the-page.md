@@ -54,3 +54,10 @@ Any other change of the entry reloads it as before.
   identify nobody).
 - Everybody sees the rules on the page; only parents get fields.
 - Another use is another option and another switch on the tab.
+
+## Amendment 2027-01-02 (ADR-0008)
+
+The rules stand in Setup, as rows that work at once, without *Save*; the tab
+Rules goes. Setup is for parents, so *Everybody sees the rules on the page* no
+longer holds. Where they are kept, the command `lares/rules` with its checks and
+what the rules do stay as they are. Decided by: owner, ADR-0008.

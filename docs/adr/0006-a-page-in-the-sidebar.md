@@ -181,6 +181,23 @@ As asked in #62, after measuring in a real browser in both languages:
   the tablet of the child, with *Stop tablet* only; without running time
   there is none.
 
+## Amendment 2027-01-02: new tabs, setup on the page (ADR-0008)
+
+- **Tabs:** Today, Statistics, Setup. The rules are part of Setup, and
+  `/lares/rules` leads there. Activity stays until Statistics is built. Pages
+  behind a tab have addresses below it.
+- **Today:** a card per child with the slider and the uses inside. The box to
+  use Nuces for a chosen child and the box *This week* go; where this ADR says
+  *One slider, several uses*, it is now one per card.
+- **Setup changes things.** Where this ADR says that the page has no choice of
+  who may change something, that is no longer so.
+- **The entry in the sidebar** is hidden for users the page is not for. The
+  module `lares-icons.js`, which every page of the frontend loads, also sends
+  the hidden pages that browser knows, once per load.
+- **Humour:** expressions beside plain statements, with a switch.
+
+Each of these holds from the release that brings it. Decided by: owner, ADR-0008.
+
 ## Consequences
 
 - A dashboard tile can show a balance and lead to `/lares` with a tap.
