@@ -14,6 +14,7 @@ import {
   savedMoney,
 } from '../custom_components/lares/frontend/page-rules.js';
 import { refusalValues, resultStatus, todayModel } from '../custom_components/lares/frontend/page-today.js';
+import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument, wordsOf } from './fake-dom.js';
 
@@ -329,6 +330,45 @@ describe('rules: the view', () => {
     switches[0].click();
     expect(calls).toEqual([]);
     expect(switches[0].getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('puts the worth and the uses at the left, the limit and the Nuces per day at the right', () => {
+    const rules = mount();
+    const columns = rules.root.children.find((el) => el.className === 'columns');
+    const titles = columns.children.map((column) => column.children.map((box) => box.children[0].textContent));
+    expect(titles).toEqual([
+      [en.rules.worthTitle, en.rules.usesTitle],
+      [en.rules.limitTitle, en.rules.dailyTitle],
+    ]);
+    expect(STYLE).toMatch(/\.rules \.columns\s*{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(STYLE).toMatch(/\.narrow \.rules \.columns,\n\.narrow \.rules \.column\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+    // Number fields as wide as a number needs, never wider than their box.
+    expect(STYLE).toMatch(/\.rules \.field input\s*{\s*width:\s*140px;\s*max-width:\s*100%;/);
+  });
+
+  it('gives every child one row: letter, name and field, the line of 30 days below', () => {
+    const rules = mount();
+    const group = find(rules.root, (el) => el.dataset.child === 'alex');
+    const [line, after] = group.children;
+    expect(line.className).toBe('child-row');
+    const [mark, name, field] = line.children;
+    expect(mark.textContent).toBe('A');
+    expect(name.textContent).toBe('Alex');
+    // No second label with the name; screen readers get it on the field.
+    const input = [...field.visible()].find((el) => el.tagName === 'INPUT');
+    expect([...field.visible()].map((el) => el.textContent).filter(Boolean)).toEqual([]);
+    expect(input.getAttribute('aria-label')).toBe('Nuces per day for Alex');
+    expect(after.textContent).toMatch(/^Saving everything: /);
+    // In German the same.
+    rules.update(view(), TEXTS.de, 'de');
+    expect(input.getAttribute('aria-label')).toBe('Nuces pro Tag für Alex');
+  });
+
+  it('shows somebody who is no parent the Nuces per day beside the name, read with what they are', () => {
+    const rules = mount(view({ parent: false }));
+    const line = find(rules.root, (el) => el.className === 'child-row');
+    const value = [...line.visible()].find((el) => el.className === 'value');
+    expect(value.children.map((el) => el.textContent)).toEqual(['2', 'Nuces per day for Alex: 2']);
   });
 
   it('writes names as text', () => {

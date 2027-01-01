@@ -22,6 +22,7 @@ import {
   setOff,
   showAnswer,
   showWords,
+  spoken,
   wordsIn,
 } from './page-today.js';
 import { fill } from './texts.js';
@@ -298,14 +299,20 @@ export class RulesView {
     this._answer = element('p', 'answer');
     this._answer.setAttribute('role', 'status');
 
+    // Two columns on a wide screen (style.js): the worth and the uses at the
+    // left, the limit and the Nuces per day at the right.
+    this._columns = element('div', 'columns');
+    const left = element('div', 'column');
+    left.append(this._worth, this._uses);
+    const right = element('div', 'column');
+    right.append(this._limit, this._daily);
+    this._columns.append(left, right);
+
     this.root.append(
       this._placeholder.el,
       this._empty.el,
       this._readOnly,
-      this._worth,
-      this._uses,
-      this._limit,
-      this._daily,
+      this._columns,
       this._actions,
       this._answer,
     );
@@ -368,7 +375,7 @@ export class RulesView {
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
     this._empty.show(model.empty ?? null);
     const ready = Boolean(model.worth);
-    for (const el of [this._worth, this._uses, this._limit, this._daily]) el.hidden = !ready;
+    this._columns.hidden = !ready;
     this._readOnly.hidden = !model.readOnly;
     this._readOnly.textContent = model.readOnly ?? '';
     this._actions.hidden = !model.save;
@@ -436,27 +443,35 @@ export class RulesView {
       row.person.textContent = spec.letter;
       row.name.textContent = spec.name;
       row.field.el.hidden = !parent;
-      if (parent) showField(row.field, { label: spec.label, value: spec.value, error: spec.error }, false);
+      if (parent) {
+        showField(row.field, { label: spec.label, value: spec.value, error: spec.error }, false);
+        // The name stands beside the field already; the label is for screen readers.
+        row.field.input.setAttribute('aria-label', spec.label);
+      }
       row.shown.hidden = parent;
-      if (!parent) row.shown.replaceChildren(valueRow(spec.label, spec.value));
+      if (!parent) {
+        row.shown.replaceChildren(
+          spoken('value', spec.value, fill(this._texts.today.fact, { label: spec.label, value: spec.value })),
+        );
+      }
       row.after.textContent = spec.after;
     });
   }
 
+  // One row per child: letter, name and field; the line of the 30 days below.
   _childRow(id) {
     const el = element('div', 'group');
     el.dataset.child = id;
-    const top = element('div', 'top');
-    const who = element('div', 'who');
+    const line = element('div', 'child-row');
     const person = element('span', 'person');
     person.setAttribute('aria-hidden', 'true');
     const name = element('h3');
-    who.append(person, name);
-    top.append(who);
     const field = fieldEl((value) => this._edit({ nuces: { [id]: value } }));
-    const shown = element('div');
+    field.label.hidden = true;
+    const shown = element('div', 'shown');
+    line.append(person, name, field.el, shown);
     const after = element('p', 'small');
-    el.append(top, field.el, shown, after);
+    el.append(line, after);
     return { el, person, name, field, shown, after };
   }
 }
