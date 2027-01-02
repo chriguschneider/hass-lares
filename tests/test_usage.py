@@ -506,7 +506,7 @@ async def test_the_recorders_past_days_are_taken_over_once(
 
     entry = _entry(hass, ALEX)
     await _setup(hass, entry)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     kept = _kept(entry)["child-a"]
     assert kept["days"]["2027-05-07"]["dev-blue"] == {APP[0]: 9.0, other[0]: 3.0}
@@ -517,12 +517,12 @@ async def test_the_recorders_past_days_are_taken_over_once(
 
     # A second setup reads nothing again.
     assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     with patch(
         "homeassistant.components.recorder.history.get_significant_states"
     ) as read:
         await _setup(hass, entry)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     read.assert_not_called()
 
     # A device that appears later is read once.
@@ -531,7 +531,7 @@ async def test_the_recorders_past_days_are_taken_over_once(
     }
     freezer.tick(timedelta(minutes=5))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert _kept(entry)["child-a"]["done"] == ["dev-blue", "dev-green"]
 
 
@@ -556,7 +556,7 @@ async def test_a_failing_read_marks_nothing_and_logs_no_app(
         side_effect=OSError("disk"),
     ):
         await _setup(hass, entry)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert "done" not in _kept(entry)["child-a"]
     # Only what Lares logs: the recorder logs its own queries.
     logged = " ".join(
@@ -570,7 +570,7 @@ async def test_a_failing_read_marks_nothing_and_logs_no_app(
 
     # Tried again at the next setup.
     assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await _setup(hass, entry)
-    await hass.async_block_till_done()
-    assert _kept(entry)["child-a"]["done"] == ["dev-blue"]
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sorted(_kept(entry)["child-a"]["done"]) == sorted(ALL)
