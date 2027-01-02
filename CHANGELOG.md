@@ -9,96 +9,35 @@ release notes.
 
 ## [Unreleased]
 
-### Added
+## [v0.1.0-beta.2] — 2027-01-02
 
-- A little humour: four short expressions beside plain statements (*Bread and
-  circuses* for the status field, *You shall not pass* behind a locked tablet,
-  *Who watches the watchmen?* behind *Who is in control?*, *What have the
-  Romans ever done for us?* once the setup is finished), English and German.
-  The plain words always stay. The last row of *This page* in Setup, *I have no
-  sense of humour*, ends them for the whole household; it is off from the
-  start. Requires restart.
-- Setup step by step: four questions (*Who is in control?*, *Who are the
-  children?*, *Which device belongs to whom?*, *What applies to everybody?*)
-  lead a new family through the setup, at the top of Setup next to the
-  overview. Every step is saved at once, so you can stop at any time and go on
-  later, also on another device; the children you choose wait until *Finish*,
-  and only then get their first Nuces. A parent of a family without any child
-  sees *Lares does not know your family yet* on Today and Activity, with
-  *Step by step* and *Do it myself*. Requires restart.
-- Add a child on the page: *Add a child* in the Setup overview now leads every
-  parent (no longer only administrators, and no longer to Home Assistant)
-  through three steps: *Which child is it?* (a user of Home Assistant, or
-  without a user of their own), *Which device does Mia have?* and *What applies
-  to Mia?*. The child waits, with no account and no Nuces, until *Finish*; in
-  between it stands pale at the end of *Family*, *not finished yet*, and *Do not
-  add Mia* removes it again. Requires restart.
+![The tab Today of Lares: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
-### Changed
+**One card per child, and the whole setup on the page.** Give time or pay out pocket money right on the card of a child. Choose the parents, add children and change the rules in *Setup*, step by step if you like. For families who like to try a beta: in HACS, open *Need a different version?* and pick it.
 
-- *Lares* in the sidebar only for whom the page is: parents, children, and an
-  administrator while no parent is chosen. Everybody else (a wall tablet, an
-  administrator who is no parent) no longer has the entry; their other hidden
-  pages and the order stay. It comes back when they become a parent or a child,
-  or when Lares is removed, and whoever shows it again with *Edit sidebar* keeps
-  it. This is no protection: the address still opens and shows only the note.
-  For somebody who never used *Edit sidebar*, it goes after their next page
-  load. Requires restart.
-- The rules for everybody moved into Setup, and the tab *Rules* is gone: the
-  box *Rules for everybody* has the rows *One Nux* (what a Nux is worth on the
-  tablet and as pocket money, each with a switch for the use) and *At most a
-  day* (the tablet time a child can buy per day, or no limit). There is no
-  *Save* any more; each row works at once and applies to later bookings. The
-  Nuces per day are on the page of each child. `/lares/rules` leads to Setup,
-  for a child to Today. Requires restart.
+**What you need to do:** restart Home Assistant after the download. Accounts, children and rules stay as they are. Whoever is neither a parent nor a child, such as a wall tablet or an administrator, no longer sees the children: add them in *Setup*, or put the balance sensors on a dashboard.
 
-- Times in English read *3:20 PM*, not *03:20 PM*, and German durations say
-  *1 h 10 min* in place of *1 Std. 10 Min.*. Requires restart.
-- A new child has its first Nuces at once: the daily Nuces of the day it is
-  added or starts are booked right away, and the next ones at midnight, also
-  for children added in the dialog. Accounts that exist are not touched. Behind
-  the scenes a child can now wait until the setup is finished (no account, no
-  sensor, in no view), and the page's setup remembers where its steps stand.
-  Requires restart.
+### Details
 
-- In Setup a parent changes and removes a child on the page: the row of a child
-  in the overview leads to `/lares/setup/child/<id>` for every parent, no
-  longer to Home Assistant. There the name and colour (ten named colours), the
-  user of the child, the Nuces a day and the tablet are changed; each row works
-  at once and says *Saved* or why it was refused. Removing a child asks first
-  and names the Nuces that are gone with it. Requires restart.
-- Setup shows what belongs to whom: the boxes *Family* (parents, and a row per
-  child with its tablet), *Connections* (Family Link, or that Lares works
-  without it) and *This page*. Parents are chosen on the new page
-  *Who is in control?* (`/lares/setup/parents`) with one switch per user; a
-  switch works at once, a refusal puts it back and says why, and switching
-  yourself off asks first. While there is no parent, an administrator sees only
-  this page and presses *Use …* to save the choice. Requires restart.
+#### Added
 
-- Lares can be added without choosing a parent: an administrator chooses them
-  on the page as long as no active parent exists, and changed parents take
-  effect without reloading Lares. Requires restart.
-- The page shows nothing of the family to somebody who is neither a parent nor
-  a child: a wall tablet or an administrator who is no parent now sees one
-  note instead of all children. To see the children there, use the balance
-  sensors on a dashboard, or add the user as a parent or child in Lares (an
-  administrator finds a button to the settings on the page). Requires restart.
-- On Today, Nuces are spent right in the card of each child: every card has
-  its own slider with a button per use, and *Stop tablet* sits beside *Lock*
-  at the bottom of the card. You no longer choose a child with *Use* first;
-  each slider keeps its number until a booking. Without Nuces the buttons stay
-  in place, switched off. The box *This week* is gone from Today; the week is
-  still on Activity. Requires restart.
-- The cards of Today say the same with fewer words and more symbols: the
-  slider ends in a hazelnut and a number, the two use buttons stand beside
-  each other with a tablet or cash symbol and their value, and *locked*, Stop
-  and Lock sit in the line of the tablet as round buttons. Bedtime and screen
-  time are one line at the bottom of the card. Screen readers and a tooltip
-  still get the full words. Requires restart.
-- A new user, tablet or number of Nuces per day for a child takes effect
-  without reloading Lares, so an open page keeps its view; only adding,
-  removing or renaming a child reloads. The dialog now also refuses a user who
-  is switched off and a tablet that is gone. Requires restart.
+- Setup step by step: parents, children, devices, rules. Every step is saved at once, so you can stop and go on later, also on another device. The children wait until *Finish* and only then get their first Nuces; until then their user sees nothing of Lares.
+- Parents add, change and remove a child on the page: name, colour, user, Nuces a day and tablet. Removing asks first and names the Nuces that are gone with it.
+- Parents are chosen on the page, with a switch per user. As long as there is none, an administrator starts at the first step, and Lares can be added without choosing a parent.
+- A little humour: four short expressions beside the plain words, in English and German. *I have no sense of humour* in Setup ends them for the whole household.
+
+#### Changed
+
+- Today: each card has its own slider with a button per use, and Stop and Lock as round buttons in the line of the tablet. Fewer words, more symbols; screen readers and tooltips still get the full words.
+- The rules are in Setup: what a Nux is worth, and the most tablet time a child can buy per day. Each change works at once. `/lares/rules` leads there.
+- The page shows nothing of the family to somebody who is neither a parent nor a child, and the entry in the sidebar is gone for them. Hiding the entry is no protection; the server refuses the data. *Edit sidebar* brings the entry back.
+- A new child gets the Nuces of its first day at once, and the next ones at midnight. Existing accounts are not touched.
+- A new user, tablet or number of Nuces takes effect without reloading, so an open page keeps its view. The dialog refuses a user who is switched off and a tablet that is gone.
+- Times in English read *3:20 PM*, durations in German *1 h 10 min*.
+
+#### Removed
+
+- The tab *Rules* with its button *Save*, and on Today the button *Use* and the box *This week* (the week is still on *Activity*).
 
 ## [v0.1.0-beta.1] — 2027-01-01
 
@@ -182,6 +121,7 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.1...master
+[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.2...master
+[v0.1.0-beta.2]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/chriguschneider/hass-lares/releases/tag/v0.1.0-beta.1
 [v0.0.1]: https://github.com/chriguschneider/hass-lares/commits/master

@@ -1,6 +1,6 @@
 {
   "name": "hass-lares-page-tests",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "private": true,
   "description": "Tests for the page bundled in custom_components/lares/frontend/. Nothing here is built or shipped.",
   "type": "module",
