@@ -153,7 +153,7 @@ describe('quips: Today', () => {
     it('writes the quip as a span behind the words, and hides it with plain', () => {
       const today = new TodayView(new FakeElement('div'), async () => ({}), { navigate: () => {}, icon: '/icon.svg' });
       today.update(VIEW(), en, 'en', { prefix: '/lares' });
-      expect(quips(today.root).map((q) => q.textContent)).toEqual([' · You shall not pass']);
+      expect(quips(today.root).map((q) => q.textContent)).toEqual(['·\u00a0You shall not pass']);
       today.update(VIEW({ plain: true }), en, 'en', { prefix: '/lares' });
       expect(quips(today.root)).toEqual([]);
       const locked = all(today.root).find((c) => c.className === 'small locked');
