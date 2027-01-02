@@ -9,19 +9,29 @@ release notes.
 
 ## [Unreleased]
 
-### Changed
+## [v0.1.0-beta.5] — 2027-01-02
 
-- An open page shows a change on a tablet within seconds: locked or unlocked, time added or used up, also when it happened in the Family Link app. Before, it could take up to a minute. A child still sees only their own. Requires restart.
+![The tab Today of Lares: a card per child with its photo, its Nuces, a row per device and the screen time of the last seven days](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
-### Fixed
+**The page keeps up with the tablet.** Lock a tablet, give time or change something in the Family Link app, and an open page of Lares shows it within seconds of Home Assistant knowing, no longer up to a minute later. For families who like to try a beta: in HACS, open *Need a different version?* and pick it.
 
-- Finishing the setup with several waiting children loads Lares only once, so the page no longer waits for a second load. A child renamed while Lares loads again is no longer missed. Requires restart.
-- The small chart of the week on *Today* stays when loading it again fails, instead of giving way to the screen time for five minutes. Requires restart.
-- When Family Link starts after Lares, the app times are read within seconds instead of after five minutes. Requires restart.
+**What you need to do:** restart Home Assistant after the download. Accounts, children and rules stay as they are.
 
-### Under the hood
+### Details
 
-- Code nobody used any more is gone: the apps of the account in the tablet adapter and the outline nut of the page.
+#### Changed
+
+- An open page follows the devices it shows: locked or unlocked, time added or used up. A child still sees only their own.
+
+#### Fixed
+
+- Finishing the setup with several children loads Lares only once, so the page no longer waits for a second load.
+- The small chart of the week on *Today* stays when loading it again fails.
+- When Family Link starts after Lares, the app times are read within seconds instead of after five minutes.
+
+#### Under the hood
+
+- Code nobody used any more is gone.
 
 ## [v0.1.0-beta.4] — 2027-01-02
 
@@ -195,7 +205,8 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.4...master
+[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.5...master
+[v0.1.0-beta.5]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [v0.1.0-beta.4]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.1...v0.1.0-beta.2
