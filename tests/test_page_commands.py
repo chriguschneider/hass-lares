@@ -130,6 +130,7 @@ async def test_a_parent_sees_everything_and_the_parents(
         "children": _all_children(),
         "nux": NUX,
         "rules": RULES,
+        "plain": False,
         "parents": ["Kim", "Robin"],
         "connection_problem": False,
         "setup": {"done": True, "step": 1, "waiting": 0},
@@ -205,6 +206,7 @@ async def test_a_child_sees_only_itself_in_its_own_colour(
         "children": [{"id": "sam", "name": "Sam", "balance": 0, "color": 1, **DAY}],
         "nux": NUX,
         "rules": RULES,
+        "plain": False,
     }
     # Nobody else is named, not even a sibling or a parent.
     for name in ("Alex", "Mia", "Robin", "Kim"):

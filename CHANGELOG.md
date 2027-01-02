@@ -11,6 +11,13 @@ release notes.
 
 ### Added
 
+- A little humour: four short expressions beside plain statements (*Bread and
+  circuses* for the status field, *You shall not pass* behind a locked tablet,
+  *Who watches the watchmen?* behind *Who is in control?*, *What have the
+  Romans ever done for us?* once the setup is finished), English and German.
+  The plain words always stay. The last row of *This page* in Setup, *I have no
+  sense of humour*, ends them for the whole household; it is off from the
+  start. Requires restart.
 - Setup step by step: four questions (*Who is in control?*, *Who are the
   children?*, *Which device belongs to whom?*, *What applies to everybody?*)
   lead a new family through the setup, at the top of Setup next to the
