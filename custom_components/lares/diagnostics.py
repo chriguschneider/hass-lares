@@ -54,6 +54,17 @@ def _sidebar_counts(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
+def _usage_counts(entry: LaresConfigEntry) -> dict[str, Any]:
+    usage = entry.runtime_data.usage
+    if usage is None:
+        return {"recording": False, "children_recorded": 0, "days_recorded": 0}
+    return {
+        "recording": usage.enabled,
+        "children_recorded": usage.children_recorded,
+        "days_recorded": usage.days_recorded,
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: LaresConfigEntry
 ) -> dict[str, Any]:
@@ -91,6 +102,8 @@ async def async_get_config_entry_diagnostics(
                     sorted(Counter(b["kind"] for b in ledger.bookings).items())
                 ),
             },
+            # Counts only: no app, package, device or child ID (ADR-0010).
+            "usage": _usage_counts(entry),
             # Counts only: whose sidebar it is stays out (ADR-0002, #94).
             "sidebar": _sidebar_counts(hass),
         },

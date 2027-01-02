@@ -30,6 +30,7 @@ from .rules import Rules
 from .setup_commands import async_setup_setup_commands
 from .sidebar import async_remove_sidebar, async_setup_sidebar
 from .store import LaresConfigEntry, LaresStore
+from .usage import UsageRecorder
 
 # Sensors only: a number, button, switch or select would let every signed-in
 # user change an account (ADR-0004).
@@ -62,6 +63,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     await store.async_load()
     entry.async_on_unload(store.async_unload)
     entry.runtime_data = store
+    # After the store: it works with the family as it is now. Never fails the
+    # setup; without readable kept app times nothing is recorded (ADR-0010).
+    usage = UsageRecorder(hass, lambda: store.family)
+    await usage.async_load()
+    entry.async_on_unload(usage.async_unload)
+    store.usage = usage
 
     setup = _setup_key(entry)
     # Several changes at once (finishing the setup) start one listener task
@@ -101,9 +108,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> bo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> None:
-    """Lares is removed: delete the accounts and their bookings, and take the
+    """Lares is removed: delete the accounts, their bookings and the kept app
+    times, and take the
     entry back into every sidebar it was hidden from."""
     await LaresStore(hass, Family.from_entry(entry)).async_remove()
+    await UsageRecorder(hass, lambda: Family.from_entry(entry)).async_remove()
     await async_remove_sidebar(hass)
 
 

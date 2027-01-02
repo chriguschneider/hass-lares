@@ -1257,3 +1257,136 @@ async def test_a_refused_unlock_sends_nothing_more(
 
     assert err.value.reason == TABLET_REFUSED
     assert tablet.calls == []
+
+
+# -- app times per device (ADR-0010; docs/upstream.md, "Screen time and apps
+# of one device") -----------------------------------------------------------
+
+
+def _below(hass, entry, name, account):
+    """A tablet of the account ``account``, with its screen time sensor."""
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(FAMILY_LINK_DOMAIN, name)},
+        name=name,
+        via_device_id=account.id,
+    )
+    _entity(hass, entry, device, "switch", f"{name}-switch", None)
+    sensor = _sensor(hass, entry, device, "device_daily_screen_time", "30")
+    return device, sensor
+
+
+def test_usage_devices_are_those_of_the_account(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    account = _device(hass, family_link_entry, "Account of Alex", kind="account")
+    blue, blue_sensor = _below(hass, family_link_entry, "Blue tablet", account)
+    green, green_sensor = _below(hass, family_link_entry, "Green phone", account)
+    # A device of the account without the sensor is not recorded.
+    bare = dr.async_get(hass).async_get_or_create(
+        config_entry_id=family_link_entry.entry_id,
+        identifiers={(FAMILY_LINK_DOMAIN, "Watch")},
+        name="Watch",
+        via_device_id=account.id,
+    )
+    other_account = _device(hass, family_link_entry, "Account of Sam", "account")
+    _below(hass, family_link_entry, "Red tablet", other_account)
+
+    found = FamilyLinkAdapter().usage_devices(hass, blue.id)
+    assert found == {
+        blue.id: blue_sensor.entity_id,
+        green.id: green_sensor.entity_id,
+    }
+    assert bare.id not in found
+
+
+def test_usage_devices_without_an_account_is_the_device_itself(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    sensor = _sensor(hass, family_link_entry, device, "device_daily_screen_time", "3")
+    _device(hass, family_link_entry, "Green phone")
+    adapter = FamilyLinkAdapter()
+    assert adapter.usage_devices(hass, device.id) == {device.id: sensor.entity_id}
+    assert adapter.usage_devices(hass, "gone") == {}
+
+
+def _screen(hass, state, **attributes):
+    hass.states.async_set("sensor.blue_screen_time", state, attributes)
+    return hass.states.get("sensor.blue_screen_time")
+
+
+def test_device_apps_read_the_attribute(hass: HomeAssistant) -> None:
+    state = _screen(
+        hass,
+        "30",
+        apps=[
+            {"name": "Paint Studio", "package": "com.example.paint", "minutes": 12.46},
+            {"name": "com.example.read", "package": "com.example.read", "minutes": 3},
+            # Without a name the package stands for it.
+            {"package": "com.example.calc", "minutes": 1.0},
+            {"name": "Unused", "package": "com.example.unused", "minutes": 0},
+            {"name": "Bad", "package": "com.example.bad", "minutes": "4"},
+            {"name": "No package", "minutes": 4},
+            {"name": "Odd", "package": "com.example.odd", "minutes": True},
+            "not an app",
+        ],
+    )
+    apps = FamilyLinkAdapter().device_apps(hass, state)
+    assert [(a.package, a.name, a.minutes) for a in apps] == [
+        ("com.example.paint", "Paint Studio", 12.5),
+        ("com.example.read", "com.example.read", 3.0),
+        ("com.example.calc", "com.example.calc", 1.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "attributes"),
+    [
+        (STATE_UNKNOWN, {"apps": []}),
+        (STATE_UNAVAILABLE, {"apps": []}),
+        ("30", {}),
+        ("30", {"apps": "com.example.paint"}),
+    ],
+)
+def test_device_apps_unknown(hass: HomeAssistant, state, attributes) -> None:
+    state = _screen(hass, state, **attributes)
+    assert FamilyLinkAdapter().device_apps(hass, state) is None
+
+
+def test_device_apps_empty_is_known(hass: HomeAssistant) -> None:
+    assert FamilyLinkAdapter().device_apps(hass, _screen(hass, "0", apps=[])) == []
+
+
+def test_always_allowed_come_from_the_account(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    account = _device(hass, family_link_entry, "Account of Alex", kind="account")
+    blue, _ = _below(hass, family_link_entry, "Blue tablet", account)
+    adapter = FamilyLinkAdapter()
+    # No sensor yet: unknown.
+    assert adapter.always_allowed(hass, blue.id) is None
+    allowed = _sensor(
+        hass,
+        family_link_entry,
+        account,
+        "always_allowed_apps",
+        "2",
+        {"apps": [{"package": "com.example.call"}, {"package": "com.example.maps"}]},
+    )
+    assert adapter.always_allowed(hass, blue.id) == {
+        "com.example.call",
+        "com.example.maps",
+    }
+    hass.states.async_set(allowed.entity_id, STATE_UNAVAILABLE)
+    assert adapter.always_allowed(hass, blue.id) is None
+    hass.states.async_set(allowed.entity_id, "1", {"apps": "broken"})
+    assert adapter.always_allowed(hass, blue.id) is None
+
+
+def test_always_allowed_without_an_account_is_unknown(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    assert FamilyLinkAdapter().always_allowed(hass, device.id) is None
+    assert FamilyLinkAdapter().always_allowed(hass, "gone") is None

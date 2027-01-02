@@ -73,8 +73,14 @@ It needs Home Assistant 2026.10 or newer. For tablets it needs the integration
 [HAFamilyLink](https://github.com/noiwid/HAFamilyLink), checked with 2.11.0.
 Without it everything but the tablets works.
 
-Removing a child deletes their account and bookings, removing the integration
-deletes all of them.
+For every child with a tablet, Lares keeps how long each app was used per
+day and device: package, name and minutes, and which apps were always allowed
+that day, from every device of the child's Family Link account except one given
+to another child. It stays in Home Assistant (`.storage/lares.usage`), for 800
+days; it is never logged, and diagnostics only count it.
+
+Removing a child deletes their account, bookings and app times, removing the
+integration deletes all of them.
 
 ## Configuration
 

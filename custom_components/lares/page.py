@@ -766,7 +766,8 @@ async def ws_apps(
 ) -> None:
     """The apps of today per child with a tablet, of the children this user
     may see only: a child gets its own, whatever the page asks (ADR-0004).
-    Read only; nothing about apps is stored or logged."""
+    Read only and never logged; app times are kept by ``usage.py`` alone
+    (ADR-0010)."""
     store = _loaded_store(hass)
     if store is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")

@@ -10,7 +10,8 @@ import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
 
 from custom_components.lares.tablets import (
     LOCK_UNKNOWN,
@@ -20,6 +21,7 @@ from custom_components.lares.tablets import (
     Tablet,
     TabletError,
     TabletReading,
+    UsedApp,
 )
 
 
@@ -39,6 +41,10 @@ class FakeTablets:
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
     app_readings: dict[str, AppsReading] = field(default_factory=dict)
+    # Device -> the devices of its account with their screen time sensor.
+    usage: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Device -> packages always allowed on its account; missing: unknown.
+    always: dict[str, set[str]] = field(default_factory=dict)
     # When a tablet last reported a value; None: never.
     reported: datetime | None = None
     fail: str | None = None
@@ -79,6 +85,23 @@ class FakeTablets:
         if not self.connected:
             return None
         return self.app_readings.get(device_id)
+
+    def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
+        return dict(self.usage.get(device_id, {})) if self.connected else {}
+
+    def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
+        # The states the test writes carry ``apps`` as (package, name, minutes).
+        if not self.connected or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        apps = state.attributes.get("apps")
+        if not isinstance(apps, list):
+            return None
+        return [UsedApp(*app) for app in apps if app[2] > 0]
+
+    def always_allowed(self, hass: HomeAssistant, device_id: str) -> set[str] | None:
+        if not self.connected:
+            return None
+        return self.always.get(device_id)
 
     async def async_add_time(
         self, hass: HomeAssistant, device_id: str, minutes: int

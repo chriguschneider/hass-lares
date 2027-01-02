@@ -143,6 +143,7 @@ custom_components/lares/
 ├── __init__.py          # entry setup/unload
 ├── ledger.py            # accounts and bookings, standard library only (ADR-0003)
 ├── store.py             # keeps the ledger on disk, daily Nuces at midnight
+├── usage.py             # keeps app times per child, device and day (ADR-0010)
 ├── access.py            # who is a parent, who sees what (ADR-0004)
 ├── actions.py           # actions for parents
 ├── services.yaml        # fields of the actions

@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Lares now keeps, for every child with a tablet, how long each app was used per day and device, also on other devices of the same Family Link account, so that no day is missing once statistics arrive. Nothing of it is shown yet. It stays in Home Assistant, is kept 800 days, and goes with the child or the integration; diagnostics only count it. Requires restart.
+
 ## [v0.1.0-beta.2] — 2027-01-02
 
 ![The tab Today of Lares: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
