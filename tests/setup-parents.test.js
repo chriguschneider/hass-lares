@@ -2,9 +2,7 @@
 // switching oneself off, and choosing the first parent (access "setup").
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SetupView, setupModel } from '../custom_components/lares/frontend/page-setup.js';
-import { CHILD_COLORS } from '../custom_components/lares/frontend/page-today.js';
 import {
-  ADULT_COLOR,
   USERS_PATH,
   initialSelection,
   orderUsers,
@@ -38,8 +36,9 @@ describe('parents: messages and order', () => {
     expect(USERS_PATH).toBe('/config/users');
   });
 
-  it('puts adults in the last colour of the children', () => {
-    expect(ADULT_COLOR).toBe(CHILD_COLORS.at(-1));
+  it('says who can add you again, in both languages', () => {
+    expect(en.setup.askYourself).toContain('an administrator in the settings of Lares');
+    expect(de.setup.askYourself).toContain('Administrator in den Einstellungen von Lares');
   });
 
   it('lists parents first, leaves out children, and keeps the order once shown', () => {

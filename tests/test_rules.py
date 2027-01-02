@@ -1,8 +1,9 @@
-"""The tab Rules on the server: what a Nux is worth, the uses, the Nuces per
-day and the most tablet time a day (ADR-0003, ADR-0004, ADR-0005, #16).
+"""The command lares/rules: what a Nux is worth, the uses and the most tablet
+time a day (ADR-0003, ADR-0004, ADR-0005, #16).
 
 Only parents change them; a new value applies to later bookings, balances and
-old bookings stay. The tablet is the fake adapter.
+old bookings stay. Nuces per day are not a rule for everybody: the command
+refuses them. The tablet is the fake adapter.
 """
 
 from __future__ import annotations
@@ -145,7 +146,6 @@ async def test_a_parent_changes_the_rules(
         tablet=True,
         pocket_money=False,
         tablet_limit=60,
-        nuces_per_day={"alex": 4, "mia": 0},
     )
     assert answer["success"]
     assert answer["result"] == {
@@ -159,13 +159,11 @@ async def test_a_parent_changes_the_rules(
     # Stored in the entry, so the rules survive a restart.
     assert entry.options[CONF_NUX_MINUTES] == 10
     assert entry.options[CONF_TABLET_LIMIT] == 60
-    assert entry.subentries["alex"].data[CONF_NUCES_PER_DAY] == 4
-    assert entry.subentries["mia"].data[CONF_NUCES_PER_DAY] == 0
-    assert entry.subentries["sam"].data[CONF_NUCES_PER_DAY] == 2
+    assert entry.subentries["alex"].data[CONF_NUCES_PER_DAY] == 2
     # Taken in place: the same store, not a reload.
     assert entry.runtime_data is store
     assert store.rules.minutes == 10
-    assert store.family.children["alex"].nuces_per_day == 4
+    assert store.family.children["alex"].nuces_per_day == 2
 
 
 @pytest.mark.parametrize("who", ["alex", "sam", "admin", "wall"])
@@ -181,7 +179,7 @@ async def test_everybody_else_is_unauthorized(
     user = {"alex": users.alex, "sam": users.sam, "admin": None, "wall": wall}[who]
     client = await connect(user)
     options = dict(entry.options)
-    answer = await _rules(client, minutes=10, nuces_per_day={"alex": 9})
+    answer = await _rules(client, minutes=10)
     assert not answer["success"]
     assert answer["error"]["code"] == "unauthorized"
     await hass.async_block_till_done()
@@ -200,9 +198,10 @@ async def test_nobody_changes_them_without_a_loaded_entry(
 
 
 async def test_the_values_are_checked(
-    entry, store: LaresStore, users: Users, connect
+    hass: HomeAssistant, entry, store: LaresStore, users: Users, connect
 ) -> None:
     client = await connect(users.robin)
+    options = dict(entry.options)
     # Below 3 minutes a Nux could run down before the release is seen (#16).
     for bad in (
         {"minutes": 2},
@@ -213,13 +212,15 @@ async def test_the_values_are_checked(
         {"money": "1"},
         {"tablet": "yes"},
         {"tablet_limit": 0},
-        {"nuces_per_day": {"alex": -1}},
-        {"nuces_per_day": {"alex": 1.5}},
     ):
         answer = await _rules(client, **bad)
         assert answer["error"]["code"] == "invalid_format", bad
-    answer = await _rules(client, nuces_per_day={"nobody": 1})
-    assert answer["error"]["code"] == "not_found"
+    # Nuces per day are set with setup/child/save only.
+    answer = await _rules(client, nuces_per_day={"alex": 9})
+    assert answer["error"]["code"] == "invalid_format"
+    await hass.async_block_till_done()
+    assert entry.subentries["alex"].data[CONF_NUCES_PER_DAY] == 2
+    assert dict(entry.options) == options
     assert store.rules.minutes == 5
 
     answer = await _rules(client, minutes=3, money=0.125, tablet_limit=None)
@@ -273,7 +274,10 @@ async def test_nuces_per_day_apply_from_the_next_midnight(
     connect,
 ) -> None:
     client = await connect(users.robin)
-    assert (await _rules(client, nuces_per_day={"sam": 5}))["success"]
+    answer = await _send(
+        client, type="lares/setup/child/save", child="sam", nuces_per_day=5
+    )
+    assert answer["success"]
     await hass.async_block_till_done()
     # Nothing more today: the day was credited already, with the first Nuces.
     assert store.ledger.balance("sam") == 2

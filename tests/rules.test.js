@@ -1,7 +1,5 @@
 // The rules for everybody in Setup, as rows that work at once, in Node; and what
-// the rules do on Today. Removed with the tab Rules (#90): the tests of its
-// fields (parseWhole, parseMoney, checkDraft, savedMoney, rulesModel), of its
-// draft and of Save, its two columns and the line of 30 days.
+// the rules do on Today.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STEPPER_DELAY } from '../custom_components/lares/frontend/blocks.js';
 import { SetupView, resolveSetupPath, setupModel } from '../custom_components/lares/frontend/page-setup.js';

@@ -30,7 +30,7 @@ CONF_TABLET = "tablet"
 # the page takes (#84). Without one the place in the family decides.
 CONF_COLOR = "color"
 COLORS = 10
-# The rules, in the options too; parents change them on the page (Rules),
+# The rules, in the options too; parents change them on the page (in Setup),
 # and a change applies to later bookings only (ADR-0003).
 CONF_NUX_MINUTES = "nux_minutes"
 CONF_NUX_MONEY = "nux_money"

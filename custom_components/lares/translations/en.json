@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lares",
-        "description": "Who are the parents? Only parents can give, take and spend Nuces. You can leave this empty: the page of Lares asks for them. Children are added afterwards, under Lares in Devices & services.",
+        "description": "Who are the parents? Only parents can give, take and spend Nuces. You can leave this empty: the page of Lares asks for them. Children are added afterwards, on the page of Lares.",
         "data": {
           "parents": "Parents"
         },
