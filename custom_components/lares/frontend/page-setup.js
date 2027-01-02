@@ -234,6 +234,8 @@ export class SetupView {
     this._humour = new HumourRow(callWS, () => this._texts);
     this._parents = new ParentsPage(this.root, callWS, options);
     this._steps = new StepsPage(this.root, callWS, options);
+    // "Step n of m" stands at the end of the row of the choice.
+    this._ways.append(this._steps.stepOf);
     this._add = new AddChildPage(this.root, callWS, options);
     this._child = new ChildPage(this.root, callWS, options);
     this._rules = new RulesPage(this.root, callWS, options);
@@ -457,7 +459,10 @@ export class SetupView {
   // The choice at the top of the overview and of the steps.
   _renderWays(texts, view, stepsPage, overview) {
     const show = view?.parent === true && view?.access !== 'setup' && (stepsPage || overview);
-    this._ways.hidden = !show;
+    // Without a parent the choice is not offered, but the row still says where
+    // the first step stands.
+    this._ways.hidden = !(show || stepsPage);
+    this._choice.hidden = !show;
     this._choice.setAttribute('aria-label', texts.steps.waysLabel);
     const radios = [
       [this._overviewWay, texts.steps.overview, !stepsPage],

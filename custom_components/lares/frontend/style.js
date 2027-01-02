@@ -617,19 +617,23 @@ h3.sub {
 
 /* Setup, a child: the form of name and colour, and the ten colours. */
 .form { display: grid; gap: 16px; max-width: 640px; }
-.colors { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.colors { display: flex; flex-wrap: wrap; gap: 4px; }
+.child-main { display: grid; gap: var(--s3); }
 .colors button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .colors button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--primary-text-color); }
 .colors i { width: 30px; height: 30px; border-radius: 50%; }
-.child .end {
+.child-page .end {
   display: grid;
   gap: var(--s2);
   margin-top: var(--s3);
 }
 
 /* Setup, step by step: the choice at the top, the marks, one box per step. */
-.setup > .ways {
-  margin-bottom: var(--s3);
+.guide .parents {
+  grid-template-columns: minmax(0, 1fr);
+}
+.guide .actions .button {
+  flex: 0 1 auto;
 }
 .guide {
   display: grid;
@@ -652,8 +656,8 @@ h3.sub {
   color: var(--error-color);
   font-weight: 600;
 }
-.guide .step-of {
-  text-align: center;
+.ways .step-of {
+  margin-inline-start: auto;
 }
 /* Adding a child: the users to choose from, one radio each. */
 .guide .picks {

@@ -8,6 +8,7 @@ import {
   USERS_PATH,
   initialSelection,
   orderUsers,
+  parentColor,
   parentsMessage,
   usersMessage,
 } from '../custom_components/lares/frontend/setup-parents.js';
@@ -108,7 +109,10 @@ describe('parents: the page', () => {
     const headings = all(page).filter((el) => el.tagName === 'H3');
     expect(headings.map((el) => el.textContent)).toEqual(['Other users']);
     expect(all(page).some((el) => el.textContent === 'Alex')).toBe(false);
-    expect(rows(page)[0].children[0].style.background).toBe(ADULT_COLOR);
+    // By position in the list, from the fourth colour on (#113).
+    expect(rows(page)[0].children[0].style.background).toBe(parentColor(0));
+    expect(rows(page)[1].children[0].style.background).toBe(parentColor(1));
+    expect(parentColor(0)).not.toBe(parentColor(1));
   });
 
   it('says it in German with du', async () => {
