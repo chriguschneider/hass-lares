@@ -30,7 +30,7 @@ import {
   letterOf,
 } from './page-today.js';
 import { STEP_COUNT, storedStep } from './first-time.js';
-import { ChildPage } from './setup-child.js';
+import { ChildPage, devicesCount, tabletsOf } from './setup-child.js';
 import { HumourRow } from './setup-humour.js';
 import { ParentsPage, parentColor } from './setup-parents.js';
 import { RulesPage, rulesSummary } from './setup-rules.js';
@@ -141,7 +141,7 @@ export function setupModel(view, state, texts, locale) {
       name: child.name,
       letter: letterOf(child.name),
       color: childColor(known?.color ?? child.color ?? index),
-      small: waiting ? s.notFinished : known?.tablet ? s.tablet : s.noDevice,
+      small: waiting ? s.notFinished : devicesCount(tabletsOf(child).length, texts),
       pale: waiting,
       // Every parent changes a child on the page (ADR-0008).
       to: waiting ? { page: 'add', id: child.id } : { page: 'child', id: child.id },
