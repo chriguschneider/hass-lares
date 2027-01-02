@@ -60,3 +60,13 @@ MIN_NUX_MINUTES = 3
 # Family Link takes 1 to 1440 bonus minutes (docs/upstream.md, "How the
 # actions behave"); a day has as many.
 MAX_MINUTES = 1440
+
+# A child that waits until the setup is finished (#85): stored in its subentry,
+# missing means not waiting. It has no account, sensor or device.
+CONF_WAITING = "waiting"
+# Where the setup on the page stands, in the options, so parents can go on on
+# another device. A missing ``setup_done`` means done: installations that exist
+# never see the first start.
+CONF_SETUP_DONE = "setup_done"
+CONF_SETUP_STEP = "setup_step"
+SETUP_STEPS = 4

@@ -15,6 +15,7 @@ from custom_components.lares.const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_SETUP_DONE,
     CONF_TABLET,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
@@ -83,7 +84,10 @@ async def test_user_flow_creates_entry_with_parents(hass: HomeAssistant, users) 
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Lares"
-    assert result["options"] == {CONF_PARENTS: [users.robin.id, users.kim.id]}
+    assert result["options"] == {
+        CONF_PARENTS: [users.robin.id, users.kim.id],
+        CONF_SETUP_DONE: False,
+    }
 
 
 async def test_lares_is_added_without_a_parent(hass: HomeAssistant, users) -> None:
@@ -94,7 +98,7 @@ async def test_lares_is_added_without_a_parent(hass: HomeAssistant, users) -> No
         result["flow_id"], {CONF_PARENTS: []}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"] == {CONF_PARENTS: []}
+    assert result["options"] == {CONF_PARENTS: [], CONF_SETUP_DONE: False}
     # Also with the field left out altogether.
     await hass.config_entries.async_remove(result["result"].entry_id)
     result = await hass.config_entries.flow.async_init(
@@ -102,7 +106,7 @@ async def test_lares_is_added_without_a_parent(hass: HomeAssistant, users) -> No
     )
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"] == {CONF_PARENTS: []}
+    assert result["options"] == {CONF_PARENTS: [], CONF_SETUP_DONE: False}
 
 
 async def test_only_active_people_are_offered(hass: HomeAssistant, users) -> None:

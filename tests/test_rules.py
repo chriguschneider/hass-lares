@@ -275,14 +275,14 @@ async def test_nuces_per_day_apply_from_the_next_midnight(
     client = await connect(users.robin)
     assert (await _rules(client, nuces_per_day={"sam": 5}))["success"]
     await hass.async_block_till_done()
-    # Nothing today: the day was credited already.
-    assert store.ledger.balance("sam") == 0
+    # Nothing more today: the day was credited already, with the first Nuces.
+    assert store.ledger.balance("sam") == 2
 
     freezer.move_to("2027-01-06 00:00:00+01:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert store.ledger.balance("sam") == 5
-    assert store.ledger.balance("mia") == 2
+    assert store.ledger.balance("sam") == 2 + 5
+    assert store.ledger.balance("mia") == 2 + 2
 
 
 async def test_an_open_page_gets_the_new_rules_without_a_gap(

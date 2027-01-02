@@ -116,6 +116,7 @@ async def test_a_parent_sees_who_may_do_what_and_the_connection(
             "tablet": "tab-alex",
             "nuces_per_day": 2,
             "color": 0,
+            "waiting": False,
         },
         {
             "id": "mia",
@@ -125,6 +126,7 @@ async def test_a_parent_sees_who_may_do_what_and_the_connection(
             "tablet": None,
             "nuces_per_day": 2,
             "color": 1,
+            "waiting": False,
         },
     ]
     # ... and never the ID of a parent.
