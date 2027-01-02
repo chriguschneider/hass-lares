@@ -11,6 +11,8 @@ release notes.
 
 ### Changed
 
+- Times in English read *3:20 PM*, not *03:20 PM*, and German durations say
+  *1 h 10 min* in place of *1 Std. 10 Min.*. Requires restart.
 - A new child has its first Nuces at once: the daily Nuces of the day it is
   added or starts are booked right away, and the next ones at midnight, also
   for children added in the dialog. Accounts that exist are not touched. Behind
