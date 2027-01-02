@@ -148,8 +148,10 @@ export function setupModel(view, state, texts, locale) {
     };
   });
   // Colours as on the page of the parents: their position in the list there,
-  // which is by name, parents first (setup-parents.js).
-  const parentNames = [...data.parents].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  // which is by name, parents first (setup-parents.js). Compared by code point
+  // like the server's casefold sort (setup_commands.py), not by locale.
+  const byName = (name) => name.toLowerCase();
+  const parentNames = [...data.parents].sort((a, b) => (byName(a) < byName(b) ? -1 : byName(a) > byName(b) ? 1 : 0));
   const connection = data.connection;
   return {
     rules: rulesSummary(view, texts, locale),
