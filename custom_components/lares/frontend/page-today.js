@@ -186,21 +186,82 @@ export function clampNuces(value, balance) {
   return Math.min(Math.max(n, 1), max);
 }
 
+/** The devices of a child in the order chosen (ADR-0009); maybe none. */
+export function devicesOf(child) {
+  return Array.isArray(child?.tablets) ? child.tablets.filter((device) => device && typeof device === 'object') : [];
+}
+
+/** The key of a device on the page: its ID (parents only), else its place. */
+export function deviceKey(device, index) {
+  return typeof device?.id === 'string' && device.id ? device.id : `#${index}`;
+}
+
+/** The name of a device as shown; *Tablet* when Family Link gives none. */
+export function deviceName(device, texts) {
+  const name = typeof device?.name === 'string' ? device.name.trim() : '';
+  return name || texts.today.tablet;
+}
+
+/** "Tablet of Alex": the device and the child, for labels and answers. */
+export function deviceOfChild(device, childName, texts) {
+  return fill(texts.today.deviceOf, { device: deviceName(device, texts), name: childName });
+}
+
+const endOf = (device) => {
+  const at = Date.parse(device?.ends_at);
+  return Number.isNaN(at) ? -Infinity : at;
+};
+
 /**
- * Time given is running on the child's tablet: it has an end by the clock.
- * A daily limit with minutes left runs by use and has nothing to stop.
+ * The device a release goes to when nobody chose one: the one whose time ends
+ * last, else the first. Only devices with an ID can be chosen.
  */
-export function timeRunning(child) {
-  return Boolean(child?.tablet?.ends_at);
+export function defaultDevice(devices) {
+  const named = devices.filter((device) => typeof device?.id === 'string' && device.id);
+  if (!named.length) return null;
+  const running = named.filter((device) => device.ends_at).sort((a, b) => endOf(b) - endOf(a));
+  return (running[0] ?? named[0]).id;
 }
 
 /**
- * The lock button of a card: 'lock', 'unlock', or null without a tablet or
- * while the lock state is unknown. Only the lock the server reports counts,
- * never whether time is left.
+ * The choice per child, fixed the first time its devices are shown, so that a
+ * new view never moves it under the finger; worked out again only when the
+ * chosen device is gone. Children not in the view keep theirs.
  */
-export function lockKind(child) {
-  const locked = child?.tablet?.locked;
+export function keptChoices(children, chosen = {}) {
+  const next = { ...chosen };
+  for (const child of children ?? []) {
+    const devices = devicesOf(child);
+    if (devices.some((device) => device.id === next[child.id])) continue;
+    const id = defaultDevice(devices);
+    if (id === null) delete next[child.id];
+    else next[child.id] = id;
+  }
+  return next;
+}
+
+/** The device a release of this child goes to, or null. */
+export function chosenDevice(child, chosen = {}) {
+  const devices = devicesOf(child);
+  const id = devices.some((device) => device.id === chosen?.[child.id]) ? chosen[child.id] : defaultDevice(devices);
+  return devices.find((device) => device.id === id) ?? null;
+}
+
+/**
+ * Time given is running on a device: it has an end by the clock. A daily
+ * limit with minutes left runs by use and has nothing to stop.
+ */
+export function timeRunning(device) {
+  return Boolean(device?.ends_at);
+}
+
+/**
+ * The lock button of a device: 'lock', 'unlock', or null while the lock state
+ * is unknown. Only the lock the server reports counts, never whether time is
+ * left.
+ */
+export function lockKind(device) {
+  const locked = device?.locked;
   if (locked === true) return 'unlock';
   if (locked === false) return 'lock';
   return null;
@@ -230,35 +291,56 @@ export function timeLeftText(tablet, texts, locale) {
   return time ? fill(t.leftUntil, { left, time }) : fill(t.left, { left });
 }
 
-/** Label and value for each line of a card. Without a tablet, no tablet lines. */
+/** The earliest next bedtime of the devices, or null when none says one. */
+export function earliestBedtime(devices) {
+  const times = devices.map((device) => Date.parse(device?.bedtime)).filter((at) => !Number.isNaN(at));
+  return times.length ? new Date(Math.min(...times)).toISOString() : null;
+}
+
+/** The screen time of today over all devices; null as soon as one does not know. */
+export function screenTimeSum(devices) {
+  let sum = 0;
+  for (const device of devices) {
+    const minutes = device?.screen_time_today;
+    if (minutes === null || minutes === undefined || !Number.isFinite(Number(minutes))) return null;
+    sum += Number(minutes);
+  }
+  return sum;
+}
+
+/**
+ * Label and value for the balance and the bottom line of a card: the earliest
+ * bedtime and the screen time of all devices. Without a device, no device lines.
+ */
 export function cardFacts(child, texts, locale) {
   const t = texts.today;
   const facts = [{ key: 'balance', label: t.balance, value: nucesText(child.balance, texts) }];
-  const tablet = child.tablet;
-  if (!tablet) return facts;
+  const devices = devicesOf(child);
+  if (!devices.length) return facts;
+  const bedtime = earliestBedtime(devices);
   facts.push(
-    { key: 'timeLeft', label: t.timeLeft, value: timeLeftText(tablet, texts, locale) },
-    { key: 'screenTime', label: t.screenTime, value: formatMinutes(tablet.screen_time_today, texts) },
-    { key: 'bedtime', label: t.bedtime, value: formatClock(tablet.bedtime, locale) ?? t.unknown },
+    { key: 'screenTime', label: t.screenTime, value: formatMinutes(screenTimeSum(devices), texts) },
+    { key: 'bedtime', label: t.bedtime, value: (bedtime && formatClock(bedtime, locale)) ?? t.unknown },
   );
   return facts;
 }
 
 /**
- * How many tablets are on: with one the time it has left, with several when
- * the first of them ends. Without the number it needs, only the count.
+ * How many devices are on, over all children: with one the time it has left,
+ * with several when the first of them ends. Without the number it needs,
+ * only the count.
  */
 export function runningText(running, texts, locale) {
   const t = texts.today;
   if (!running.length) return t.summaryIdle;
   if (running.length === 1) {
-    const left = running[0].tablet.time_left;
+    const left = running[0].time_left;
     return left === null || left === undefined
       ? t.summaryOneOn
       : fill(t.summaryOne, { left: formatMinutes(left, texts) });
   }
   const first = running
-    .map((child) => new Date(child.tablet.ends_at))
+    .map((device) => new Date(device.ends_at))
     .filter((date) => !Number.isNaN(date.getTime()))
     .sort((a, b) => a - b)[0];
   const n = running.length;
@@ -272,7 +354,8 @@ export function runningText(running, texts, locale) {
 export function summaryText(children, texts, locale) {
   const t = texts.today;
   const parts = [];
-  if (children.some((child) => child.tablet)) parts.push(runningText(children.filter(timeRunning), texts, locale));
+  const devices = children.flatMap(devicesOf);
+  if (devices.length) parts.push(runningText(devices.filter(timeRunning), texts, locale));
   const empty = children.filter((child) => sliderMax(child.balance) < 1).map((child) => child.name);
   if (empty.length) parts.push(fill(t.summaryEmpty, { names: formatList(empty, locale) }));
   return parts.join(' ');
@@ -296,24 +379,6 @@ export function barShare(tablet) {
 }
 
 /**
- * The bar of a card: empty while no time runs, so the boxes of children with
- * a tablet look alike; null without a tablet, while the time left is unknown
- * (an empty bar would say 0), or when the length of the running release is
- * not known.
- */
-export function cardBar(child) {
-  const left = child?.tablet?.time_left;
-  if (left === null || left === undefined) return null;
-  return timeRunning(child) ? barShare(child.tablet) : 0;
-}
-
-/** The devices of a child: ``tablets``, else the one ``tablet``; maybe none. */
-function devicesOf(child) {
-  if (Array.isArray(child?.tablets)) return child.tablets;
-  return child?.tablet ? [child.tablet] : [];
-}
-
-/**
  * The ring around the photo of a child: null without a device (no ring). The
  * device whose time ends last decides the arc; ``share`` is what is left of
  * its length, 0 to 1, or null when the length or the time left is unknown
@@ -325,10 +390,6 @@ export function ringModel(child) {
   const devices = devicesOf(child);
   if (!devices.length) return null;
   const locked = devices.every((device) => device?.locked === true);
-  const endOf = (device) => {
-    const at = Date.parse(device.ends_at);
-    return Number.isNaN(at) ? -Infinity : at;
-  };
   const last = devices.filter((device) => device?.ends_at).sort((a, b) => endOf(b) - endOf(a))[0];
   if (!last) {
     const known = devices.some((device) => device?.time_left !== null && device?.time_left !== undefined);
@@ -356,16 +417,15 @@ export function ringLabel(ring, name, texts) {
   });
 }
 
-/** A tablet that says nothing at all: every value unknown. */
-export function givesNoValues(child) {
-  const tablet = child?.tablet;
-  if (!tablet) return false;
+/** A device that says nothing at all: every value unknown. */
+export function givesNoValues(device) {
+  if (!device || typeof device !== 'object') return false;
   return ['time_left', 'ends_at', 'screen_time_today', 'bedtime', 'locked'].every(
-    (key) => tablet[key] === null || tablet[key] === undefined,
+    (key) => device[key] === null || device[key] === undefined,
   );
 }
 
-/** The entries of Needs you, for a parent: tablets that give no values. */
+/** The entries of Needs you, for a parent: each device that gives no values. */
 export function needsModel(children, texts, connectionProblem = false) {
   const t = texts.today;
   const action = { text: t.openFamilyLink, path: FAMILY_LINK_PATH };
@@ -383,14 +443,21 @@ export function needsModel(children, texts, connectionProblem = false) {
     : [];
   return [
     ...connection,
-    ...children.filter(givesNoValues).map((child) => ({
-      id: child.id,
-      letter: letterOf(child.name),
-      color: childColor(child.color),
-      title: fill(t.noValues, { name: child.name }),
-      line: t.noValuesWhy,
-      action,
-    })),
+    ...children.flatMap((child) => {
+      const devices = devicesOf(child);
+      return devices
+        .map((device, index) => ({ device, index }))
+        .filter(({ device }) => givesNoValues(device))
+        .map(({ device, index }) => ({
+          id: `${child.id}/${deviceKey(device, index)}`,
+          letter: letterOf(child.name),
+          color: childColor(child.color),
+          title: fill(t.noValues, { device: deviceOfChild(device, child.name, texts) }),
+          // With several, the others may still take time.
+          line: devices.length > 1 ? t.noValuesWhyDevice : t.noValuesWhy,
+          action,
+        }));
+    }),
   ];
 }
 
@@ -418,7 +485,7 @@ export function statusModel(children, needs, texts, locale, since, plain, busy =
 
 // The answer shows where the button was pressed, in the card of the child:
 // − and + beside the balance, a release or a payment right below the use
-// buttons, Stop, Lock and Unlock above the buttons at the bottom.
+// buttons, Stop, Lock and Unlock below the row of their device.
 const BALANCE_COMMANDS = ['take', 'give'];
 const CARD_COMMANDS = ['stop', 'lock', 'unlock'];
 export function placeOf(kind) {
@@ -460,14 +527,17 @@ const SLIDER_COMMANDS = ['release', 'pay_out'];
 /**
  * ``nuces``, ``busy`` and ``status`` are per child: each card has a slider of
  * its own, and while a release for Alex waits for Google, Sam's buttons work
- * (ADR-0005). A status is {tone, text, place}. ``confirm`` is the one
- * question about pocket money on the page, {child, nuces}, or null.
+ * (ADR-0005). A status is {tone, text, place}, and ``device``, the key of
+ * its row, for Stop, Lock and Unlock. ``confirm`` is the one question about
+ * pocket money on the page, {child, nuces}, or null. ``chosen`` is the
+ * device a release goes to, per child (keptChoices).
  */
 export const INITIAL_STATE = Object.freeze({
   nuces: Object.freeze({}),
   busy: Object.freeze({}),
   confirm: null,
   status: Object.freeze({}),
+  chosen: Object.freeze({}),
 });
 
 const isBusy = (state, childId) => Boolean(state.busy?.[childId]);
@@ -495,15 +565,18 @@ export function todayModel(view, state, texts, locale, since = null) {
   const needs = parent ? needsModel(children, texts, view.connection_problem === true) : [];
   const rules = view.rules ?? {};
   const cards = children.map((child) => {
-    const lock = lockKind(child);
     const busy = isBusy(state, child.id);
     const facts = cardFacts(child, texts, locale);
     const ring = ringModel(child);
     const fact = (key) => facts.find((f) => f.key === key) ?? null;
-    // An error after − or + is too long for beside the balance: it stands
-    // where the answer to Lock does, above the buttons.
+    // An error after − or + is too long for beside the balance: it keeps a
+    // line of its own below all rows, above the bottom line (#62).
     const atBalance = statusAt(state, child.id, 'balance');
     const balanceError = atBalance?.tone === 'error' ? atBalance : null;
+    const atCard = statusAt(state, child.id, 'card');
+    // Not while old, busy, in an error or while something needs a parent.
+    const quiet = !since && !needs.length && !busy && !atCard && !balanceError;
+    const rows = rowsModel(child, parent, state, texts, locale, quiet ? quipText('locked', locale, view.plain) : null);
     return {
       id: child.id,
       name: child.name,
@@ -517,10 +590,9 @@ export function todayModel(view, state, texts, locale, since = null) {
         number: numberFormat(locale).format(child.balance),
         label: fact('balance').value,
       },
-      timeLeft: fact('timeLeft'),
-      bar: cardBar(child),
+      rows,
       // The one line at the bottom of the card: bedtime, then screen time.
-      // Without a tablet there are none, not empty ones.
+      // Without a device there are none, not empty ones.
       extras: [
         ['bedtime', 'weather-night'],
         ['screenTime', 'chart-bar'],
@@ -534,42 +606,19 @@ export function todayModel(view, state, texts, locale, since = null) {
           value: f.value,
           title: fill(t.fact, { label: f.label, value: f.value }),
         })),
-      locked: child.tablet?.locked === true ? t.locked : null,
-      // Not while old, busy, in an error or while something needs a parent.
-      lockedQuip:
-        child.tablet?.locked === true && !since && !needs.length && !busy && !statusAt(state, child.id, 'card') && !balanceError
-          ? quipText('locked', locale, view.plain)
-          : null,
+      // The expression beside "locked" (#93), at most once per card.
+      lockedQuip: rows.find((row) => row.quip)?.quip ?? null,
       // The button that was pressed turns while its command runs.
       pressed: parent ? (state.busy?.[child.id] ?? null) : null,
       controls: parent
         ? {
             take: { symbol: 'minus', label: fill(t.takeLabel, { name: child.name }), disabled: busy },
             give: { symbol: 'plus', label: fill(t.giveLabel, { name: child.name }), disabled: busy },
-            // Stopping needs no Nuces and no use: it is there while time runs.
-            stop: timeRunning(child)
-              ? {
-                  symbol: 'stop',
-                  label: fill(t.stopLabel, { name: child.name }),
-                  disabled: busy,
-                }
-              : null,
-            lock: lock
-              ? {
-                  kind: lock,
-                  symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
-                  label: fill(t[`${lock}Label`], { name: child.name }),
-                  // Locking ends the running bonus for good (docs/upstream.md),
-                  // so the parent reads it before the tap, not after.
-                  note: lock === 'lock' && timeRunning(child) ? t.lockEndsTime : null,
-                  disabled: busy,
-                }
-              : null,
           }
         : null,
       spend: parent ? spendModel(child, view.nux ?? {}, rules, state, texts, locale) : null,
       answer: parent && !balanceError ? atBalance : null,
-      status: parent ? (balanceError ?? statusAt(state, child.id, 'card')) : null,
+      status: parent ? balanceError : null,
     };
   });
   return {
@@ -578,6 +627,59 @@ export function todayModel(view, state, texts, locale, since = null) {
     cards,
     busy: children.some((child) => isBusy(state, child.id)),
   };
+}
+
+const ROW_COMMANDS = ['stop', 'lock', 'unlock'];
+
+/**
+ * A row per device: its name, what it has (locked first, else the time in
+ * words), and for a parent Stop while time runs there and Lock or Unlock.
+ * ``quip`` is the expression beside the first "locked" of the card, or null.
+ */
+export function rowsModel(child, parent, state, texts, locale, quip = null) {
+  const t = texts.today;
+  const busy = isBusy(state, child.id);
+  const kind = state.busy?.[child.id] ?? null;
+  const said = statusAt(state, child.id, 'card');
+  let quipLeft = quip;
+  return devicesOf(child).map((device, index) => {
+    const key = deviceKey(device, index);
+    const locked = device.locked === true;
+    const running = timeRunning(device);
+    const lock = lockKind(device);
+    const phrase = deviceOfChild(device, child.name, texts);
+    const rowQuip = locked ? quipLeft : null;
+    if (rowQuip) quipLeft = null;
+    const status = parent && said?.device === key ? said : null;
+    const pressed = parent && ROW_COMMANDS.includes(kind) && said?.device === key ? kind : null;
+    return {
+      key,
+      id: typeof device.id === 'string' ? device.id : null,
+      name: deviceName(device, texts),
+      locked: locked ? t.locked : null,
+      value: locked ? null : timeLeftText(device, texts, locale),
+      quip: rowQuip,
+      pressed,
+      stop:
+        parent && running
+          ? { symbol: 'stop', label: fill(t.stopLabel, { device: phrase }), disabled: busy }
+          : null,
+      lock:
+        parent && lock
+          ? {
+              kind: lock,
+              symbol: lock === 'lock' ? 'lock' : 'lock-open-variant',
+              label: fill(t[`${lock}Label`], { device: phrase }),
+              disabled: busy,
+            }
+          : null,
+      // Locking ends the running bonus for good (docs/upstream.md), so the
+      // parent reads it before the tap, at the row where time runs. An answer
+      // takes the place of the note.
+      note: parent && lock === 'lock' && running && !status?.text ? t.lockEndsTime : null,
+      status,
+    };
+  });
 }
 
 /**
@@ -595,23 +697,39 @@ export function spendModel(child, nux, rules, state, texts, locale) {
   const worth = Math.max(nuces, 1);
   const busy = isBusy(state, child.id);
   const uses = [];
-  // A release counts only once the tablet shows more time than before
+  const devices = devicesOf(child);
+  const several = devices.length > 1;
+  const device = chosenDevice(child, state.chosen);
+  const phrase = device ? deviceOfChild(device, name, texts) : null;
+  // A release counts only once the device shows more time than before
   // (ADR-0005), so without a known time left the server refuses it
-  // (time_left_unknown): the button is off and the note says why.
+  // (time_left_unknown): the button is off and the note says why. Only the
+  // chosen device counts; another may know its time.
   let tabletOff = false;
-  // Without a tablet, or with the use off in the rules, there is no tablet
+  let choice = null;
+  // Without a device, or with the use off in the rules, there is no tablet
   // button at all, not a dead one. The server refuses it all the same.
-  if (child.tablet && rules.tablet !== false) {
-    tabletOff = child.tablet.time_left === null || child.tablet.time_left === undefined;
+  if (devices.length && rules.tablet !== false) {
+    tabletOff = !device || device.time_left === null || device.time_left === undefined;
     const minutes = formatMinutes(worth * (nux.minutes ?? 0), texts);
     uses.push({
       use: 'release',
       symbol: 'tablet',
       text: minutes,
-      label: fill(t.useTabletLabel, { minutes, name }),
+      label: several && device ? fill(t.useDeviceLabel, { minutes, device: phrase }) : fill(t.useTabletLabel, { minutes, name }),
       working: t.working.release,
       off: empty || tabletOff,
     });
+    // Which device gets the time: only with two or more to choose from.
+    const named = devices.filter((d) => typeof d.id === 'string' && d.id);
+    if (named.length > 1) {
+      choice = {
+        label: t.onWhich,
+        name: fill(t.onWhichLabel, { name }),
+        options: named.map((d) => ({ id: d.id, text: deviceName(d, texts), checked: d.id === device?.id })),
+        disabled: busy,
+      };
+    }
   }
   if (rules.pocket_money !== false) {
     const money = formatMoney(worth * (nux.money ?? 0), nux.currency, locale);
@@ -630,7 +748,9 @@ export function spendModel(child, nux, rules, state, texts, locale) {
   const note = empty
     ? fill(t.nothingToUse, { name })
     : tabletOff
-      ? fill(t.tabletNoTimeLeft, { name })
+      ? several && device
+        ? fill(t.deviceNoTimeLeft, { device: phrase })
+        : fill(t.tabletNoTimeLeft, { name })
       : null;
   // One filled button per card: the first use that can be had, none if none.
   const main = uses.find((spec) => !spec.off) ?? null;
@@ -648,6 +768,9 @@ export function spendModel(child, nux, rules, state, texts, locale) {
         }
       : null;
   return {
+    // The ID a release sends (ADR-0009), or null without a device.
+    device: device?.id ?? null,
+    choice,
     slider: {
       label: t.slider,
       name: fill(t.sliderLabel, { name }),
@@ -701,11 +824,26 @@ export function refusalValues(placeholders, texts) {
   return values;
 }
 
-/** The status line after a command answered; result or the reason. */
-export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
+/**
+ * Who a command is about: ``device`` is the phrase "Tablet of Alex", and
+ * ``several`` whether a release has to name it (two or more devices).
+ */
+function aboutDevice(child, device, texts) {
+  return {
+    device: deviceOfChild(device ?? {}, child.name, texts),
+    several: Boolean(device) && devicesOf(child).length > 1,
+  };
+}
+
+/**
+ * The status line after a command answered; result or the reason. ``device``
+ * is the device of the view it went to, for Stop, Lock, Unlock and a release.
+ */
+export function resultStatus(kind, child, detail, texts, locale, nux = {}, device = null) {
   const t = texts.today;
   const name = child.name;
   const place = placeOf(kind);
+  const about = aboutDevice(child, device, texts);
   if (detail.error) {
     const code = detail.error.code;
     if (code === CONNECTION_LOST && BOOKING_COMMANDS.includes(kind)) {
@@ -713,20 +851,26 @@ export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
     }
     const reason = errorText(code, texts, refusalValues(detail.error.placeholders, texts));
     const template =
-      { release: t.notReleased, stop: t.notStopped, lock: t.notLocked, unlock: t.notUnlocked }[kind] ??
-      t.notBooked;
-    return { tone: 'error', text: fill(template, { reason }), place };
+      {
+        release: about.several ? t.notReleasedOn : t.notReleased,
+        stop: t.notStopped,
+        lock: t.notLocked,
+        unlock: t.notUnlocked,
+      }[kind] ?? t.notBooked;
+    return { tone: 'error', text: fill(template, { reason, device: about.device }), place };
   }
   const result = detail.result ?? {};
   switch (kind) {
     case 'release': {
       const minutes = formatMinutes(result.minutes, texts);
       const time = formatClock(result.ends_at, locale);
+      const left = formatMinutes(result.time_left, texts);
+      const [until, plain] = about.several ? [t.releasedOnUntil, t.releasedOn] : [t.releasedUntil, t.released];
       return {
         tone: 'ok',
         text: time
-          ? fill(t.releasedUntil, { minutes, name, time })
-          : fill(t.released, { minutes, name, left: formatMinutes(result.time_left, texts) }),
+          ? fill(until, { minutes, name, time, device: about.device })
+          : fill(plain, { minutes, name, left, device: about.device }),
         place,
       };
     }
@@ -742,11 +886,11 @@ export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
       };
     case 'stop':
       // Only what the tablet reported: accepted is not yet stopped.
-      return { tone: 'ok', text: fill(result.stopped === false ? t.stopNotSeen : t.stopped, { name }), place };
+      return { tone: 'ok', text: fill(result.stopped === false ? t.stopNotSeen : t.stopped, about), place };
     case 'lock':
-      return { tone: 'ok', text: fill(t.lockedDone, { name }), place };
+      return { tone: 'ok', text: fill(t.lockedDone, about), place };
     case 'unlock':
-      return { tone: 'ok', text: fill(t.unlockedDone, { name }), place };
+      return { tone: 'ok', text: fill(t.unlockedDone, about), place };
     // Short, beside the balance that shows the new number already.
     case 'take':
       return { tone: 'ok', text: t.taken, place };
@@ -756,15 +900,20 @@ export function resultStatus(kind, child, detail, texts, locale, nux = {}) {
 }
 
 /** The status line while a command is under way. */
-export function busyStatus(kind, child, nuces, texts, locale, nux = {}) {
+export function busyStatus(kind, child, nuces, texts, locale, nux = {}, device = null) {
   const t = texts.today;
   const name = child.name;
   const place = placeOf(kind);
+  const about = aboutDevice(child, device, texts);
   switch (kind) {
     case 'release':
       return {
         tone: 'busy',
-        text: fill(t.releasing, { minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts), name }),
+        text: fill(about.several ? t.releasingOn : t.releasing, {
+          minutes: formatMinutes(nuces * (nux.minutes ?? 0), texts),
+          name,
+          device: about.device,
+        }),
         place,
       };
     case 'pay_out':
@@ -774,13 +923,13 @@ export function busyStatus(kind, child, nuces, texts, locale, nux = {}) {
         place,
       };
     case 'stop':
-      return { tone: 'busy', text: fill(t.stopping, { name }), place };
+      return { tone: 'busy', text: fill(t.stopping, about), place };
     // The server answers once the tablet reports the new state, or says
     // after 90 s that it is not confirmed; until then it is under way.
     case 'lock':
-      return { tone: 'busy', text: fill(t.locking, { name }), place };
+      return { tone: 'busy', text: fill(t.locking, about), place };
     case 'unlock':
-      return { tone: 'busy', text: fill(t.unlocking, { name }), place };
+      return { tone: 'busy', text: fill(t.unlocking, about), place };
     default:
       return { tone: 'busy', text: t.booking, place };
   }
@@ -832,17 +981,26 @@ export function askedState(state, childId, nuces) {
   return { ...state, confirm: { child: childId, nuces }, status };
 }
 
-/** The websocket message for a command of the page. */
-export function commandMessage(kind, childId, nuces) {
+/** The state once a parent chose the device a release of this child goes to. */
+export function choseState(state, childId, deviceId) {
+  return { ...state, chosen: { ...state.chosen, [childId]: deviceId } };
+}
+
+/**
+ * The websocket message for a command of the page. A command for a device
+ * always names it (ADR-0009), so none falls back to the main device.
+ */
+export function commandMessage(kind, childId, nuces, tablet = null) {
+  const on = typeof tablet === 'string' && tablet ? { tablet } : {};
   switch (kind) {
     case 'release':
-      return { type: 'lares/release', child: childId, nuces };
+      return { type: 'lares/release', child: childId, nuces, ...on };
     case 'stop':
-      return { type: 'lares/stop_tablet', child: childId };
+      return { type: 'lares/stop_tablet', child: childId, ...on };
     case 'lock':
-      return { type: 'lares/lock_tablet', child: childId };
+      return { type: 'lares/lock_tablet', child: childId, ...on };
     case 'unlock':
-      return { type: 'lares/unlock_tablet', child: childId };
+      return { type: 'lares/unlock_tablet', child: childId, ...on };
     default:
       return { type: 'lares/book', child: childId, use: kind, nuces };
   }
@@ -863,7 +1021,12 @@ export class TodayView {
     this._navigate = options.navigate;
     this._memory = options.memory ?? {};
     const saved = this._memory.today?.nuces;
-    this._state = { ...INITIAL_STATE, nuces: saved && typeof saved === 'object' ? { ...saved } : {} };
+    const chosen = this._memory.today?.chosen;
+    this._state = {
+      ...INITIAL_STATE,
+      nuces: saved && typeof saved === 'object' ? { ...saved } : {},
+      chosen: chosen && typeof chosen === 'object' ? { ...chosen } : {},
+    };
     this._cards = new Map();
     this._since = null;
 
@@ -930,40 +1093,54 @@ export class TodayView {
       this._cards.get(childId)?.confirmYes.focus();
       return;
     }
-    this._run(use, childId, spend.slider.value);
+    // The device chosen when the button was drawn.
+    this._run(use, childId, spend.slider.value, use === 'release' ? spend.device : null);
+  }
+
+  _choose(childId, deviceId, focus) {
+    if (isBusy(this._state, childId)) return;
+    this._state = choseState(this._state, childId, deviceId);
+    this._render();
+    if (focus) this._cards.get(childId)?.choiceButtons.get(deviceId)?.focus();
   }
 
   // The answer line of a command, scrolled into view when it is not: on a
   // phone the button may sit right above the bar, and its answer below it.
-  _reveal(kind, childId) {
+  _reveal(kind, childId, key) {
     if (this.root.hidden) return;
     const card = this._cards.get(childId);
     if (!card) return;
-    // An error after − or + stands with the answer to Lock (todayModel).
+    // An error after − or + stands on its own line below the rows (todayModel).
     const balance = card.answer.textContent ? card.answer : card.status;
-    const el = { balance, card: card.status, use: card.useStatus }[placeOf(kind)];
+    const row = card.rows.get(key)?.status;
+    const el = { balance, card: row, use: card.useStatus }[placeOf(kind)];
     if (el && !el.hidden && el.textContent) el.scrollIntoView?.({ block: 'nearest' });
   }
 
-  async _run(kind, childId, nuces) {
+  /** ``key``: the row of the device (deviceKey), for a release its ID. */
+  async _run(kind, childId, nuces, key = null) {
     const child = this._child(childId);
     if (!child || isBusy(this._state, childId)) return;
     const nux = this._view.nux ?? {};
-    const started = busyStatus(kind, child, nuces, this._texts, this._locale, nux);
+    const devices = devicesOf(child);
+    const device = key === null ? null : (devices.find((d, index) => deviceKey(d, index) === key) ?? null);
+    const tablet = typeof device?.id === 'string' ? device.id : null;
+    const at = (status) => (key === null ? status : { ...status, device: key });
+    const started = at(busyStatus(kind, child, nuces, this._texts, this._locale, nux, device));
     this._state = startedState(this._state, kind, childId, started);
     this._render();
-    this._reveal(kind, childId);
+    this._reveal(kind, childId, key);
     let detail;
     try {
-      detail = { result: await this._callWS(commandMessage(kind, childId, nuces)) };
+      detail = { result: await this._callWS(commandMessage(kind, childId, nuces, tablet)) };
     } catch (error) {
       detail = { error: { code: errorCode(error), placeholders: error?.translation_placeholders } };
     }
-    const status = resultStatus(kind, child, detail, this._texts, this._locale, nux);
+    const status = at(resultStatus(kind, child, detail, this._texts, this._locale, nux, device));
     this._state = finishedState(this._state, kind, childId, status, !detail.error);
     this._render();
     // The answer may be longer than the line while it ran.
-    this._reveal(kind, childId);
+    this._reveal(kind, childId, key);
     if (fadesAway(status, kind)) {
       setTimeout(() => {
         this._state = fadedState(this._state, childId, status);
@@ -974,9 +1151,13 @@ export class TodayView {
 
   _render() {
     if (!this._texts) return;
+    // The choice of a device is fixed when it is first shown (keptChoices).
+    if (this._view?.parent === true) {
+      this._state = { ...this._state, chosen: keptChoices(this._view.children, this._state.chosen) };
+    }
     const model = todayModel(this._view, this._state, this._texts, this._locale, this._since);
     this._model = model;
-    this._memory.today = { nuces: this._state.nuces };
+    this._memory.today = { nuces: this._state.nuces, chosen: this._state.chosen };
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
     this._empty.show(emptyOrFirstTime(model, this._view, this._texts, this._prefix));
     this._renderStatus(model.status);
@@ -1122,55 +1303,22 @@ export class TodayView {
     steps.append(take, give);
     amount.append(balance, answer, steps);
 
-    // The line of the tablet (.dev): what it has left, whether it is locked,
-    // and the round buttons for it. The symbol says what the line is about;
-    // screen readers get the word.
-    const left = element('div', 'dev');
-    const leftLine = element('div', 'line dev-line');
-    const leftMark = element('span', 'what');
-    leftMark.setAttribute('role', 'img');
-    leftMark.append(symbol('tablet'));
-    const leftValue = element('span', 'time');
-    // Never by colour alone: the lock and the word.
-    const locked = element('span', 'small locked');
-    const lockedText = element('span');
-    const lockedQuip = element('span', 'quip');
-    lockedQuip.hidden = true;
-    locked.append(symbol('lock'), lockedText, lockedQuip);
-    const controls = element('span', 'dev-buttons');
-    leftLine.append(leftMark, leftValue, locked, controls);
-    const bar = element('div', 'bar');
-    bar.setAttribute('aria-hidden', 'true');
-    const share = element('i');
-    bar.append(share);
-    left.append(leftLine, bar);
+    // A row per device (.dev-row in .dev): its name, what it has, and the
+    // round buttons for it.
+    const devs = element('div', 'dev');
 
-    // The answer to Stop, Lock and Unlock, and an error after − or +: above
-    // the line of facts, in place of the note of Lock.
+    // An error after − or +: a line of its own below all rows, in the free
+    // part of the box, so the line of facts stays at the bottom, level with
+    // those of the boxes beside it (style.js).
     const status = answerLine();
     const card = {
-      el, person, picture, face, ringBox, arc, track, badge, name, balance, locked, lockedText, lockedQuip, amount, answer,
+      el, person, picture, face, ringBox, arc, track, badge, name, balance, amount, answer,
       steps, take, give, number, failedPicture: null, shownPicture: null,
-      left, leftMark, leftValue, bar, share, controls, status, lockKind: null,
+      devs, rows: new Map(), status,
     };
     this._buildSpend(card, id);
-    card.stop = button('button round-only', () => this._run('stop', id, 0));
-    card.stop.append(symbol('stop'));
-    // Sends what the button said when it was drawn: lock or unlock, no toggle.
-    card.lock = button('button round-only', () => {
-      if (card.lockKind) this._run(card.lockKind, id, 0);
-    });
-    card.lockSymbol = element('span', 'what');
-    card.lock.append(card.lockSymbol);
-    controls.append(card.stop, card.lock);
-    // In the free part of the box, so the line of facts stays at the bottom,
-    // level with those of the boxes beside it (style.js). An answer takes the
-    // place of the note.
-    card.lockNote = element('p', 'small lock-note');
-    card.lockNote.id = `lock-note-${id}`;
-    card.lockNote.hidden = true;
     const said = element('div', 'said');
-    said.append(card.lockNote, status);
+    said.append(status);
     // Bedtime, then screen time: a symbol and the value, the word as a label.
     card.facts = element('div', 'facts');
     card.factEls = {};
@@ -1183,8 +1331,104 @@ export class TodayView {
       card.factEls[key] = { fact, mark, value, symbol: null };
       card.facts.append(fact);
     }
-    el.append(top, amount, card.spend, left, said, card.facts);
+    el.append(top, amount, card.spend, devs, said, card.facts);
     return card;
+  }
+
+  // One row of a device: the symbol, its name and state, Stop and Lock, the
+  // note of Lock and the answer to its buttons right below it.
+  _buildRow(childId, key) {
+    const el = element('div', 'dev-row');
+    el.dataset.device = key;
+    const line = element('div', 'line dev-line');
+    const mark = element('span', 'what');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(symbol('tablet'));
+    const text = element('div', 'dev-text');
+    const name = element('strong', 'dev-name');
+    const value = element('span', 'small time');
+    // Never by colour alone: the lock and the word.
+    const locked = element('span', 'small locked');
+    const lockedText = element('span');
+    const lockedQuip = element('span', 'quip');
+    lockedQuip.hidden = true;
+    locked.append(symbol('lock'), lockedText, lockedQuip);
+    text.append(name, value, locked);
+    const controls = element('span', 'dev-buttons');
+    const row = { el, name, value, locked, lockedText, lockedQuip, controls, lockKind: null };
+    row.stop = button('button round-only', () => this._run('stop', childId, 0, key));
+    row.stop.append(symbol('stop'));
+    // Sends what the button said when it was drawn: lock or unlock, no toggle.
+    row.lock = button('button round-only', () => {
+      if (row.lockKind) this._run(row.lockKind, childId, 0, key);
+    });
+    row.lockSymbol = element('span', 'what');
+    row.lock.append(row.lockSymbol);
+    controls.append(row.stop, row.lock);
+    line.append(mark, text, controls);
+    row.note = element('p', 'small lock-note');
+    row.note.id = `lock-note-${childId}-${key}`;
+    row.note.hidden = true;
+    row.status = answerLine();
+    el.append(line, row.note, row.status);
+    return row;
+  }
+
+  _renderRows(card, childId, rows, parent) {
+    const keys = rows.map((row) => row.key);
+    for (const [key, row] of card.rows) {
+      if (!keys.includes(key)) {
+        row.el.remove();
+        card.rows.delete(key);
+      }
+    }
+    rows.forEach((model, index) => {
+      let row = card.rows.get(model.key);
+      if (!row) {
+        row = this._buildRow(childId, model.key);
+        card.rows.set(model.key, row);
+      }
+      // Moved only when out of place, so focus stays on an unmoved button.
+      const order = [...card.devs.children];
+      if (order[index] !== row.el) card.devs.insertBefore(row.el, order[index] ?? null);
+      this._updateRow(row, model, parent);
+    });
+    card.devs.hidden = !rows.length;
+  }
+
+  _updateRow(row, model, parent) {
+    row.name.textContent = model.name;
+    row.value.hidden = !model.value;
+    row.value.textContent = model.value ?? '';
+    row.locked.hidden = !model.locked;
+    row.lockedText.textContent = model.locked ?? '';
+    row.lockedQuip.textContent = model.quip ? ` · ${model.quip}` : '';
+    row.lockedQuip.hidden = !model.quip;
+    showAnswer(row.status, model.status);
+    row.note.hidden = !model.note;
+    row.note.textContent = model.note ?? '';
+    // A child sees the rows without buttons.
+    row.controls.hidden = !parent || (!model.stop && !model.lock);
+    const stop = model.stop;
+    row.stop.hidden = !stop;
+    if (stop) {
+      row.stop.setAttribute('aria-label', stop.label);
+      row.stop.title = stop.label;
+      setOff(row.stop, stop.disabled);
+      setBusy(row.stop, model.pressed === 'stop');
+    }
+    const lock = model.lock;
+    row.lock.hidden = !lock;
+    if (lock) {
+      if (lock.kind !== row.lockKind) row.lockSymbol.replaceChildren(symbol(lock.symbol));
+      row.lock.setAttribute('aria-label', lock.label);
+      row.lock.title = lock.label;
+      setOff(row.lock, lock.disabled);
+      setBusy(row.lock, model.pressed === lock.kind);
+      if (model.note) row.lock.setAttribute('aria-describedby', row.note.id);
+      else row.lock.removeAttribute('aria-describedby');
+    }
+    row.lockKind = lock?.kind ?? null;
   }
 
   // The slider of the child, its note, a button per use, the question before
@@ -1250,7 +1494,63 @@ export class TodayView {
 
     // Right below the buttons, so the answer is seen where it was asked for.
     card.useStatus = answerLine();
-    card.spend.append(row, card.note, card.uses, card.confirm, card.useStatus);
+
+    // Which device gets the time, above the slider; only with two or more.
+    card.choiceBox = element('div', 'on-which');
+    card.choiceLabel = element('span', 'small');
+    card.choiceLabel.id = `on-which-${id}`;
+    card.choiceLabel.setAttribute('aria-hidden', 'true');
+    card.choice = element('div', 'choice devices');
+    card.choice.setAttribute('role', 'radiogroup');
+    card.choiceButtons = new Map();
+    card.choiceBox.append(card.choiceLabel, card.choice);
+    card.spend.append(card.choiceBox, row, card.note, card.uses, card.confirm, card.useStatus);
+  }
+
+  _updateChoice(card, childId, choice) {
+    card.choiceBox.hidden = !choice;
+    if (!choice) return;
+    card.choiceLabel.textContent = choice.label;
+    card.choice.setAttribute('aria-label', choice.name);
+    const ids = choice.options.map((option) => option.id);
+    for (const [id, el] of card.choiceButtons) {
+      if (!ids.includes(id)) {
+        el.remove();
+        card.choiceButtons.delete(id);
+      }
+    }
+    choice.options.forEach((option, index) => {
+      let el = card.choiceButtons.get(option.id);
+      if (!el) {
+        el = button('', () => this._choose(childId, option.id, false));
+        el.setAttribute('role', 'radio');
+        // Arrows move the choice and the focus, Home and End to the ends
+        // (WAI-ARIA radio group); the order is that of the current options.
+        el.addEventListener('keydown', (event) => {
+          const options = this._spendOf(childId)?.choice?.options ?? [];
+          const at = options.findIndex((o) => o.id === option.id);
+          const to = {
+            ArrowLeft: at - 1,
+            ArrowUp: at - 1,
+            ArrowRight: at + 1,
+            ArrowDown: at + 1,
+            Home: 0,
+            End: options.length - 1,
+          }[event.key];
+          if (to === undefined || at < 0) return;
+          event.preventDefault?.();
+          this._choose(childId, options[(to + options.length) % options.length].id, true);
+        });
+        card.choiceButtons.set(option.id, el);
+      }
+      const order = [...card.choice.children];
+      if (order[index] !== el) card.choice.insertBefore(el, order[index] ?? null);
+      el.textContent = option.text;
+      el.setAttribute('aria-checked', String(option.checked));
+      // Roving tabindex: the chosen one is in the tab order, the rest by arrows.
+      el.setAttribute('tabindex', option.checked ? '0' : '-1');
+      setOff(el, choice.disabled);
+    });
   }
 
   // The photo when there is one that loads, else the letter.
@@ -1286,24 +1586,12 @@ export class TodayView {
     }
     card.badge.hidden = !ring?.locked;
     card.name.textContent = model.name;
-    // A lock never says it by colour alone: the symbol and the word.
-    card.locked.hidden = !model.locked;
-    card.lockedText.textContent = model.locked ?? '';
-    card.lockedQuip.textContent = model.lockedQuip ? ` · ${model.lockedQuip}` : '';
-    card.lockedQuip.hidden = !model.lockedQuip;
 
     card.number.textContent = model.balance.number;
     card.balance.setAttribute('aria-label', model.balance.label);
 
-    card.left.hidden = !model.timeLeft;
-    if (model.timeLeft) {
-      card.leftMark.setAttribute('aria-label', model.timeLeft.label);
-      card.leftMark.title = model.timeLeft.label;
-      card.leftValue.textContent = model.timeLeft.value;
-    }
-    card.bar.hidden = model.bar === null;
-    if (model.bar !== null) card.share.style.setProperty('width', `${Math.round(model.bar * 100)}%`);
-    // No tablet: no line of facts at all.
+    this._renderRows(card, model.id, model.rows, Boolean(model.controls));
+    // No device: no line of facts at all.
     card.facts.hidden = !model.extras.length;
     for (const [key, parts] of Object.entries(card.factEls)) {
       const spec = model.extras.find((e) => e.key === key);
@@ -1319,19 +1607,12 @@ export class TodayView {
     }
     showAnswer(card.answer, model.answer);
     showAnswer(card.status, model.status);
-    this._updateSpend(card, model.spend, model.pressed);
+    this._updateSpend(card, model.id, model.spend, model.pressed);
 
     // Without controls there is nothing to answer beside the balance either.
     const controls = model.controls;
     card.steps.hidden = !controls;
     card.answer.hidden = !controls;
-    card.controls.hidden = !controls || (!controls.stop && !controls.lock);
-    // The buttons are round and have no words: the answer line says what runs.
-    const note = model.status?.text ? null : (controls?.lock?.note ?? null);
-    card.lockNote.hidden = !note;
-    card.lockNote.textContent = note ?? '';
-    if (note) card.lock.setAttribute('aria-describedby', card.lockNote.id);
-    else card.lock.removeAttribute('aria-describedby');
     if (!controls) return;
     for (const key of ['take', 'give']) {
       const spec = controls[key];
@@ -1339,29 +1620,12 @@ export class TodayView {
       setOff(card[key], spec.disabled);
       setBusy(card[key], model.pressed === key);
     }
-    const stop = controls.stop;
-    card.stop.hidden = !stop;
-    if (stop) {
-      card.stop.setAttribute('aria-label', stop.label);
-      card.stop.title = stop.label;
-      setOff(card.stop, stop.disabled);
-      setBusy(card.stop, model.pressed === 'stop');
-    }
-    const lock = controls.lock;
-    card.lock.hidden = !lock;
-    if (lock) {
-      if (lock.kind !== card.lockKind) card.lockSymbol.replaceChildren(symbol(lock.symbol));
-      card.lock.setAttribute('aria-label', lock.label);
-      card.lock.title = lock.label;
-      setOff(card.lock, lock.disabled);
-      setBusy(card.lock, model.pressed === lock.kind);
-    }
-    card.lockKind = lock?.kind ?? null;
   }
 
-  _updateSpend(card, spend, pressed) {
+  _updateSpend(card, childId, spend, pressed) {
     card.spend.hidden = !spend;
     if (!spend) return;
+    this._updateChoice(card, childId, spend.choice);
     const slider = spend.slider;
     card.sliderLabel.textContent = slider.label;
     card.slider.setAttribute('aria-label', slider.name);

@@ -490,19 +490,22 @@ describe('style', () => {
 const en = TEXTS.en;
 const NUX = { minutes: 5, money: 0.25, currency: 'EUR' };
 const ENDS = '2027-01-01T17:30:00+00:00';
-const alex = (over = {}) => ({
-  id: 'alex',
-  name: 'Alex',
-  balance: 10,
-  color: 0,
-  tablet: { time_left: 25, ends_at: ENDS, screen_time_today: 65, bedtime: null },
-  ...over,
-});
+const TABLET = { time_left: 25, ends_at: ENDS, screen_time_today: 65, bedtime: null };
+// A child with one device of its own (tab-<child>) unless ``tablets`` is
+// given; ``tablet`` stands for the values of that one device.
+const alex = ({ tablet, ...over } = {}) => {
+  const child = { id: 'alex', name: 'Alex', balance: 10, color: 0, ...over };
+  if ('tablets' in over) return child;
+  return { ...child, tablets: [{ id: `tab-${child.id}`, name: null, ...(tablet ?? TABLET) }] };
+};
+const only = (child) => child.tablets[0];
 const mia = (over = {}) => ({ id: 'mia', name: 'Mia', balance: 4, color: 2, ...over });
 const parentView = (children = [alex(), mia()]) => ({ parent: true, children, nux: NUX });
 // What the card of a child has to spend Nuces: the slider and the uses.
 const spendOf = (model, id = 'alex') => model.cards.find((card) => card.id === id).spend;
-const controlsOf = (model, id = 'alex') => model.cards.find((card) => card.id === id).controls;
+// The row of a device in the card of a child; a child without one has none.
+const rowOf = (model, id = 'alex', n = 0) => model.cards.find((card) => card.id === id).rows[n] ?? null;
+const controlsOf = (model, id = 'alex') => rowOf(model, id) ?? { stop: null, lock: null, note: null };
 
 describe('today: texts and numbers', () => {
   it('fills in values as text and leaves unknown keys', () => {
@@ -565,7 +568,7 @@ describe('today: the slider', () => {
       expect(spend.note).toBe(fill(en.today.nothingToUse, { name: 'Alex' }));
     }
     // No Nuces wins over a time left that is unknown: it covers every button.
-    const unknown = alex({ balance: 0, tablet: { ...alex().tablet, time_left: null } });
+    const unknown = alex({ balance: 0, tablet: { ...TABLET, time_left: null } });
     expect(spendOf(todayModel(parentView([unknown]), INITIAL_STATE, en, 'en')).note).toBe(
       fill(en.today.nothingToUse, { name: 'Alex' }),
     );
@@ -577,10 +580,10 @@ describe('today: the slider', () => {
     const main = (child, rules) =>
       spendOf(todayModel({ ...parentView([child]), rules }, INITIAL_STATE, en, 'en')).uses.filter((u) => u.main).map((u) => u.use);
     expect(main(alex())).toEqual(['release']);
-    expect(main(alex({ tablet: { ...alex().tablet, time_left: null } }))).toEqual(['pay_out']);
+    expect(main(alex({ tablet: { ...TABLET, time_left: null } }))).toEqual(['pay_out']);
     expect(main(alex(), { tablet: false })).toEqual(['pay_out']);
     expect(main(alex({ balance: 0 }))).toEqual([]);
-    expect(main(alex({ tablet: { ...alex().tablet, time_left: null } }), { pocket_money: false })).toEqual([]);
+    expect(main(alex({ tablet: { ...TABLET, time_left: null } }), { pocket_money: false })).toEqual([]);
   });
 
   it('names the child on the slider and on every button', () => {
@@ -588,7 +591,7 @@ describe('today: the slider', () => {
     expect(spendOf(model).slider.name).toBe('Nuces to use for Alex');
     expect(spendOf(model).uses.map((u) => u.label)).toEqual(['Tablet time for Alex: 5 min', 'Pocket money for Alex: €0.25']);
     expect(spendOf(model, 'mia').uses.map((u) => u.label)).toEqual(['Pocket money for Mia: €0.25']);
-    expect(controlsOf(model).stop.label).toBe('Stop the tablet of Alex');
+    expect(controlsOf(model).stop.label).toBe('Stop Tablet of Alex');
   });
 
   it('says what the number is worth for each use', () => {
@@ -613,14 +616,14 @@ describe('today: without a tablet', () => {
     expect(controlsOf(model, 'mia').stop).toBeNull();
   });
 
-  it('shows time left, until when, screen time and bedtime with a tablet', () => {
+  it('shows screen time and bedtime with a tablet, and the time left in its row', () => {
     const facts = cardFacts(alex(), en, 'en');
-    expect(facts.map((f) => f.key)).toEqual(['balance', 'timeLeft', 'screenTime', 'bedtime']);
-    expect(facts[1].value).toMatch(/^25 min left, until \d?\d:\d\d/);
-    expect(facts[2].value).toBe('1 h 5 min');
-    expect(facts[3].value).toBe('unknown');
-    const stopped = cardFacts(alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } }), en, 'en');
-    expect(stopped[1].value).toBe('no time open');
+    expect(facts.map((f) => f.key)).toEqual(['balance', 'screenTime', 'bedtime']);
+    expect(facts[1].value).toBe('1 h 5 min');
+    expect(facts[2].value).toBe('unknown');
+    expect(rowOf(todayModel(parentView(), INITIAL_STATE, en, 'en')).value).toMatch(/^25 min left, until \d?\d:\d\d/);
+    const stopped = parentView([alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } })]);
+    expect(rowOf(todayModel(stopped, INITIAL_STATE, en, 'en')).value).toBe('no time open');
   });
 
   it('says the time in words: running, the daily limit, no time, or unknown, in both languages', () => {
@@ -647,76 +650,78 @@ describe('today: without a tablet', () => {
 
   it('offers Stop tablet only while time is running', () => {
     expect(controlsOf(todayModel(parentView(), INITIAL_STATE, en, 'en')).stop).not.toBeNull();
-    const idle = parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]);
+    const idle = parentView([alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } })]);
     expect(controlsOf(todayModel(idle, INITIAL_STATE, en, 'en')).stop).toBeNull();
   });
 
   it('counts minutes of the daily limit as time left, not as running', () => {
     // Seen in a browser: 25 minutes of the daily limit and no bonus showed
     // "running" and a Stop tablet with nothing to stop.
-    const limit = alex({ tablet: { ...alex().tablet, time_left: 25, ends_at: null } });
-    expect(timeRunning(limit)).toBe(false);
-    expect(cardFacts(limit, en, 'en')[1].value).toBe('25 min left of the daily limit');
+    const limit = alex({ tablet: { ...TABLET, time_left: 25, ends_at: null } });
+    expect(timeRunning(only(limit))).toBe(false);
+    expect(rowOf(todayModel(parentView([limit]), INITIAL_STATE, en, 'en')).value).toBe('25 min left of the daily limit');
     expect(controlsOf(todayModel(parentView([limit]), INITIAL_STATE, en, 'en')).stop).toBeNull();
     expect(summaryText([limit], en, 'en')).toBe('No tablet time is running.');
-    expect(timeRunning(alex())).toBe(true);
+    expect(timeRunning(only(alex()))).toBe(true);
   });
 });
 
 describe('today: lock and unlock', () => {
-  const withLock = (locked, time_left = 25) => alex({ tablet: { ...alex().tablet, time_left, locked } });
+  const withLock = (locked, time_left = 25) => alex({ tablet: { ...TABLET, time_left, locked } });
 
   it('follows the real lock, not whether time is left', () => {
-    expect(lockKind(withLock(false))).toBe('lock');
+    expect(lockKind(only(withLock(false)))).toBe('lock');
     // Used up or in bedtime, but not locked: still Lock.
-    expect(lockKind(withLock(false, 0))).toBe('lock');
-    expect(lockKind(withLock(true))).toBe('unlock');
-    expect(lockKind(withLock(true, 0))).toBe('unlock');
+    expect(lockKind(only(withLock(false, 0)))).toBe('lock');
+    expect(lockKind(only(withLock(true)))).toBe('unlock');
+    expect(lockKind(only(withLock(true, 0)))).toBe('unlock');
   });
 
   it('offers no button while the state is unknown or without a tablet', () => {
-    expect(lockKind(withLock(null))).toBeNull();
-    expect(lockKind(alex())).toBeNull();
-    expect(lockKind(mia())).toBeNull();
+    expect(lockKind(only(withLock(null)))).toBeNull();
+    expect(lockKind(only(alex()))).toBeNull();
+    expect(lockKind(undefined)).toBeNull();
     const model = todayModel(parentView([withLock(null), mia()]), INITIAL_STATE, en, 'en');
-    expect(model.cards.map((card) => card.controls.lock)).toEqual([null, null]);
+    expect(model.cards.map((card) => card.rows.map((row) => row.lock))).toEqual([[null], []]);
   });
 
   it('is for parents only', () => {
     const model = todayModel({ parent: false, children: [withLock(false)], nux: NUX }, INITIAL_STATE, en, 'en');
     expect(model.cards[0].controls).toBeNull();
+    // A child sees the row, without buttons.
+    expect(rowOf(model)).toMatchObject({ name: 'Tablet', value: expect.any(String), stop: null, lock: null, note: null });
   });
 
-  it('names the child for screen readers', () => {
-    const card = todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en').cards[0];
-    expect(card.controls.lock).toEqual({
+  it('names the device and the child for screen readers', () => {
+    const row = rowOf(todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en'));
+    expect(row.lock).toEqual({
       kind: 'unlock',
       symbol: 'lock-open-variant',
-      label: 'Unlock the tablet of Alex',
-      note: null,
+      label: 'Unlock Tablet of Alex',
       disabled: false,
     });
+    expect(row.note).toBeNull();
   });
 
   it('says before Lock that it ends the running time, in every language', () => {
     // Locking deletes the running bonus (docs/upstream.md, measured on a tablet).
     for (const [lang, texts] of Object.entries(TEXTS)) {
       expect(texts.today.lockEndsTime).toBeTruthy();
-      const running = todayModel(parentView([withLock(false)]), INITIAL_STATE, texts, lang).cards[0];
-      expect(running.controls.lock.kind).toBe('lock');
-      expect(running.controls.lock.note).toBe(texts.today.lockEndsTime);
+      const running = rowOf(todayModel(parentView([withLock(false)]), INITIAL_STATE, texts, lang));
+      expect(running.lock.kind).toBe('lock');
+      expect(running.note).toBe(texts.today.lockEndsTime);
     }
     expect(en.today.lockEndsTime).toMatch(/Nuces stay booked/);
     // Nothing runs: nothing to warn about; Unlock ends nothing.
-    const idle = alex({ tablet: { ...alex().tablet, ends_at: null, locked: false } });
-    expect(todayModel(parentView([idle]), INITIAL_STATE, en, 'en').cards[0].controls.lock.note).toBeNull();
-    expect(todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en').cards[0].controls.lock.note).toBeNull();
+    const idle = alex({ tablet: { ...TABLET, ends_at: null, locked: false } });
+    expect(rowOf(todayModel(parentView([idle]), INITIAL_STATE, en, 'en')).note).toBeNull();
+    expect(rowOf(todayModel(parentView([withLock(true)]), INITIAL_STATE, en, 'en')).note).toBeNull();
   });
 
   it('names the new reasons of an unlock', () => {
     for (const code of ['limit_unknown', 'unlock_in_bedtime', 'limit_not_set', 'maybe_open']) {
       const status = resultStatus('unlock', alex(), { error: { code } }, en, 'en');
-      expect(status).toEqual({ tone: 'error', text: `Not unlocked: ${en.errors[code]}`, place: 'card' });
+      expect(status).toEqual({ tone: 'error', text: `Tablet of Alex not unlocked: ${en.errors[code]}`, place: 'card' });
     }
     expect(en.errors.unlock_in_bedtime).toMatch(/after bedtime/);
     expect(en.errors.limit_not_set).toMatch(/locked again/);
@@ -726,11 +731,15 @@ describe('today: lock and unlock', () => {
   it('says the result, or that it is not confirmed', () => {
     expect(resultStatus('lock', alex(), { result: { locked: true } }, en, 'en')).toEqual({
       tone: 'ok',
-      text: 'The tablet of Alex is locked.',
+      text: 'Tablet of Alex is locked.',
       place: 'card',
     });
     const late = resultStatus('unlock', alex(), { error: { code: 'lock_not_confirmed' } }, en, 'en');
-    expect(late).toEqual({ tone: 'error', text: `Not unlocked: ${en.errors.lock_not_confirmed}`, place: 'card' });
+    expect(late).toEqual({ tone: 'error', text: `Tablet of Alex not unlocked: ${en.errors.lock_not_confirmed}`, place: 'card' });
+    // A device with a name is named.
+    const named = { id: 'tab-alex', name: 'Blue tablet' };
+    expect(resultStatus('lock', alex(), { result: {} }, en, 'en', {}, named).text).toBe('Blue tablet of Alex is locked.');
+    expect(resultStatus('lock', alex(), { result: {} }, TEXTS.de, 'de', {}, named).text).toBe('Blue tablet von Alex ist gesperrt.');
   });
 });
 
@@ -741,24 +750,24 @@ describe('today: the status field', () => {
     );
     // A child without Nuces is normal: the second line, not Needs you.
     expect(summaryText([mia()], en, 'en')).toBe('');
-    const idle = alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } });
+    const idle = alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } });
     expect(summaryText([idle, mia()], en, 'en')).toBe('No tablet time is running.');
   });
 
   it('counts the tablets that are on: the time left of one, when the first of several ends', () => {
     const locale = { language: 'en', time_format: '24' };
-    const sam = alex({ id: 'sam', name: 'Sam', tablet: { ...alex().tablet, time_left: 50, ends_at: '2027-01-01T18:00:00+00:00' } });
+    const sam = alex({ id: 'sam', name: 'Sam', tablet: { ...TABLET, time_left: 50, ends_at: '2027-01-01T18:00:00+00:00' } });
     const first = formatClock(ENDS, locale);
-    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], en, locale)).toBe('One tablet is on, 20 min left.');
-    expect(runningText([sam, alex()], en, locale)).toBe(`2 tablets are on, the first ends at ${first}.`);
-    expect(runningText([sam, alex()], TEXTS.de, { ...locale, language: 'de' })).toBe(
+    expect(runningText([{ ...TABLET, time_left: 20 }], en, locale)).toBe('One tablet is on, 20 min left.');
+    expect(runningText([only(sam), TABLET], en, locale)).toBe(`2 tablets are on, the first ends at ${first}.`);
+    expect(runningText([only(sam), TABLET], TEXTS.de, { ...locale, language: 'de' })).toBe(
       `2 Tablets sind an, das erste endet um ${formatClock(ENDS, { ...locale, language: 'de' })}.`,
     );
-    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], TEXTS.de, 'de')).toBe('Ein Tablet ist an und hat noch 20 min Zeit.');
+    expect(runningText([{ ...TABLET, time_left: 20 }], TEXTS.de, 'de')).toBe('Ein Tablet ist an und hat noch 20 min Zeit.');
     // Without the number it needs, only the count; never a made-up time.
-    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: null } })], en, locale)).toBe('One tablet is on.');
-    const nowhen = (c) => ({ ...c, tablet: { ...c.tablet, ends_at: 'soon' } });
-    expect(runningText([nowhen(sam), nowhen(alex())], en, locale)).toBe('2 tablets are on.');
+    expect(runningText([{ ...TABLET, time_left: null }], en, locale)).toBe('One tablet is on.');
+    const nowhen = (d) => ({ ...d, ends_at: 'soon' });
+    expect(runningText([nowhen(only(sam)), nowhen(TABLET)], en, locale)).toBe('2 tablets are on.');
     expect(runningText([], en, locale)).toBe('No tablet time is running.');
   });
 });
@@ -780,19 +789,19 @@ describe('today: how things are, and what needs you', () => {
   });
 
   it('names a tablet that gives no values under Needs you, for parents only', () => {
-    expect(givesNoValues(silent())).toBe(true);
-    expect(givesNoValues(alex())).toBe(false);
-    expect(givesNoValues(mia())).toBe(false); // no tablet is not a tablet without values
+    expect(givesNoValues(only(silent()))).toBe(true);
+    expect(givesNoValues(only(alex()))).toBe(false);
+    expect(givesNoValues(undefined)).toBe(false); // no tablet is not a tablet without values
     const model = todayModel(parentView([silent(), mia()]), INITIAL_STATE, en, 'en');
     expect(model.status.tone).toBe('notice');
     expect(model.status.title).toBe(en.today.needsSomething);
     expect(model.needs.title).toBe('Needs you');
     expect(model.needs.items).toEqual([
       {
-        id: 'alex',
+        id: 'alex/tab-alex',
         letter: 'A',
         color: childColor(0),
-        title: 'The tablet of Alex gives no values',
+        title: 'Tablet of Alex gives no values',
         line: en.today.noValuesWhy,
         action: { text: 'Open Family Link', path: FAMILY_LINK_PATH },
       },
@@ -925,7 +934,7 @@ describe('today: the formats of the user', () => {
     expect(formatClock(evening, { language: 'de', time_format: '12' })).toMatch(/^5:30\s?(PM|nachm\.)$/);
     expect(formatClock(evening, 'de')).toBe('17:30');
     const card = todayModel(
-      parentView([alex({ tablet: { ...alex().tablet, ends_at: evening } })]),
+      parentView([alex({ tablet: { ...TABLET, ends_at: evening } })]),
       INITIAL_STATE,
       en,
       { language: 'en-US', time_format: '24' },
@@ -1136,7 +1145,7 @@ describe('today: the view in a page', () => {
     expect(buttonNamed(card, 'Stop tablet')).toBeUndefined();
   });
 
-  const locked = (value) => alex({ tablet: { ...alex().tablet, locked: value } });
+  const locked = (value) => alex({ tablet: { ...TABLET, locked: value } });
 
   it('shows a lock under way until the tablet reports it, then the new button', async () => {
     const today = mount(parentView([locked(false), mia()]));
@@ -1177,8 +1186,8 @@ describe('today: the view in a page', () => {
 
   it('gives a child, and a view without parent, no slider, no button and no note', () => {
     // Notes that a parent would see: no Nuces, no known time left, Lock.
-    const empty = alex({ balance: 0, tablet: { ...alex().tablet, time_left: null, locked: false } });
-    const unknown = sam({ tablet: { ...alex().tablet, time_left: null, locked: false } });
+    const empty = alex({ balance: 0, tablet: { ...TABLET, time_left: null, locked: false } });
+    const unknown = sam({ tablet: { ...TABLET, time_left: null, locked: false } });
     const notes = [
       fill(en.today.nothingToUse, { name: 'Alex' }),
       fill(en.today.tabletNoTimeLeft, { name: 'Sam' }),
@@ -1461,7 +1470,7 @@ describe('today: the view in a page', () => {
       expect(money.getAttribute('aria-label')).toContain('€');
       expect(money.getAttribute('aria-label')).toContain('Alex');
       // Nothing is running: no time open, in words.
-      const idle = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]), { texts: tx, lang });
+      const idle = mount(parentView([alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } })]), { texts: tx, lang });
       expect(cardOf(idle, 'Alex').children.find((el) => el.className === 'dev').children[0].children[1].textContent).toBe(no);
     }
   });
@@ -1665,7 +1674,7 @@ describe('today: the view in a page', () => {
   });
 
   it('offers tablet time again once the time left is known', () => {
-    const today = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]));
+    const today = mount(parentView([alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } })]));
     const tablet = buttonNamed(today, 'Tablet: 5 min');
     expect(off(tablet)).toBe(false);
     expect(tablet.getAttribute('aria-describedby')).toBe('');
@@ -1697,7 +1706,7 @@ describe('today: the view in a page', () => {
 
   it('keeps the buttons without Nuces, off, with the note as their description', () => {
     for (const balance of [0, -2]) {
-      const today = mount(parentView([alex({ balance, tablet: { ...alex().tablet, time_left: null } }), mia()]));
+      const today = mount(parentView([alex({ balance, tablet: { ...TABLET, time_left: null } }), mia()]));
       const spend = spendIn(today, 'Alex');
       const slider = sliderOf(today, 'Alex');
       expect(slider.disabled).toBe(true);
@@ -1997,7 +2006,7 @@ describe('today: the view in a page', () => {
   });
 
   it('writes the line of the time after the symbol of a tablet, the bar empty while no release runs', () => {
-    const at = (tablet) => alex({ tablet: { ...alex().tablet, ...tablet } });
+    const at = (tablet) => alex({ tablet: { ...TABLET, ...tablet } });
     const lineOf = (today) => {
       const left = cardOf(today, 'Alex').children.find((el) => el.className === 'dev');
       return left.hidden ? null : left.children[0];
@@ -2193,7 +2202,7 @@ describe('today: the view in a page', () => {
   });
 
   it('draws no slider, no use button and no note when both uses are off', () => {
-    const still = alex({ balance: 0, tablet: { ...alex().tablet, locked: false, ends_at: null } });
+    const still = alex({ balance: 0, tablet: { ...TABLET, locked: false, ends_at: null } });
     const today = mount({ ...parentView([still, mia()]), rules: { tablet: false, pocket_money: false } });
     expect([...today.root.visible()].some((el) => el.tagName === 'INPUT')).toBe(false);
     expect(buttons(today).some((el) => /^(Tablet time|Pocket money) for/.test(nameOf(el)))).toBe(false);
@@ -2219,7 +2228,7 @@ describe('today: the view in a page', () => {
 
   it('shows the note of Lock only while time runs', () => {
     const locked = (value, ends) =>
-      alex({ tablet: { ...alex().tablet, locked: value, ...(ends ? {} : { ends_at: null }) } });
+      alex({ tablet: { ...TABLET, locked: value, ...(ends ? {} : { ends_at: null }) } });
     const today = mount(parentView([locked(false, true)]));
     const note = lockNote(today, 'Alex');
     expect(note.hidden).toBe(false);
@@ -2231,12 +2240,12 @@ describe('today: the view in a page', () => {
   });
 
   it('draws an empty bar for a tablet without running time, and none without a tablet', () => {
-    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } }))).toBe(0);
-    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: 25, ends_at: null } }))).toBe(0);
-    expect(cardBar(alex({ tablet: { ...alex().tablet, length: 50 } }))).toBe(0.5);
+    expect(cardBar(alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } }))).toBe(0);
+    expect(cardBar(alex({ tablet: { ...TABLET, time_left: 25, ends_at: null } }))).toBe(0);
+    expect(cardBar(alex({ tablet: { ...TABLET, length: 50 } }))).toBe(0.5);
     expect(cardBar(mia())).toBeNull();
-    expect(cardBar(alex({ tablet: { ...alex().tablet, time_left: null, ends_at: null } }))).toBeNull();
-    const idle = mount(parentView([alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } })]));
+    expect(cardBar(alex({ tablet: { ...TABLET, time_left: null, ends_at: null } }))).toBeNull();
+    const idle = mount(parentView([alex({ tablet: { ...TABLET, time_left: 0, ends_at: null } })]));
     const bar = [...cardOf(idle, 'Alex').visible()].find((el) => el.className === 'bar');
     expect(bar.children[0].style.width).toBe('0%');
     // Never the bar alone: the line of the time stands above it.
@@ -2270,7 +2279,7 @@ describe('today: the view in a page', () => {
     expect(barShare({ time_left: 15, ends_at: ENDS, length: null })).toBeNull();
     expect(barShare({ time_left: 15, ends_at: null, length: 30 })).toBeNull();
     expect(barShare({ time_left: null, ends_at: ENDS, length: 30 })).toBeNull();
-    const today = mount(parentView([alex({ tablet: { ...alex().tablet, length: 50 } })]));
+    const today = mount(parentView([alex({ tablet: { ...TABLET, length: 50 } })]));
     const bar = [...cardOf(today, 'Alex').visible()].find((el) => el.className === 'bar');
     expect(bar.children[0].style.width).toBe('50%');
     const unknown = mount(parentView([alex()]));
