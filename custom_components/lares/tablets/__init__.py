@@ -134,6 +134,10 @@ class TabletAdapter(Protocol):
         reports its screen time, mapped to the entity ID of that sensor; empty
         when there is none (ADR-0010)."""
 
+    def screen_time_entity(self, hass: HomeAssistant, device_id: str) -> str | None:
+        """The entity ID of the screen time sensor of this device alone, whose
+        statistics hold its days; ``None`` when it has none (ADR-0010)."""
+
     def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
         """The apps of a state of a sensor of ``usage_devices``; ``None`` when
         it does not say."""

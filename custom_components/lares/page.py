@@ -27,12 +27,23 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
     async_dispatcher_send,
 )
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    TrackStates,
+    async_track_state_change_filtered,
+    async_track_time_interval,
+)
 from homeassistant.util import dt as dt_util
 
 from .access import Family, async_access
@@ -63,6 +74,7 @@ from .ledger import (
 )
 from .rules import Rules
 from .sidebar import ws_sidebar
+from .statistics import async_screen_week
 from .store import LaresStore
 from .tablets import App, AppsReading, TabletReading, get_adapter
 
@@ -172,6 +184,7 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_bookings)
     websocket_api.async_register_command(hass, ws_week)
     websocket_api.async_register_command(hass, ws_apps)
+    websocket_api.async_register_command(hass, ws_screen_week)
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_rules)
     websocket_api.async_register_command(hass, ws_setup)
@@ -237,6 +250,35 @@ def _device_view(hass: HomeAssistant, device_id: str, parent: bool) -> dict[str,
     return view
 
 
+def _safe_picture(value: Any) -> str | None:
+    """Only a path of Home Assistant or an http(s) address: no ``javascript:``,
+    and no ``//host`` (or ``/\\host``), which a browser takes for another host."""
+    if not isinstance(value, str):
+        return None
+    if value.startswith("/"):
+        return None if value[1:2] in ("/", "\\") else value
+    if value.startswith(("http://", "https://")):
+        return value
+    return None
+
+
+def _person_keys(state: State | None) -> tuple[Any, Any]:
+    """The only two attributes of a person Lares reads; nothing else, and
+    never its location (ADR-0009)."""
+    if state is None:
+        return (None, None)
+    return (state.attributes.get("user_id"), state.attributes.get("entity_picture"))
+
+
+def _picture(hass: HomeAssistant, user_id: str) -> str | None:
+    """The picture of the person of this user, read when the view is built and
+    never stored; without a person or a picture, ``None``."""
+    for state in hass.states.async_all("person"):
+        if state.attributes.get("user_id") == user_id:
+            return _safe_picture(state.attributes.get("entity_picture"))
+    return None
+
+
 async def async_family_view(
     hass: HomeAssistant, store: LaresStore, user_id: str
 ) -> dict[str, Any]:
@@ -267,6 +309,11 @@ async def async_family_view(
             "color": family.view_color(child.child_id),
             "nuces_per_day": child.nuces_per_day,
         }
+        if (
+            child.user_id is not None
+            and (picture := _picture(hass, child.user_id)) is not None
+        ):
+            item["picture"] = picture
         # Only with a tablet: the page leaves its values out, not empty.
         if child.tablets:
             # The first, until the page reads ``tablets`` (ADR-0009).
@@ -382,14 +429,27 @@ def ws_subscribe(
         if (store := _loaded_store(hass)) is not None:
             changed(store)
 
+    @callback
+    def person_changed(event: Event[EventStateChangedData]) -> None:
+        # Only a new picture or another user; a change of location is none.
+        data = event.data
+        if _person_keys(data["old_state"]) == _person_keys(data["new_state"]):
+            return
+        if (store := _loaded_store(hass)) is not None:
+            changed(store)
+
     remove = async_dispatcher_connect(hass, SIGNAL_FAMILY_CHANGED, changed)
     remove_tick = async_track_time_interval(hass, tick, TABLET_REFRESH)
+    remove_persons = async_track_state_change_filtered(
+        hass, TrackStates(False, set(), {"person"}), person_changed
+    )
 
     @callback
     def unsubscribe() -> None:
         state["open"] = False
         remove()
         remove_tick()
+        remove_persons.async_remove()
 
     connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
@@ -758,6 +818,31 @@ async def ws_week(
             "children": [{"child": c, **values} for c, values in sums.items()],
         },
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/screen_week"})
+@websocket_api.async_response
+async def ws_screen_week(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Screen time of the last seven days per child with devices, of the
+    children this user may see only (ADR-0004, ADR-0010). Read only."""
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    user_id = connection.user.id
+    if store.family.access(user_id) in ("none", "setup"):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
+        return
+    devices = {
+        child.child_id: child.tablets
+        for child in store.family.visible_children(user_id)
+        if child.tablets
+    }
+    connection.send_result(msg["id"], await async_screen_week(hass, devices))
 
 
 def _app_group(apps: list[App]) -> dict[str, Any]:

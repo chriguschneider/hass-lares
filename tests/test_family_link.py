@@ -1327,6 +1327,18 @@ def test_usage_devices_without_an_account_is_the_device_itself(
     assert adapter.usage_devices(hass, "gone") == {}
 
 
+def test_screen_time_entity_is_the_sensor_of_that_device_alone(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    blue = _device(hass, family_link_entry, "Blue tablet")
+    sensor = _sensor(hass, family_link_entry, blue, "device_daily_screen_time", "3")
+    green = _device(hass, family_link_entry, "Green phone")
+    adapter = FamilyLinkAdapter()
+    assert adapter.screen_time_entity(hass, blue.id) == sensor.entity_id
+    assert adapter.screen_time_entity(hass, green.id) is None
+    assert adapter.screen_time_entity(hass, "gone") is None
+
+
 def _screen(hass, state, **attributes):
     hass.states.async_set("sensor.blue_screen_time", state, attributes)
     return hass.states.get("sensor.blue_screen_time")
