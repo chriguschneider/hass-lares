@@ -9,30 +9,39 @@ release notes.
 
 ## [Unreleased]
 
-### Added
+## [v0.1.0-beta.3] — 2027-01-02
 
-- The page has the code for the statistics of one child: screen time of a day, week, month or year with the average and how it compares with the time before, the devices side by side, and a grid of the hours of the week. Nothing shows it yet; the tab follows. Requires restart.
-- The code for the statistics of one child also has an *Apps* box (the apps of the period with their time, the change a day against the time before and a mark for always allowed apps, and where the period starts before Lares began to write them down, a sentence that says since when) and a *Nuces account* box (the balance, what was received and spent, bars with the balance as a line, and for a year the balance at the end of each month). Nothing shows it yet; the tab follows. Requires restart.
-- A child can be given several devices, in the dialog and in the setup commands. Children that have one keep it without any step. Requires restart.
-- Today shows a row for every device of a child, with its name, whether it is locked or how much time it has, and its own Stop and Lock or Unlock. With two or more devices, *On which?* above the slider chooses the one that gets the time; the choice stays until that device is gone. The status field counts the devices that are on, *Needs you* names each device that gives no values, and the bottom line shows the earliest bedtime and the screen time of all devices together. Requires restart.
-- The actions release, stop, lock and unlock take an optional `tablet`, one of the child's devices; without it they act on the first one as before. Only one release per child runs at a time, also on two devices, and the daily limit counts the time of all of them. A release now also returns `tablet`, the device that got the time. Requires restart.
-- Lares now keeps, for every child with a tablet, how long each app was used per day and device, also on other devices of the same Family Link account, so that no day is missing once statistics arrive. Nothing of it is shown yet. It stays in Home Assistant, is kept 800 days, and goes with the child or the integration; diagnostics only count it. Requires restart.
-- The first time Lares keeps a device, it also takes over the app times of the past days that Home Assistant's recorder still has (10 days by default), so the days before the update are not lost. Without the recorder, nothing changes. Requires restart.
-- The view of the family carries the picture of each child, taken from the person of the child's user in Home Assistant; only a path of Home Assistant or an `http(s)` address is passed on, and nothing else of the person is read. A new command, `lares/screen_week`, gives the screen time of the last seven days per child, for the small chart on Today; nothing shows it yet. Requires restart.
-- A new command, `lares/statistics`, gives the screen time of a day, a week, a month or a year, and of the ones before, per child: per column, per device, per hour of the week, the average of the days Home Assistant's recorder knows and the same for the time before. A child gets only its own; nothing shows it yet. Requires restart.
-- `lares/statistics` also says which apps were used in the period, against the period before, and how much of each day went to apps that are always allowed, from the app times Lares keeps, and what happened on the account: Nuces received, taken, spent on the tablet and paid out, the minutes released and the balance at the end of each day or month. The names of the apps go only to a parent and to the child itself. `lares/bookings` takes an optional `until`, the last day to show, so that a past period shows its own bookings. Requires restart.
-- At the foot of each card on Today, a small chart shows the screen time of the last seven days, with today in bold and a day Lares does not know hatched. It replaces the line *Screen time today*, says today's value beside it, and a press opens Activity for that child. Without devices, or when it cannot be loaded, the card stays as it was. Requires restart.
-- In *Setup* a parent chooses any number of devices for a child: on the page of the child, in step 3 of *Step by step* and when adding a child, each device has a switch of its own. The first one is the *main device*, used by actions that name no device; a device Family Link does not find right now stays, as *not found right now*, until it is switched off. In step 3 a device another child has just been given stays where it was, switched off and marked *with Sam*, so the list does not jump; the devices of a child are indented, and the main device is named. The overview counts the devices of each child. Requires restart.
+![The tab Today of Lares: a card per child with its photo in a ring, the balance beside a hazelnut, a slider with a nut for a handle, a row per device and a small chart of the last seven days](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
-### Changed
+**Several devices per child, and a friendlier Today.** Give time to one device or the other, each with its own Stop and Lock. A child with a device shows a ring that runs down while time is open, and a small chart of the last seven days; the photo comes from Home Assistant. For families who like to try a beta: in HACS, open *Need a different version?* and pick it.
 
-- Bookings are kept 800 days instead of 400, so that a year and the one before can be compared; the balance stays as it is. Requires restart.
+**What you need to do:** restart Home Assistant after the download. Accounts, children and rules stay as they are. To add a second device, open the child in *Setup*.
 
-- The card of a child on Today shows its photo in a ring that runs down like a clock while tablet time is open, with a lock on it when every device is locked. The balance is a hazelnut beside a big number, the slider has a nut for a handle, and what to spend sits on a surface of its own. Requires restart.
+### Details
 
-### Fixed
+#### Added
 
-- A release refused because of the daily limit no longer says *1 Nuces*: with one it says *1 Nux*, otherwise *Nuces*. Lares also no longer triggers Home Assistant's warning about reading the device registry as a mapping. Requires restart.
+- A child can have any number of devices from Family Link, each with a switch in *Setup*. The first one is the main device, used by actions that name none. A device that Family Link does not find right now stays until you switch it off.
+- Today has a row per device: locked or how much time is left, with its own Stop and Lock. With two or more, *On which?* above the slider chooses the one that gets the time.
+- The photo comes from the person in Home Assistant that belongs to the user of the child. Without one the first letter stays.
+- A small chart at the foot of each card shows the screen time of the last seven days; a press opens *Activity* for that child. It replaces the line *Screen time today*.
+- The status field, *Needs you* and the bottom line of a card count or name every device.
+- The actions release, stop, lock and unlock take an optional `tablet`, and a release returns the device that got the time. Without it nothing changes for your automations.
+- Lares now keeps how long each app was used per day and device, also on devices of the same Family Link account that you have not chosen, for the statistics of the next beta. It takes over the past days that the recorder of Home Assistant still has, 10 by default. This stays in Home Assistant, for 800 days, and goes with the child or the integration.
+
+#### Changed
+
+- The balance is a hazelnut beside a big number, and the slider has a nut for a handle.
+- The daily limit of the rules counts the time of all devices of a child together, and only one release per child runs at a time.
+- Bookings are kept 800 days instead of 400, so that a year can be compared with the one before.
+
+#### Fixed
+
+- A release refused because of the daily limit says *1 Nux* instead of *1 Nuces*.
+
+#### Under the hood
+
+- New commands for the page: the screen time of the last seven days, and statistics by day, week, month and year. The code of the statistics page is there too, but nothing shows it yet.
 
 ## [v0.1.0-beta.2] — 2027-01-02
 
@@ -146,7 +155,8 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.2...master
+[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.3...master
+[v0.1.0-beta.3]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/chriguschneider/hass-lares/releases/tag/v0.1.0-beta.1
 [v0.0.1]: https://github.com/chriguschneider/hass-lares/commits/master

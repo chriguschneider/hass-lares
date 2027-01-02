@@ -42,7 +42,7 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
 - **Today**: each child's balance and time left, and for parents the buttons
   to give, take, spend, stop and lock.
 - **Activity**: every booking with who made it, the week, and the apps used today.
-- **Setup**: for parents only. Parents, children, tablets and the rules for
+- **Setup**: for parents only. Parents, children, their devices and the rules for
   everybody, as an overview or *Step by step*. Each change works at once.
 
 Only parents change something, and Home Assistant itself refuses everybody
@@ -56,7 +56,7 @@ balance stays. How it works, and why, is in the [decisions](docs/adr/).
 open *Edit sidebar* and show it. Hiding it is no protection: the address still
 opens, and shows only the note.
 
-![The tab Today: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
+![The tab Today: a card per child with its balance, a slider with a button for tablet time and one for pocket money, a row per device and the screen time of the last seven days](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
 ## Installation
 
@@ -91,8 +91,9 @@ Everything is set in **Setup** on the page of Lares, step by step or one by one:
   administrator alone is not enough). As long as there is no parent, an
   administrator chooses the first ones there.
 - **Children**: each with a name, a colour, an optional user, Nuces per day
-  (6 by default) and an optional tablet. Until the setup of a child is
-  finished, the user of that child sees nothing of Lares.
+  (6 by default) and any number of devices, the first being the main one.
+  Until the setup of a child is finished, the user of that child sees nothing
+  of Lares.
 - **Rules**: under *Rules for everybody*.
 
 The dialog of Home Assistant (Settings → Devices & services → Lares) is the
@@ -116,7 +117,7 @@ Each takes the `device_id` of the child and, except stop, lock and unlock,
 optional `tablet`, one of the child's Family Link devices; without it they act
 on the child's first tablet. A device that is not the child's is refused. A
 child, an administrator who is not a parent, and a call without a user are
-refused and nothing changes. The tablet actions need a tablet chosen for the
+refused and nothing changes. The tablet actions need a device chosen for the
 child and Family Link. What happens on a tablet never changes the account
 afterwards.
 
