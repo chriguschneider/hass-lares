@@ -55,6 +55,17 @@ user who made it; nobody can edit or delete one, and after 400 days it is
 dropped while the balance stays. How it works, and why, is in the
 [decisions](docs/adr/).
 
+**Who has *Lares* in the sidebar.** Parents, children, and an administrator
+while no parent is chosen yet. Lares hides the entry for everybody else, once,
+in the list that *Edit sidebar* writes too, and gives it back when that person
+becomes a parent or a child, or when Lares is removed. **This is no
+protection**: the address `/lares` still opens and shows only the note. To have
+the entry again anyway, open *Edit sidebar* (hold the title of the sidebar)
+and show *Lares*; Lares does not hide it a second time. For somebody who never
+used *Edit sidebar*, it is hidden after their browser has loaded Home Assistant
+once with the new version. Lares as the page somebody starts with stays in the
+sidebar.
+
 ![The tab Today: a box per child with its Nuces, the time left on the tablet and the buttons for parents](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
 ## Installation

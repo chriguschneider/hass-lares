@@ -11,6 +11,15 @@ release notes.
 
 ### Changed
 
+- *Lares* in the sidebar only for whom the page is: parents, children, and an
+  administrator while no parent is chosen. Everybody else (a wall tablet, an
+  administrator who is no parent) no longer has the entry; their other hidden
+  pages and the order stay. It comes back when they become a parent or a child,
+  or when Lares is removed, and whoever shows it again with *Edit sidebar* keeps
+  it. This is no protection: the address still opens and shows only the note.
+  For somebody who never used *Edit sidebar*, it goes after their next page
+  load. Requires restart.
+
 - A new child has its first Nuces at once: the daily Nuces of the day it is
   added or starts are booked right away, and the next ones at midnight, also
   for children added in the dialog. Accounts that exist are not touched. Behind

@@ -59,6 +59,33 @@ to tell a lost connection from an error of the server.
   24 × 24 drawing. `frontend/symbols.js` copies the ones the page needs;
   `tests/test_page.py` compares them.
 
+### The sidebar of a user
+
+Used by `sidebar.py` to hide the entry for users the page is not for
+(ADR-0008, #94). **There is no public interface** for it.
+
+- **Tried:** on Home Assistant 2026.12.4 with a user without administrator
+  rights. **Read:** 2027-01-02 in the code of Home Assistant 2026.10.4
+  (`homeassistant/components/frontend/storage.py`, as installed with the test
+  requirements) and frontend 20260930.5.
+- **Where:** the frontend keeps `{panelOrder, hiddenPanels}` per user under the
+  key `sidebar` of the user store: `async_user_store(hass, user_id)`, its
+  `data`, and `await store.async_set_item(key, value)`, which saves at once and
+  tells the subscribers. *Edit sidebar* writes the same list
+  (`frontend/set_user_data`). An open browser follows at once; it lasts through
+  reload and restart.
+- **The browser's own list.** While the server has no `hiddenPanels` for a
+  user, the browser uses `sidebarHiddenPanels` from its `localStorage`. A list
+  written on the server covers it and would bring that user's hidden pages
+  back, so Lares writes only once the browser has sent its list.
+- **An empty list `[]` covers it too.** A key Lares created is removed again.
+- **The page a user starts with** stays visible whatever the list says.
+- **Users:** `user_added`, `user_updated` (also when switched on or off) and
+  `user_removed` are fired on the bus with `{"user_id": ...}`
+  (`homeassistant/auth/__init__.py`, 2026.10.4).
+- **The browser** finds the frontend's connection as
+  `document.querySelector('home-assistant').hass` and sends with `callWS`.
+
 ## Google Family Link through HAFamilyLink
 
 Used by the tablet adapter (ADR-0005). Google has no public API for this.
