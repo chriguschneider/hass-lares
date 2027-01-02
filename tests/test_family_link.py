@@ -174,6 +174,39 @@ async def test_a_bonus_is_running(hass: HomeAssistant, family_link_entry) -> Non
     assert reading.locked is False
 
 
+async def test_the_entities_read_are_the_ones_an_open_page_follows(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    keys = [
+        "device_screen_time_remaining",
+        "device_daily_screen_time",
+        "device_next_restriction",
+    ]
+    sensors = {
+        _sensor(hass, family_link_entry, device, key, "1").entity_id for key in keys
+    }
+    # Not read by ``read``: another sensor of Family Link, and a sensor of
+    # another integration on the same device.
+    _sensor(hass, family_link_entry, device, "device_battery", "50")
+    other = er.async_get(hass).async_get_or_create(
+        "sensor", "other", "blue-other", device_id=device.id
+    )
+    registry = er.async_entries_for_device(er.async_get(hass), device.id)
+    own = {
+        e.entity_id
+        for e in registry
+        if e.translation_key in (None, "device_active_bonus")
+        and e.platform == FAMILY_LINK_DOMAIN
+    }
+
+    found = FamilyLinkAdapter().entities(hass, device.id)
+    assert set(found) == sensors | own
+    assert len(found) == 5
+    assert other.entity_id not in found
+    assert FamilyLinkAdapter().entities(hass, "no-such-device") == []
+
+
 async def test_no_bonus_has_no_end(hass: HomeAssistant, family_link_entry) -> None:
     device = _device(hass, family_link_entry, "Blue tablet")
     entities = er.async_entries_for_device(er.async_get(hass), device.id)

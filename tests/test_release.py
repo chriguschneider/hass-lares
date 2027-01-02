@@ -8,7 +8,7 @@ Link adapter does with Google is in ``tests/test_family_link.py``.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -43,7 +43,7 @@ from custom_components.lares.const import (
     NUX_TABLET_MINUTES,
     SUBENTRY_CHILD,
 )
-from custom_components.lares.page import TABLET_REFRESH
+from custom_components.lares.page import DEVICE_SETTLE, TABLET_REFRESH
 from custom_components.lares.store import LaresStore
 from custom_components.lares.tablets import (
     LIMIT_NOT_SET,
@@ -1482,3 +1482,162 @@ async def test_a_device_of_any_child_makes_the_connection_used(
     await _set_tablets(hass, "mia", ["tab-red"])
     answer = await _command(client, type="lares/family")
     assert answer["result"]["connection_problem"] is True
+
+
+# -- a change on a device reaches an open page at once (#167) ---------------------
+
+# The entities the fake adapter says it reads; invented, like the devices.
+BLUE = ["switch.blue_tablet", "sensor.blue_time_left"]
+GREEN = ["switch.green_tablet"]
+RED = ["switch.red_tablet"]
+
+
+@pytest.fixture
+def watched(tablets: FakeTablets) -> None:
+    tablets.watched.update({"tab-alex": BLUE, "tab-sam": GREEN, "tab-red": RED})
+
+
+def _settled(hass: HomeAssistant) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=DEVICE_SETTLE))
+
+
+async def _nothing_sent(hass: HomeAssistant, page) -> None:
+    """No event before the answer to a ping."""
+    _settled(hass)
+    await hass.async_block_till_done()
+    await page.send_json_auto_id({"type": "ping"})
+    async with asyncio.timeout(5):
+        assert (await page.receive_json())["type"] == "pong"
+
+
+async def test_a_tablet_locked_while_the_page_is_open_shows_at_once(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    watched: None,
+    connect,
+) -> None:
+    _lockable(tablets)
+    page, first = await _subscribed(connect, users.kim)
+    assert first["children"][0]["tablets"][0]["locked"] is False
+
+    # Locked elsewhere, in the app of Google: no action of Lares, no booking.
+    tablets.readings["tab-alex"] = TabletReading(time_left=20, locked=True)
+    hass.states.async_set(BLUE[0], "off", {"locked": True})
+    # Long before the refresh of every minute.
+    _settled(hass)
+    event = await _event(page)
+    assert event["children"][0]["tablets"][0]["locked"] is True
+
+
+async def test_many_changes_at_once_send_one_view(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    watched: None,
+    connect,
+) -> None:
+    page, _ = await _subscribed(connect, users.kim)
+    # Family Link writes the entities of a poll one after the other.
+    tablets.readings["tab-alex"] = TabletReading(time_left=12)
+    for entity_id in [*BLUE, *GREEN]:
+        hass.states.async_set(entity_id, "1")
+    await hass.async_block_till_done()
+    _settled(hass)
+    event = await _event(page)
+    assert event["children"][0]["tablets"][0]["time_left"] == 12
+    await _nothing_sent(hass, page)
+
+
+async def test_a_device_chosen_later_is_followed_and_a_removed_one_not(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    watched: None,
+    connect,
+) -> None:
+    page, _ = await _subscribed(connect, users.kim)
+    tablets.add("tab-red", "Red tablet", TabletReading(time_left=15))
+    await _set_tablets(hass, "alex", ["tab-red"])
+    # The view of the change of the family.
+    await _event(page)
+
+    tablets.readings["tab-red"] = TabletReading(time_left=9)
+    hass.states.async_set(RED[0], "on")
+    _settled(hass)
+    event = await _event(page)
+    assert event["children"][0]["tablets"][0]["time_left"] == 9
+
+    # The blue one is not Alex's any more: its changes send nothing.
+    hass.states.async_set(BLUE[0], "off")
+    await _nothing_sent(hass, page)
+
+
+async def test_an_entity_that_appears_later_is_followed(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    connect,
+) -> None:
+    # Family Link is set up after Lares: nothing to follow at first.
+    page, _ = await _subscribed(connect, users.kim)
+    tablets.watched["tab-alex"] = BLUE
+    # The refresh of every minute looks again.
+    async_fire_time_changed(hass, dt_util.utcnow() + TABLET_REFRESH)
+    await _event(page)
+
+    tablets.readings["tab-alex"] = TabletReading(time_left=3)
+    hass.states.async_set(BLUE[1], "3")
+    _settled(hass)
+    assert (await _event(page))["children"][0]["tablets"][0]["time_left"] == 3
+
+
+async def test_a_child_hears_nothing_of_a_siblings_device(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    watched: None,
+    connect,
+) -> None:
+    page, first = await _subscribed(connect, users.alex)
+    assert [c["id"] for c in first["children"]] == ["alex"]
+
+    tablets.readings["tab-sam"] = TabletReading(time_left=1, locked=True)
+    hass.states.async_set(GREEN[0], "off", {"locked": True})
+    await _nothing_sent(hass, page)
+
+    # Its own still does, and only with itself in it.
+    tablets.readings["tab-alex"] = TabletReading(time_left=4)
+    hass.states.async_set(BLUE[1], "4")
+    _settled(hass)
+    event = await _event(page)
+    assert [c["id"] for c in event["children"]] == ["alex"]
+    assert "tab-" not in str(event)
+
+
+async def test_closing_the_page_leaves_no_device_listener(
+    hass: HomeAssistant,
+    store: LaresStore,
+    users: Users,
+    tablets: FakeTablets,
+    watched: None,
+    connect,
+) -> None:
+    def listeners() -> int:
+        return hass.bus.async_listeners().get("state_changed", 0)
+
+    before = listeners()
+    page, _ = await _subscribed(connect, users.kim)
+    assert listeners() > before
+    # A change on its way when the page closes is dropped with it.
+    hass.states.async_set(BLUE[0], "off")
+    await page.close()
+    await hass.async_block_till_done()
+    assert listeners() == before
+    _settled(hass)
+    await hass.async_block_till_done()

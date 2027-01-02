@@ -105,6 +105,10 @@ class TabletAdapter(Protocol):
     def last_value(self, hass: HomeAssistant) -> datetime | None:
         """When any tablet last reported a value; ``None`` when none has."""
 
+    def entities(self, hass: HomeAssistant, device_id: str) -> list[str]:
+        """The entity IDs whose states ``read`` uses for this device, so an
+        open page can follow them; empty when it is gone."""
+
     def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
         """Every device of the account of ``device_id`` (itself included) that
         reports its screen time, mapped to the entity ID of that sensor; empty

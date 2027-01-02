@@ -95,6 +95,15 @@ ATTR_BEDTIME_ACTIVE = "bedtime_active"
 # Sensors of the account of the child, reached through via_device_id.
 KEY_ALWAYS_ALLOWED = "always_allowed_apps"
 
+# Everything ``read`` takes from a tablet; keep the two together.
+_READ = (
+    (Platform.SENSOR, KEY_BONUS),
+    (Platform.SENSOR, KEY_TIME_LEFT),
+    (Platform.SENSOR, KEY_SCREEN_TIME),
+    (Platform.SENSOR, KEY_RESTRICTION),
+    (Platform.SWITCH, None),
+)
+
 _MINUTES_PER_UNIT = {
     UnitOfTime.SECONDS: 1 / 60,
     UnitOfTime.MINUTES: 1,
@@ -385,6 +394,14 @@ class FamilyLinkAdapter:
         if device is None:
             return None
         return device.name_by_user or device.name
+
+    def entities(self, hass: HomeAssistant, device_id: str) -> list[str]:
+        found = _device_entities(hass, device_id)
+        return [
+            entity.entity_id
+            for domain, key in _READ
+            if (entity := _find(found, domain, key)) is not None
+        ]
 
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         if dr.async_get(hass).async_get(device_id) is None:
