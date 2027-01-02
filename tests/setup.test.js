@@ -181,15 +181,15 @@ describe('setup: the page follows the address', () => {
 describe('setup: who sees the tab', () => {
   it('shows Setup to parents only, and not before the server said', () => {
     expect(visibleTabs({ parent: true })).toEqual(TABS);
-    expect(visibleTabs({ parent: false })).toEqual(['today', 'activity', 'rules']);
+    expect(visibleTabs({ parent: false })).toEqual(['today', 'activity']);
     expect(visibleTabs(undefined)).not.toContain('setup');
     expect(visibleTabs(null)).not.toContain('setup');
   });
 
   it('moves between the tabs that are there', () => {
     const tabs = visibleTabs({ parent: false });
-    expect(nextTab('rules', 'ArrowRight', tabs)).toBe('today');
-    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('rules');
+    expect(nextTab('activity', 'ArrowRight', tabs)).toBe('today');
+    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('activity');
   });
 
   it('asks the server for the setup with a command of its own', () => {
@@ -349,12 +349,12 @@ describe('setup: the overview in the DOM', () => {
   const all = (view) => [...view.root.visible()];
   const texts = (view) => all(view).map((el) => el.textContent).filter(Boolean);
 
-  it('draws the three boxes with a title each', async () => {
+  it('draws the four boxes with a title each', async () => {
     const { view } = await mount();
     const boxes = view._boxes.children;
-    expect(boxes.map((box) => box.children[0].textContent)).toEqual(['Family', 'Connections', 'This page']);
+    expect(boxes.map((box) => box.children[0].textContent)).toEqual(['Family', 'Rules for everybody', 'Connections', 'This page']);
     const german = await mount(DATA, de, 'de');
-    expect(german.view._boxes.children.map((box) => box.children[0].textContent)).toEqual(['Familie', 'Verbindungen', 'Diese Seite']);
+    expect(german.view._boxes.children.map((box) => box.children[0].textContent)).toEqual(['Familie', 'Regeln für alle', 'Verbindungen', 'Diese Seite']);
   });
 
   it('leads the row Parents and Who sees the page to the parents', async () => {

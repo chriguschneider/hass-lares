@@ -282,8 +282,7 @@ export const STYLE = `
   width: 20px;
   height: 20px;
 }
-/* The buttons of every box, and Save of Rules, are as wide as their words. */
-.rules > .actions .button,
+/* The buttons of every box are as wide as their words. */
 .child .actions .button {
   flex: 0 1 auto;
 }
@@ -570,55 +569,5 @@ h3.sub {
   display: grid;
   gap: var(--s2);
   margin-top: var(--s3);
-}
-
-/* Rules: two columns on a wide screen, one on a narrow one; fields below
-   each other, the Save button and its answer below all. */
-.rules .columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s3);
-  align-items: start;
-}
-.rules .column {
-  display: grid;
-  gap: var(--s3);
-  min-width: 0;
-}
-.narrow .rules .columns,
-.narrow .rules .column {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-.rules .field + .field {
-  margin-top: 12px;
-}
-/* A number field is as wide as a number needs, never wider than its box. */
-.rules .field input {
-  width: 140px;
-  max-width: 100%;
-}
-/* Per child one row: letter, name, field; the line of 30 days below. */
-.child-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
-}
-.child-row > h3 {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.child-row > .field {
-  flex: 0 1 140px;
-  min-width: 0;
-}
-.child-row > .shown .value {
-  font-weight: 600;
-}
-.rules > .actions,
-.rules > .answer {
-  margin-top: 0;
 }
 `;

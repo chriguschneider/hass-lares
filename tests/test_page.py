@@ -219,7 +219,7 @@ def test_release_zip_carries_the_frontend() -> None:
     names = {p.name for p in FRONTEND_DIR.iterdir() if p.is_file()}
     assert {PAGE_FILENAME, ICONS_FILENAME, "page-today.js", "icon.svg"} <= names
     assert {n for n in names if n.endswith(".js")} >= {
-        "page-rules.js",
+        "setup-rules.js",
         "page-setup.js",
         "design.js",
     }
