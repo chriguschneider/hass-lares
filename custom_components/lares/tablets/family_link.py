@@ -395,6 +395,10 @@ class FamilyLinkAdapter:
             return None
         return device.name_by_user or device.name
 
+    def owns(self, hass: HomeAssistant, entity_id: str) -> bool:
+        entity = er.async_get(hass).async_get(entity_id)
+        return entity is not None and entity.platform == FAMILY_LINK_DOMAIN
+
     def entities(self, hass: HomeAssistant, device_id: str) -> list[str]:
         found = _device_entities(hass, device_id)
         return [

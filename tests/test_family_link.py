@@ -207,6 +207,21 @@ async def test_the_entities_read_are_the_ones_an_open_page_follows(
     assert FamilyLinkAdapter().entities(hass, "no-such-device") == []
 
 
+async def test_only_entities_of_family_link_are_its_own(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    device = _device(hass, family_link_entry, "Blue tablet")
+    own = _sensor(hass, family_link_entry, device, "device_daily_screen_time", "1")
+    other = er.async_get(hass).async_get_or_create(
+        "sensor", "other", "blue-other", device_id=device.id
+    )
+    adapter = FamilyLinkAdapter()
+    assert adapter.owns(hass, own.entity_id)
+    assert not adapter.owns(hass, other.entity_id)
+    # Without a registry entry nothing says whose it is.
+    assert not adapter.owns(hass, "sensor.nobody")
+
+
 async def test_no_bonus_has_no_end(hass: HomeAssistant, family_link_entry) -> None:
     device = _device(hass, family_link_entry, "Blue tablet")
     entities = er.async_entries_for_device(er.async_get(hass), device.id)

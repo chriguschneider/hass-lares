@@ -59,7 +59,7 @@ from custom_components.lares.tablets import (
     TabletReading,
 )
 
-from .conftest import Users
+from .conftest import Users, state_listeners
 from .fake_tablets import FakeTablets
 
 
@@ -1628,16 +1628,14 @@ async def test_closing_the_page_leaves_no_device_listener(
     watched: None,
     connect,
 ) -> None:
-    def listeners() -> int:
-        return hass.bus.async_listeners().get("state_changed", 0)
-
-    before = listeners()
+    before = state_listeners(hass)
     page, _ = await _subscribed(connect, users.kim)
-    assert listeners() > before
+    # The persons, and the entities of the devices of both children.
+    assert state_listeners(hass) > before + 1
     # A change on its way when the page closes is dropped with it.
     hass.states.async_set(BLUE[0], "off")
     await page.close()
     await hass.async_block_till_done()
-    assert listeners() == before
+    assert state_listeners(hass) == before
     _settled(hass)
     await hass.async_block_till_done()
