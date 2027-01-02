@@ -47,6 +47,10 @@ describe('setup: addresses', () => {
     expect(resolveSetupPath('/setup/parents/').page).toBe('parents');
     expect(resolveSetupPath('/setup/nothing')).toMatchObject({ page: 'overview', canonical: [] });
     expect(resolveSetupPath('/setup/parents/more')).toMatchObject({ page: 'overview', canonical: [] });
+    expect(resolveSetupPath('/setup/child/alex')).toMatchObject({ page: 'child', params: { id: 'alex' } });
+    expect(resolveSetupPath('/setup/child/alex/look')).toMatchObject({ page: 'look', params: { id: 'alex' } });
+    expect(resolveSetupPath('/setup/child')).toMatchObject({ page: 'overview', canonical: [] });
+    expect(resolveSetupPath('/setup/child/alex/x').page).toBe('overview');
     expect(resolveSetupPath(undefined).page).toBe('overview');
   });
 
@@ -240,14 +244,17 @@ describe('setup: what is shown', () => {
     ]);
   });
 
-  it('leads administrators to the settings and tells the others who can', () => {
+  it('leads every parent to the page of a child; only administrators add one', () => {
     const admin = setupModel(VIEW, loaded(), en, 'en');
-    expect(admin.family.children.every((c) => c.to.path === SETTINGS_PATH)).toBe(true);
+    expect(admin.family.children.map((c) => c.to)).toEqual([
+      { page: 'child', id: 'alex' },
+      { page: 'child', id: 'mia' },
+    ]);
     expect(admin.family.add).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
     expect(admin.family.note).toBeNull();
     expect(admin.thisPage.settings).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
     const other = setupModel(VIEW, loaded({ ...DATA, admin: false }), en, 'en');
-    expect(other.family.children.every((c) => c.to === null)).toBe(true);
+    expect(other.family.children.map((c) => c.to.page)).toEqual(['child', 'child']);
     expect(other.family.add).toBeNull();
     expect(other.family.note).toBe(en.setup.askAdmin);
     expect(other.thisPage.settings).toBeNull();
@@ -286,11 +293,15 @@ describe('setup: what is shown', () => {
   });
 
   it('puts names in as text, and no user ID anywhere', () => {
-    const data = { ...DATA, parents: ['<b>Kim</b>'], children: [{ id: 'c1', name: '<i>Alex</i>', own_user: true }] };
+    const data = {
+      ...DATA,
+      parents: ['<b>Kim</b>'],
+      children: [{ id: 'c1', name: '<i>Alex</i>', own_user: true, user_id: 'user-secret' }],
+    };
     const model = setupModel(VIEW, loaded(data), en, 'en');
     expect(model.family.children[0].name).toBe('<i>Alex</i>');
     expect(model.family.parents.small).toContain('<b>Kim</b>');
-    expect(JSON.stringify(model)).not.toContain('"c1"');
+    expect(JSON.stringify(model)).not.toContain('user-secret');
   });
 });
 
@@ -358,12 +369,12 @@ describe('setup: the overview in the DOM', () => {
     expect(led.at(-1)).toEqual({ path: '/lares/setup/parents' });
   });
 
-  it('leads administrators from a child and the button to the settings', async () => {
+  it('leads from a child to its page, and administrators to the settings to add one', async () => {
     const { view, led } = await mount();
     const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
     const alex = rows.find((row) => row.children[0].textContent === 'A');
     alex.click();
-    expect(led.at(-1)).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/child/alex' });
     const add = all(view).find((el) => el.textContent === 'Add a child' && el.tagName === 'BUTTON');
     add.click();
     expect(led.at(-1)).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
@@ -371,13 +382,11 @@ describe('setup: the overview in the DOM', () => {
     expect(quiet.textContent).toBe(en.today.openSettings);
   });
 
-  it('gives another parent rows of children without an arrow and says who can', async () => {
+  it('gives another parent the page of a child too, and says who adds one', async () => {
     const { view, led } = await mount({ ...DATA, admin: false });
-    const alex = all(view).find((el) => el.tagName === 'DIV' && el.className === 'row setting' && el.children[0].textContent === 'A');
-    expect(alex).toBeDefined();
-    expect(alex.children.some((el) => el.tagName === 'svg')).toBe(false);
-    alex.click();
-    expect(led).toEqual([]);
+    const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
+    rows.find((row) => row.children[0].textContent === 'M').click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/child/mia' });
     expect(texts(view)).toContain(en.setup.askAdmin);
     expect(texts(view)).not.toContain('Add a child');
     expect(all(view).some((el) => el.className === 'button plain')).toBe(false);

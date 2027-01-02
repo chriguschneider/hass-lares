@@ -1,7 +1,8 @@
 // The tab Setup (ADR-0006, ADR-0008): what belongs to whom, and the pages
 // behind it. `/lares/setup` is the overview, `/lares/setup/parents` the
-// parents; later pages add an entry to SETUP_PAGES (`/setup/child/:id`) and
-// need no other change in the routing.
+// parents, `/setup/child/<id>` a child and `.../look` its name and colour;
+// later pages add an entry to SETUP_PAGES and need no other change in the
+// routing.
 //
 // Only parents see the tab, and an administrator while there is no parent
 // (`access: "setup"`, ADR-0004): then the parents are the only page. The
@@ -26,6 +27,7 @@ import {
   errorText,
   letterOf,
 } from './page-today.js';
+import { ChildPage } from './setup-child.js';
 import { ParentsPage } from './setup-parents.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
@@ -37,7 +39,11 @@ export function setupMessage() {
 // -- the addresses below /setup -------------------------------------------------
 
 // A pattern is a list of segments; ":name" takes whatever stands there.
-export const SETUP_PAGES = [{ name: 'parents', pattern: ['parents'] }];
+export const SETUP_PAGES = [
+  { name: 'parents', pattern: ['parents'] },
+  { name: 'child', pattern: ['child', ':id'] },
+  { name: 'look', pattern: ['child', ':id', 'look'] },
+];
 
 /**
  * Which page of Setup an address points to. `path` is the part after the
@@ -105,18 +111,19 @@ export function setupModel(view, state, texts, locale) {
   const data = state.data;
   if (data === undefined) return { loading: true };
   const admin = data.admin === true;
-  const toSettings = admin ? settings : null;
   const byId = new Map((view.children ?? []).map((child) => [child.id, child]));
 
   const children = data.children.map((child, index) => {
     const known = byId.get(child.id);
     return {
       key: 'child',
+      id: child.id,
       name: child.name,
       letter: letterOf(child.name),
       color: childColor(known?.color ?? index),
       small: known?.tablet ? s.tablet : s.noDevice,
-      to: toSettings,
+      // Every parent changes a child on the page (ADR-0008).
+      to: { page: 'child', id: child.id },
     };
   });
   const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
@@ -181,6 +188,7 @@ export class SetupView {
     this._overview.append(this._boxes);
 
     this._parents = new ParentsPage(this.root, callWS, options);
+    this._child = new ChildPage(this.root, callWS, options);
     this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
     container.append(this.root);
   }
@@ -200,6 +208,7 @@ export class SetupView {
     // Without a parent the parents are the only page, whatever the address.
     const page = view?.access === 'setup' ? 'parents' : resolved.page;
     const before = this._page;
+    this._params = resolved.params;
     this._page = active ? page : null;
     this._render();
     // Loaded only while the tab is open, and again after every view (every
@@ -212,6 +221,7 @@ export class SetupView {
 
   _focusTitle(page) {
     if (page === 'parents') this._parents.focusTitle();
+    else if (page === 'child' || page === 'look') this._child.focusTitle();
     else this._overviewTitle?.focus?.();
   }
 
@@ -231,6 +241,7 @@ export class SetupView {
   _lead(to) {
     if (!to) return;
     if (to.page === 'parents') this._navigate?.({ path: `${this._base}/parents` });
+    else if (to.page === 'child') this._navigate?.({ path: `${this._base}/child/${to.id}` });
     else this._navigate?.(to);
   }
 
@@ -252,9 +263,26 @@ export class SetupView {
       base: this._base,
     });
 
-    const overviewShown = !model.parentsOnly && !parentsPage;
+    // A child's page stays through a reload, when the view is null for a
+    // moment; it needs the data of Setup, for which the placeholder waits.
+    const childPage =
+      (this._page === 'child' || this._page === 'look') &&
+      (view?.parent === true || (view === null && this._child.alive));
+    const childShown = childPage && this._state.data !== undefined;
+    this._child.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: childShown,
+      page: this._page,
+      id: this._params?.id,
+      data: this._state.data,
+      base: this._base,
+      reload: () => this._load(),
+    });
+    const overviewShown = !model.parentsOnly && !parentsPage && !childShown;
     this._placeholder.show(overviewShown && Boolean(model.loading), texts.loading);
-    this._empty.show(!parentsPage && !model.parentsOnly ? (model.empty ?? null) : null);
+    this._empty.show(!parentsPage && !childPage && !model.parentsOnly ? (model.empty ?? null) : null);
     this._error.hidden = !(overviewShown && model.error);
     if (overviewShown && model.error) {
       this._what.textContent = model.error.what;
