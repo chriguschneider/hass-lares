@@ -362,6 +362,12 @@ class FamilyLinkAdapter:
                 found[candidate.id] = sensor.entity_id
         return found
 
+    def screen_time_entity(self, hass: HomeAssistant, device_id: str) -> str | None:
+        sensor = _find(
+            _device_entities(hass, device_id), Platform.SENSOR, KEY_SCREEN_TIME
+        )
+        return sensor.entity_id if sensor is not None else None
+
     def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
         return _used_apps(state)
 

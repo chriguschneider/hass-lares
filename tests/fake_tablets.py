@@ -43,6 +43,8 @@ class FakeTablets:
     app_readings: dict[str, AppsReading] = field(default_factory=dict)
     # Device -> the devices of its account with their screen time sensor.
     usage: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Device -> the entity ID of its own screen time sensor.
+    screen_entities: dict[str, str] = field(default_factory=dict)
     # Device -> packages always allowed on its account; missing: unknown.
     always: dict[str, set[str]] = field(default_factory=dict)
     # When a tablet last reported a value; None: never.
@@ -94,6 +96,9 @@ class FakeTablets:
 
     def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
         return dict(self.usage.get(device_id, {})) if self.connected else {}
+
+    def screen_time_entity(self, hass: HomeAssistant, device_id: str) -> str | None:
+        return self.screen_entities.get(device_id) if self.connected else None
 
     def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
         # The states the test writes carry ``apps`` as (package, name, minutes).

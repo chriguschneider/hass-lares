@@ -448,6 +448,129 @@ async def test_closing_the_connection_leaves_no_listener(
     assert _listeners(hass) == before
 
 
+# -- the picture of a child -----------------------------------------------------
+
+
+def _person(hass: HomeAssistant, name: str, user: MockUser | None, picture, **more):
+    attributes: dict[str, Any] = {"friendly_name": name, **more}
+    if user is not None:
+        attributes["user_id"] = user.id
+    if picture is not None:
+        attributes["entity_picture"] = picture
+    hass.states.async_set(f"person.{name.lower()}", "home", attributes)
+
+
+def _pictures(view: dict[str, Any]) -> dict[str, Any]:
+    return {c["id"]: c.get("picture") for c in view["children"]}
+
+
+async def test_a_child_gets_the_picture_of_its_own_person(
+    hass: HomeAssistant, entry, users: Users, connect, caplog
+) -> None:
+    _person(hass, "Alex", users.alex, "/api/image/serve/abc/512x512")
+    _person(hass, "Sam", users.sam, "https://example.com/sam.png")
+    # A person of somebody else, and one of no child, change nothing.
+    _person(hass, "Robin", users.robin, "/local/robin.png")
+
+    parent = await _send(await connect(users.robin), type="lares/family")
+    assert _pictures(parent["result"]) == {
+        "alex": "/api/image/serve/abc/512x512",
+        "sam": "https://example.com/sam.png",
+        "mia": None,
+    }
+    own = await _send(await connect(users.sam), type="lares/family")
+    assert _pictures(own["result"]) == {"sam": "https://example.com/sam.png"}
+    assert "abc" not in repr(own)
+    # No picture in any log, and diagnostics do not know it either.
+    from custom_components.lares.diagnostics import async_get_config_entry_diagnostics
+
+    # Only what Lares logs: Home Assistant logs every message at debug level.
+    assert not [
+        r
+        for r in caplog.records
+        if r.name.startswith("custom_components.lares") and "png" in r.getMessage()
+    ]
+    assert "png" not in repr(await async_get_config_entry_diagnostics(hass, entry))
+
+
+async def test_no_picture_without_person_or_picture(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    # Alex: a person without a picture. Sam: no person at all. Mia has no user,
+    # so a person without a user_id is never hers.
+    _person(hass, "Alex", users.alex, None)
+    _person(hass, "Mia", None, "/local/mia.png")
+    view = (await _send(await connect(users.robin), type="lares/family"))["result"]
+    assert _pictures(view) == {"alex": None, "sam": None, "mia": None}
+    assert all("picture" not in child for child in view["children"])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "javascript:alert(1)",
+        "//example.com/a.png",
+        "/\\example.com/a.png",
+        "data:image/png;base64,AAAA",
+        "ftp://example.com/a.png",
+        "",
+        42,
+    ],
+)
+async def test_an_unsafe_picture_is_left_out(
+    hass: HomeAssistant, entry, users: Users, connect, bad
+) -> None:
+    _person(hass, "Alex", users.alex, bad)
+    view = (await _send(await connect(users.robin), type="lares/family"))["result"]
+    assert _pictures(view)["alex"] is None
+
+
+async def test_the_page_gets_a_new_view_for_a_new_picture_not_for_a_location(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    sub = await _subscribe(client)
+    assert _pictures(await _event(client, sub))["alex"] is None
+
+    _person(hass, "Alex", users.alex, "/local/one.png")
+    await hass.async_block_till_done()
+    assert _pictures(await _event(client, sub))["alex"] == "/local/one.png"
+
+    # Only the state and a location change: nothing is sent ...
+    hass.states.async_set(
+        "person.alex",
+        "not_home",
+        {
+            "friendly_name": "Alex",
+            "user_id": users.alex.id,
+            "entity_picture": "/local/one.png",
+            "latitude": 1.0,
+            "longitude": 2.0,
+        },
+    )
+    await hass.async_block_till_done()
+    # ... so the next event is the one of the new picture.
+    _person(hass, "Alex", users.alex, "/local/two.png")
+    await hass.async_block_till_done()
+    assert _pictures(await _event(client, sub))["alex"] == "/local/two.png"
+
+
+async def test_unsubscribe_leaves_no_person_listener(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    def listeners() -> int:
+        return hass.bus.async_listeners().get("state_changed", 0)
+
+    before = listeners()
+    client = await connect(users.robin)
+    sub = await _subscribe(client)
+    await _event(client, sub)
+    assert listeners() > before
+    answer = await _send(client, type="unsubscribe_events", subscription=sub)
+    assert answer["success"]
+    assert listeners() == before
+
+
 # -- lares/bookings and lares/week --------------------------------------------
 
 
