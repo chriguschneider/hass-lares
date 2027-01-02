@@ -33,6 +33,7 @@ import {
   childColor,
   givesNoValues,
   needsModel,
+  chartModel,
   letterOf,
   statusModel,
   clampNuces,
@@ -2878,5 +2879,151 @@ describe('today: a row per device, and where the time goes', () => {
     expect(rule('\\.dev-row \\+ \\.dev-row')).toMatch(/border-top:\s*1px solid var\(--divider-color\);/);
     const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
     expect(widths.filter((w) => w > 288)).toEqual([299, 759, 640]);
+  });
+});
+
+describe('today: faults found in a browser (#153)', () => {
+  let calls;
+  let answers;
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+    calls = [];
+    answers = [];
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const send = (msg) => {
+    calls.push(msg);
+    return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+  };
+  const mount = (view, { texts: tx = en, lang = 'en', active = false } = {}) => {
+    const today = new TodayView(new FakeElement('section'), send, { memory: {}, navigate: () => {}, icon: '/icon.svg' });
+    today.update(view, tx, lang, { active });
+    return today;
+  };
+  const cardIn = (today, name) =>
+    [...today.root.visible()].find(
+      (el) => el.tagName === 'ARTICLE' && [...el.visible()].some((c) => c.tagName === 'H3' && c.textContent === name),
+    );
+  const part = (el, className) => [...el.visible()].find((c) => c.className === className);
+  const dev = (id, over = {}) => ({ id, name: null, time_left: 20, ends_at: ENDS, length: 30, screen_time_today: 5, bedtime: null, locked: false, ...over });
+
+  it('holds the place of the chart while it loads, without numbers, and drops it after an error', async () => {
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      calls.length = 0;
+      answers.length = 0;
+      const today = mount(parentView([alex(), mia()]), { texts: tx, lang, active: true });
+      const card = cardIn(today, 'Alex');
+      const hold = card.children.find((el) => el.className === 'week-chart pending');
+      expect(hold.hidden).toBe(false);
+      expect(hold.getAttribute('aria-hidden')).toBe('true');
+      expect(hold.tagName).not.toBe('BUTTON');
+      expect(hold.children[0].children).toHaveLength(7);
+      expect(hold.children[0].children.every((day) => day.className.includes('pending'))).toBe(true);
+      // No number: the value is blank.
+      expect(hold.children[1].children[1].textContent.trim()).toBe('');
+      expect(card.children.find((el) => el.className === 'week-chart').hidden).toBe(true);
+      // A child without a device keeps no place.
+      expect(cardIn(today, 'Mia').children.find((el) => el.className === 'week-chart pending').hidden).toBe(true);
+      answers[0].reject(new Error('no'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(hold.hidden).toBe(true);
+      expect(card.children.find((el) => el.className === 'week-chart').hidden).toBe(true);
+    }
+    expect(chartModel(alex(), undefined, en).loading).toBe(true);
+    expect(chartModel(alex(), null, en)).toBeNull();
+  });
+
+  it('hands the focus to Lock when Stop goes away while it has it', () => {
+    const running = (time) => alex({ tablet: { ...TABLET, locked: false, ...(time ? {} : { ends_at: null, time_left: 0 }) } });
+    const today = mount(parentView([running(true)]));
+    const row = part(cardIn(today, 'Alex'), 'dev').children[0];
+    const [stop, lock] = [...row.visible()].filter((el) => el.tagName === 'BUTTON');
+    stop.focus();
+    today.update(parentView([running(false)]), en, 'en');
+    expect(stop.hidden).toBe(true);
+    expect(globalThis.document.activeElement).toBe(lock);
+    // Focus elsewhere stays where it is.
+    today.update(parentView([running(true)]), en, 'en');
+    lock.focus();
+    today.update(parentView([running(false)]), en, 'en');
+    expect(globalThis.document.activeElement).toBe(lock);
+  });
+
+  it('shows the note of Lock once per card, also with two running devices', () => {
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      const two = alex({ tablets: [dev('a'), dev('b')] });
+      const model = todayModel(parentView([two]), INITIAL_STATE, tx, lang);
+      expect(model.cards[0].rows.map((row) => row.note)).toEqual([tx.today.lockEndsTime, null]);
+    }
+  });
+
+  it('closes the question of pocket money with Escape and returns the focus to its button', () => {
+    const today = mount(parentView([alex()]));
+    const card = cardIn(today, 'Alex');
+    const money = [...card.visible()].find((el) => (el.getAttribute?.('aria-label') ?? '').startsWith('Pocket money for'));
+    money.click();
+    const confirm = part(card, 'confirm');
+    expect(confirm.hidden).toBe(false);
+    confirm.listeners.keydown[0]({ key: 'Enter', preventDefault: () => {} });
+    expect(confirm.hidden).toBe(false);
+    confirm.listeners.keydown[0]({ key: 'Escape', preventDefault: () => {} });
+    expect(confirm.hidden).toBe(true);
+    expect(calls).toEqual([]);
+    expect(globalThis.document.activeElement).toBe(money);
+  });
+
+  it('keeps the dot of the expression beside locked with its first word', () => {
+    const view = parentView([alex({ tablet: { ...TABLET, ends_at: null, time_left: 0, locked: true } })]);
+    const today = mount(view);
+    const quip = [...today.root.visible()].find((el) => el.className === 'quip');
+    expect(quip.textContent).toMatch(/^·\u00a0\S/);
+  });
+
+  it('gives a child without a device a letter circle of its own size', () => {
+    const today = mount(parentView([alex(), mia()]));
+    expect(part(cardIn(today, 'Mia'), 'ring').dataset.bare).toBe('true');
+    expect(part(cardIn(today, 'Alex'), 'ring').dataset.bare).toBeUndefined();
+    expect(STYLE).toMatch(/\.ring\[data-bare\]\s*{[^}]*width:\s*60px;[^}]*height:\s*60px;/);
+  });
+
+  it('names the page language for the hyphens of a name', () => {
+    expect(mount(parentView(), { lang: 'de' }).root.getAttribute('lang')).toBe('de');
+    const object = mount(parentView(), { lang: { language: 'en-GB' } });
+    expect(object.root.getAttribute('lang')).toBe('en-GB');
+  });
+
+  it('shows the photo under Needs you, and a device without its child name repeated', () => {
+    const silent = (name, over = {}) =>
+      alex({ tablets: [{ id: 'x', name, time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null }], ...over });
+    const model = needsModel([silent('Tablet Alex', { picture: '/local/a.png' })], en);
+    expect(model[0].title).toBe('Tablet Alex gives no values');
+    expect(model[0].picture).toBe('/local/a.png');
+    expect(needsModel([silent('Tablet Alex')], TEXTS.de)[0].title).toBe('Tablet Alex gibt keine Werte');
+    expect(needsModel([silent('Blue')], en)[0].title).toBe('Blue of Alex gives no values');
+    const today = mount(parentView([silent('Blue', { picture: '/local/a.png' })]));
+    const face = [...today.root.visible()].find((el) => el.className === 'face' && el.children[0]?.src === '/local/a.png');
+    expect(face).toBeDefined();
+  });
+
+  it('says no expression of the status while a card shows an error', () => {
+    const view = parentView([alex()]);
+    const failed = { ...INITIAL_STATE, status: { alex: { tone: 'error', text: 'x', place: 'use' } } };
+    expect(todayModel(view, failed, en, 'en').status.title).toBe(en.today.allWell);
+  });
+
+  it('draws the rules of the chart, the choice, the names and the answers as the issue asks', () => {
+    const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
+    // Only the list of Activity spaces its days, never the bars of the chart.
+    expect(STYLE).not.toMatch(/\n\.day \+ \.day/);
+    expect(rule('\\.days > \\.day \\+ \\.day')).toMatch(/margin-top:/);
+    expect(rule('\\.choice\\.devices')).toMatch(/background:\s*var\(--card-background-color\);/);
+    expect(rule('\\.choice\\.devices > button')).toMatch(/border-radius:\s*var\(--part\);\s*padding:\s*6px 14px;/);
+    expect(rule('\\.on-which')).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule('\\.who > h3')).toMatch(/flex:\s*1 1 0;\s*min-width:\s*0;\s*hyphens:\s*auto;/);
+    expect(rule('\\.amount > \\.answer')).toMatch(/white-space:\s*nowrap;/);
+    expect(STYLE).toMatch(/@container child \(max-width: 299px\)/);
   });
 });
