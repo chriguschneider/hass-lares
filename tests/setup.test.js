@@ -245,19 +245,19 @@ describe('setup: what is shown', () => {
     ]);
   });
 
-  it('leads every parent to the page of a child; only administrators add one', () => {
+  it('leads every parent to the page of a child, and to the steps that add one', () => {
     const admin = setupModel(VIEW, loaded(), en, 'en');
     expect(admin.family.children.map((c) => c.to)).toEqual([
       { page: 'child', id: 'alex' },
       { page: 'child', id: 'mia' },
     ]);
-    expect(admin.family.add).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    expect(admin.family.add).toEqual({ text: 'Add a child', to: { page: 'add' } });
     expect(admin.family.note).toBeNull();
     expect(admin.thisPage.settings).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
     const other = setupModel(VIEW, loaded({ ...DATA, admin: false }), en, 'en');
     expect(other.family.children.map((c) => c.to.page)).toEqual(['child', 'child']);
-    expect(other.family.add).toBeNull();
-    expect(other.family.note).toBe(en.setup.askAdmin);
+    expect(other.family.add).toEqual({ text: 'Add a child', to: { page: 'add' } });
+    expect(other.family.note).toBeNull();
     expect(other.thisPage.settings).toBeNull();
   });
 
@@ -370,7 +370,7 @@ describe('setup: the overview in the DOM', () => {
     expect(led.at(-1)).toEqual({ path: '/lares/setup/parents' });
   });
 
-  it('leads from a child to its page, and administrators to the settings to add one', async () => {
+  it('leads from a child to its page, and every parent to the steps to add one', async () => {
     const { view, led } = await mount();
     const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
     const alex = rows.find((row) => row.children[0].textContent === 'A');
@@ -381,19 +381,18 @@ describe('setup: the overview in the DOM', () => {
     // A plus in front, and as wide as its words (#102).
     expect(add.children[0].children[0].getAttribute('d')).toBe(SYMBOLS.plus);
     expect(add.parentNode.className).toBe('actions fit');
-    expect(led.at(-1)).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add' });
     const quiet = all(view).find((el) => el.className === 'button plain');
     expect(quiet.textContent).toBe(en.today.openSettings);
     expect(quiet.parentNode.className).toBe('actions fit');
   });
 
-  it('gives another parent the page of a child too, and says who adds one', async () => {
+  it('gives another parent the page of a child and the button to add one, but no settings', async () => {
     const { view, led } = await mount({ ...DATA, admin: false });
     const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
     rows.find((row) => row.children[0].textContent === 'M').click();
     expect(led.at(-1)).toEqual({ path: '/lares/setup/child/mia' });
-    expect(texts(view)).toContain(en.setup.askAdmin);
-    expect(texts(view)).not.toContain('Add a child');
+    expect(texts(view)).toContain('Add a child');
     expect(all(view).some((el) => el.className === 'button plain')).toBe(false);
   });
 

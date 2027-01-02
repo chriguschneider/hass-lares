@@ -12,6 +12,7 @@
 // tablet IDs stay in closures: select options carry a position, never an ID.
 
 import {
+  wayBack,
   answerLine,
   button,
   element,
@@ -27,9 +28,9 @@ import {
   wordsIn,
 } from './blocks.js';
 import { STEP_COUNT } from './first-time.js';
-import { formatMinutes, formatMoney, childColor, errorCode, errorText, letterOf } from './page-today.js';
+import { formatMinutes, formatMoney, childColor, errorCode, errorText, letterOf, nucesText } from './page-today.js';
 import { choices, offeredTablets, saveMessage, tabletsMessage } from './setup-child.js';
-import { ParentsPage, usersMessage } from './setup-parents.js';
+import { ParentsPage, USERS_PATH, usersMessage } from './setup-parents.js';
 import { MAX_MINUTES, MIN_MINUTES, fieldsOf, nextLimit, nextMoney, rulesMessage, rulesSummary } from './setup-rules.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
@@ -84,6 +85,32 @@ export function doneRows(data, view, texts, locale) {
     { n: 3, name: s.names[2], value: withTablet.join(', ') || s.noDevices },
     { n: 4, name: s.names[3], value: `${summary.nux.small} · ${summary.limit.name}: ${summary.limit.small}` },
   ];
+}
+
+/**
+ * The marks above the steps. `onLead(mark)` returns what a done mark does when
+ * pressed, or null when it leads nowhere.
+ */
+function marksItems(marks, onLead) {
+  return marks.map((mark) => {
+    const li = element('li');
+    const number = element('i');
+    const name = element('b');
+    name.textContent = mark.name;
+    number.setAttribute('aria-hidden', 'true');
+    const lead = mark.state === 'done' ? onLead(mark) : null;
+    if (mark.state === 'done') {
+      li.className = 'done';
+      number.append(symbol('check'));
+    } else {
+      number.textContent = String(mark.n);
+      if (mark.state === 'current') li.setAttribute('aria-current', 'step');
+    }
+    const inner = lead ? button('', lead) : element('span');
+    inner.append(number, name);
+    li.append(inner);
+    return li;
+  });
 }
 
 export class StepsPage {
@@ -396,29 +423,8 @@ export class StepsPage {
   }
 
   _renderMarks(ctx, step) {
-    const items = marksModel(step, ctx.texts).map((mark) => {
-      const li = element('li');
-      const number = element('i');
-      const name = element('b');
-      name.textContent = mark.name;
-      if (mark.state === 'done') {
-        li.className = 'done';
-        const lead = button('', () => {
-          if (!this._busy) this._go(mark.n);
-        });
-        number.setAttribute('aria-hidden', 'true');
-        number.append(symbol('check'));
-        lead.append(number, name);
-        li.append(lead);
-      } else {
-        const inner = element('span');
-        number.setAttribute('aria-hidden', 'true');
-        number.textContent = String(mark.n);
-        inner.append(number, name);
-        li.append(inner);
-        if (mark.state === 'current') li.setAttribute('aria-current', 'step');
-      }
-      return li;
+    const items = marksItems(marksModel(step, ctx.texts), (mark) => () => {
+      if (!this._busy) this._go(mark.n);
     });
     // Built anew only when they change, so the focus on a mark stays.
     const key = JSON.stringify([step, ctx.texts.steps.names]);
@@ -646,6 +652,536 @@ export class StepsPage {
     this._setRows.replaceChildren(
       ...doneRows(ctx.data, ctx.view, ctx.texts, ctx.locale).map((item) => {
         const change = button('button plain', () => this._go(item.n));
+        change.textContent = s.change;
+        change.setAttribute('aria-label', fill(s.changeLabel, { what: item.name }));
+        return settingRow({ name: item.name, small: item.value, control: change }).el;
+      }),
+    );
+    this._today.textContent = s.goToday;
+  }
+}
+
+// -- adding a child, in three steps (#92) ------------------------------------------
+
+export const ADD_STEPS = 3;
+// The radio of "Without a user of their own"; no user of Home Assistant has this ID.
+const WITHOUT = '';
+
+/** A step of the address of a child being added: 2, 3 or DONE. */
+export function parseAddStep(value) {
+  if (value === DONE) return DONE;
+  return value === '2' || value === '3' ? Number(value) : null;
+}
+
+/** The marks of the three steps. */
+export function addMarksModel(step, texts) {
+  return texts.steps.addNames.map((name, index) => {
+    const n = index + 1;
+    const state = step === DONE || n < step ? 'done' : n === step ? 'current' : 'todo';
+    return { n, name, state };
+  });
+}
+
+export class AddChildPage {
+  constructor(container, callWS, options = {}) {
+    this._callWS = callWS;
+    this._navigate = options.navigate;
+    this._active = false;
+    this._key = null;
+    this._step = null;
+    this._busy = false;
+    this._requests = 0;
+    this._tabletRequests = 0;
+    this._users = undefined;
+    this._tablets = undefined;
+    this._pick = null; // a user id, WITHOUT, or null: nobody is chosen from the start
+    this._name = '';
+    this._tablet = undefined; // tablet id or null once chosen
+    this._nuces = null;
+    this._for = undefined;
+    this._doneFor = null;
+    this._leaving = null;
+    this._answerStatus = null;
+
+    this.root = element('div', 'view setup-page guide add');
+    this._way = wayBack({ label: '', title: '', onBack: () => this._navigate?.({ path: this._ctx.base }) });
+    this._marks = element('ol', 'steps');
+
+    this._box = element('section', 'box step');
+    this._title = element('h2');
+    this._title.tabIndex = -1;
+    this._sentence = element('p', 'small');
+    this._choice = element('div', 'picks');
+    this._choice.setAttribute('role', 'radiogroup');
+    this._choice.addEventListener('keydown', (event) => this._keys(event));
+    this._field = element('label', 'field');
+    this._fieldLabel = element('span');
+    this._input = element('input');
+    this._input.type = 'text';
+    this._input.id = 'add-child-name';
+    this._input.addEventListener('input', () => {
+      this._name = this._input.value;
+      this._answerStatus = null;
+      this._render();
+    });
+    this._input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') this._press();
+    });
+    this._field.append(this._fieldLabel, this._input);
+    this._body = element('div', 'rows');
+    this._note = element('p', 'small');
+    this._main = button('button main', () => this._press());
+    this._words = wordsIn(this._main);
+    this._back = button('button plain', () => this._go(2));
+    this._remove = button('button plain', () => this._removeChild());
+    const actions = element('div', 'actions');
+    actions.append(this._main, this._back, this._remove);
+    this._answer = answerLine();
+    this._box.append(this._title, this._sentence, this._choice, this._field, this._body, this._note, actions, this._answer);
+    this._more = element('div', 'actions fit');
+    this._addUser = button('button', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
+    this._more.append(this._addUser);
+
+    // The end.
+    this._end = element('div', 'end-of-steps');
+    this._status = element('div', 'status ok');
+    const mark = element('span', 'mark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(symbol('check'));
+    const text = element('div');
+    this._statusTitle = element('strong');
+    this._statusLine = element('span', 'small');
+    text.append(this._statusTitle, this._statusLine);
+    this._status.append(mark, text);
+    this._setBox = element('section', 'box');
+    this._setTitle = element('h2');
+    this._setTitle.tabIndex = -1;
+    this._setRows = element('div', 'rows');
+    this._setBox.append(this._setTitle, this._setRows);
+    const toToday = element('div', 'actions');
+    this._today = button('button main', () => this._navigate?.({ tab: 'today' }));
+    toToday.append(this._today);
+    this._end.append(this._status, this._setBox, toToday);
+
+    this._of = element('p', 'small step-of');
+    this._select = selectControl({ label: '', options: [], onChange: (value) => this._chooseTablet(value) });
+    this._selectRow = settingRow({ name: '', control: this._select.el });
+    this._stepper = stepper({ value: 0, min: 0, onChange: (value) => (this._nuces = value) });
+    this._stepperRow = settingRow({ name: '', control: this._stepper.el });
+
+    this.root.append(this._way.el, this._marks, this._box, this._more, this._end, this._of);
+    container.append(this.root);
+    this.root.hidden = true;
+  }
+
+  /** True once the page has been shown: a null view does not close it. */
+  get alive() {
+    return this._active;
+  }
+
+  focusTitle() {
+    if (this._step === DONE) this._setTitle.focus?.();
+    else this._title.focus?.();
+  }
+
+  /**
+   * ctx: { view, texts, locale, active, id (none at step 1), step ('2', '3',
+   * 'done'), data, base, admin, reload }.
+   */
+  update(ctx) {
+    const was = this._active;
+    const before = this._key;
+    this._ctx = ctx;
+    this._active = Boolean(ctx.active);
+    if (!ctx.active) {
+      this.root.hidden = true;
+      this._key = null;
+      this._step = null;
+      this._for = undefined;
+      this._requests += 1;
+      this._tabletRequests += 1;
+      return;
+    }
+    const step = ctx.id === undefined ? 1 : (parseAddStep(ctx.step) ?? 2);
+    const key = `${ctx.id ?? ''}/${step}`;
+    this._step = step;
+    this._key = key;
+    this.root.hidden = false;
+    if (!was || key !== before) this._enter(step, ctx.id);
+    this._leave(ctx, step, key);
+    this._render();
+    if (was && key !== before) this.focusTitle();
+  }
+
+  _enter(step, id) {
+    this._leaving = null;
+    this._answerStatus = null;
+    if (this._for !== id) {
+      // Another child, or the first visit: nothing of the last one stays.
+      this._for = id;
+      this._tablet = undefined;
+      this._nuces = null;
+      this._stepperBuilt = false;
+      this._doneFor = null;
+    }
+    if (step === 1) {
+      this._users = undefined;
+      this._pick = null;
+      this._name = '';
+      this._loadUsers();
+    }
+    this._tablets = undefined;
+    if (step === 2 || step === DONE) this._loadTablets();
+    if (step === DONE) this._loadUsers();
+  }
+
+  // An address of a child that is not waiting any more leads to its page, of
+  // one that is gone to the overview; a finished one stays at the end.
+  _leave(ctx, step, key) {
+    if (step === 1 || ctx.data === undefined || this._leaving === key) return;
+    const child = ctx.data.children?.find((item) => item.id === ctx.id);
+    let path = null;
+    if (!child) path = ctx.base;
+    else if (step === DONE && child.waiting) path = `${ctx.base}/add/${ctx.id}/2`;
+    else if (step !== DONE && !child.waiting && this._doneFor !== ctx.id) path = `${ctx.base}/child/${ctx.id}`;
+    if (path === null) return;
+    this._leaving = key;
+    this._navigate?.({ path, replace: true });
+  }
+
+  _child() {
+    return this._ctx?.data?.children?.find((item) => item.id === this._ctx.id) ?? null;
+  }
+
+  _go(step) {
+    const { base, id } = this._ctx;
+    this._navigate?.({ path: `${base}/add/${id}/${step}` });
+  }
+
+  async _loadUsers() {
+    const request = ++this._requests;
+    let users;
+    try {
+      users = (await this._callWS(usersMessage()))?.users ?? [];
+    } catch {
+      users = [];
+    }
+    if (request !== this._requests || !this._active) return;
+    this._users = users;
+    // Somebody else took the user meanwhile: the choice goes.
+    if (this._pick && this._pick !== WITHOUT && !this._offered().some((user) => user.id === this._pick)) this._pick = null;
+    this._render();
+  }
+
+  async _loadTablets() {
+    const request = ++this._tabletRequests;
+    let tablets;
+    try {
+      tablets = (await this._callWS(tabletsMessage()))?.tablets ?? [];
+    } catch {
+      tablets = [];
+    }
+    if (request !== this._tabletRequests || !this._active) return;
+    this._tablets = tablets;
+    this._render();
+  }
+
+  _offered() {
+    return (this._users ?? []).filter((user) => (user.role ?? null) === null);
+  }
+
+  // -- the commands ----------------------------------------------------------
+
+  _refused(error) {
+    this._answerStatus = { text: errorText(errorCode(error) ?? 'other', this._ctx.texts), tone: 'error' };
+    return null;
+  }
+
+  async _press() {
+    if (this._busy || this._main.getAttribute('aria-disabled') === 'true') return;
+    const step = this._step;
+    const key = this._key;
+    this._busy = true;
+    this._answerStatus = null;
+    this._render();
+    let next = null;
+    try {
+      if (step === 1) next = await this._addChild();
+      else if (step === 2) next = await this._useDevice();
+      else if (step === 3) next = await this._finish();
+    } finally {
+      this._busy = false;
+    }
+    this._render();
+    if (next !== null && this._key === key) this._navigate?.({ path: next });
+  }
+
+  async _addChild() {
+    const { base } = this._ctx;
+    const user = this._offered().find((item) => item.id === this._pick);
+    const name = user ? user.name : this._pick === WITHOUT ? this._name.trim() : '';
+    if (!name) return null;
+    try {
+      const { child } = await this._callWS(addMessage(name, user ? user.id : null));
+      await this._ctx.reload?.();
+      return `${base}/add/${child}/2`;
+    } catch (error) {
+      this._refused(error);
+      await this._loadUsers();
+      return null;
+    }
+  }
+
+  async _useDevice() {
+    const { base, id } = this._ctx;
+    const child = this._child();
+    const wanted = this._tablet === undefined ? (child?.tablet ?? null) : this._tablet;
+    try {
+      await this._callWS(saveMessage(id, { tablet: wanted }));
+      await this._ctx.reload?.();
+      return `${base}/add/${id}/3`;
+    } catch (error) {
+      await this._ctx.reload?.();
+      return this._refused(error);
+    }
+  }
+
+  async _finish() {
+    const { base, id } = this._ctx;
+    try {
+      await this._callWS(saveMessage(id, { nuces_per_day: this._nuces }));
+      await this._callWS({ ...finishMessage(), child: id });
+    } catch (error) {
+      await this._ctx.reload?.();
+      return this._refused(error);
+    }
+    // The child is not waiting any more: that is no reason to leave the end.
+    this._doneFor = id;
+    await this._ctx.reload?.();
+    return `${base}/add/${id}/${DONE}`;
+  }
+
+  // Without an account there is nothing to lose, so it does not ask.
+  async _removeChild() {
+    if (this._busy) return;
+    const { base, id } = this._ctx;
+    const key = this._key;
+    this._busy = true;
+    this._answerStatus = null;
+    this._render();
+    let left = false;
+    try {
+      await this._callWS(removeMessage(id));
+      this._leaving = key;
+      await this._ctx.reload?.();
+      left = true;
+    } catch (error) {
+      this._refused(error);
+    } finally {
+      this._busy = false;
+    }
+    this._render();
+    if (left && this._key === key) this._navigate?.({ path: base });
+  }
+
+  _chooseTablet(value) {
+    this._tablet = this._tabletIds?.[Number(value) || 0] ?? null;
+    this._answerStatus = null;
+    this._render();
+  }
+
+  // -- the radio group of step 1 ---------------------------------------------
+
+  _choose(key, focus) {
+    if (this._busy) return;
+    this._pick = key;
+    this._answerStatus = null;
+    this._render();
+    if (focus) this._radios?.get(key)?.focus?.();
+    else if (key === WITHOUT) this._input.focus?.();
+  }
+
+  _keys(event) {
+    const order = [...(this._radios?.keys() ?? [])];
+    if (!order.length) return;
+    const at = order.indexOf(this._pick);
+    const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    let next;
+    if (move) next = order[(at < 0 ? (move > 0 ? 0 : order.length - 1) : (at + move + order.length) % order.length)];
+    else if (event.key === 'Home') next = order[0];
+    else if (event.key === 'End') next = order[order.length - 1];
+    else return;
+    event.preventDefault?.();
+    this._choose(next, true);
+  }
+
+  // -- the DOM ---------------------------------------------------------------
+
+  _renderMarks(ctx, step) {
+    const marks = addMarksModel(step, ctx.texts);
+    // Only step 2 can be gone back to: step 1 made the child, the end is the end.
+    const items = marksItems(marks, (mark) => (mark.n === 2 && step === 3 ? () => !this._busy && this._go(2) : null));
+    const key = JSON.stringify([step, ctx.texts.steps.addNames]);
+    if (key !== this._marksKey) {
+      this._marksKey = key;
+      this._marks.replaceChildren(...items);
+    }
+    this._marks.setAttribute('aria-label', ctx.texts.steps.stepsLabel);
+  }
+
+  _button(text, off) {
+    showWords(this._words, text, this._ctx.texts.steps.working, this._busy);
+    setBusy(this._main, this._busy);
+    setOff(this._main, this._busy || off);
+  }
+
+  _render() {
+    const ctx = this._ctx;
+    if (!ctx?.texts || !ctx.active) return;
+    const s = ctx.texts.steps;
+    const t = ctx.texts.setup;
+    const step = this._step;
+    this._way.update({ title: t.addChild });
+    this._way.back.setAttribute('aria-label', t.back);
+    this._renderMarks(ctx, step);
+    const first = step === 1;
+    const end = step === DONE;
+    const child = first ? null : this._child();
+    const shown = first || (ctx.data !== undefined && child !== null);
+    this._marks.hidden = !shown;
+    this._box.hidden = end || !shown;
+    this._end.hidden = !end || !shown;
+    this._of.hidden = end || !shown;
+    this._of.textContent = typeof step === 'number' ? fill(s.stepOf, { n: step, total: ADD_STEPS }) : '';
+    this._more.hidden = !(first && ctx.admin);
+    this._addUser.textContent = t.addUser;
+    if (!shown) return;
+    if (end) {
+      this._renderEnd(ctx, child);
+      return;
+    }
+    this._choice.hidden = !first;
+    this._field.hidden = !(first && this._pick === WITHOUT);
+    this._body.hidden = first;
+    this._back.hidden = step !== 3;
+    this._remove.hidden = step !== 2;
+    setOff(this._back, this._busy);
+    setOff(this._remove, this._busy);
+    if (first) this._renderFirst(ctx);
+    else if (step === 2) this._renderDevice(ctx, child);
+    else this._renderRules(ctx, child);
+    this._back.textContent = s.back;
+    this._remove.textContent = fill(s.addRemove, { name: child?.name ?? '' });
+    showAnswer(this._answer, this._answerStatus);
+  }
+
+  _renderFirst(ctx) {
+    const s = ctx.texts.steps;
+    const t = ctx.texts.setup;
+    this._title.textContent = s.addChildTitle;
+    this._sentence.textContent = s.addChildSentence;
+    this._choice.setAttribute('aria-label', s.addChildTitle);
+    const loaded = this._users !== undefined;
+    const offered = this._offered();
+    const items = [...offered.map((user) => ({ key: user.id, label: user.name })), { key: WITHOUT, label: s.addWithoutUser }];
+    const signature = JSON.stringify(items);
+    if (signature !== this._radioKey) {
+      this._radioKey = signature;
+      this._radios = new Map();
+      this._choice.replaceChildren(
+        ...items.map((item) => {
+          const radio = button('row pick', () => this._choose(item.key, false));
+          radio.setAttribute('role', 'radio');
+          const text = element('span', 'text');
+          const label = element('span');
+          label.textContent = item.label;
+          text.append(label);
+          const dot = element('i');
+          dot.setAttribute('aria-hidden', 'true');
+          if (item.key !== WITHOUT) radio.append(personLetter(letterOf(item.label), childColor(0)));
+          radio.append(text, dot);
+          this._radios.set(item.key, radio);
+          return radio;
+        }),
+      );
+    }
+    const order = [...this._radios.keys()];
+    const focusable = order.includes(this._pick) ? this._pick : order[0];
+    for (const [key, radio] of this._radios) {
+      radio.setAttribute('aria-checked', String(key === this._pick));
+      radio.tabIndex = key === focusable ? 0 : -1;
+    }
+    this._note.hidden = !(loaded && !offered.length);
+    this._note.textContent = s.addNoUsers;
+    this._fieldLabel.textContent = t.nameField;
+    if (this._input.value !== this._name) this._input.value = this._name;
+    const user = offered.find((item) => item.id === this._pick);
+    const name = user ? user.name : this._pick === WITHOUT ? this._name.trim() : '';
+    this._button(name ? fill(s.addUse, { name }) : s.next, !name || !loaded);
+  }
+
+  _renderDevice(ctx, child) {
+    const s = ctx.texts.steps;
+    const t = ctx.texts.setup;
+    this._title.textContent = fill(s.addDeviceTitle, { name: child.name });
+    this._sentence.textContent = s.devicesSentence;
+    const available = ctx.data.connection?.available === true;
+    const tablets = this._tablets ?? [];
+    const loaded = this._tablets !== undefined;
+    const stored = this._tablet === undefined ? (child.tablet ?? null) : this._tablet;
+    let note = '';
+    if (!available) note = s.noFamilyLink;
+    else if (loaded && !tablets.length && !stored) note = s.noTablets;
+    this._note.hidden = !note;
+    this._note.textContent = note;
+    const list = available && (tablets.length > 0 || stored);
+    const pick = choices(offeredTablets(tablets, child.id), stored, t.noTablet, t.notFound, loaded);
+    this._tabletIds = pick.ids;
+    this._select.setOptions(pick.options, pick.selected);
+    this._select.select.setAttribute('aria-label', fill(s.tabletOf, { name: child.name }));
+    this._selectRow.update(t.tablet, '');
+    this._body.replaceChildren(...(list ? [this._selectRow.el] : []));
+    this._button(s.next, false);
+  }
+
+  _renderRules(ctx, child) {
+    const s = ctx.texts.steps;
+    const t = ctx.texts.setup;
+    this._title.textContent = fill(s.addRulesTitle, { name: child.name });
+    this._sentence.textContent = s.addRulesSentence;
+    if (this._nuces === null) this._nuces = child.nuces_per_day ?? DEFAULT_NUCES;
+    if (!this._stepperBuilt) {
+      this._stepperBuilt = true;
+      this._stepper.set(this._nuces);
+    }
+    this._stepper.minus.setAttribute('aria-label', fill(t.nucesLess, { name: child.name }));
+    this._stepper.plus.setAttribute('aria-label', fill(t.nucesMore, { name: child.name }));
+    this._stepperRow.update(t.nucesDay, t.nucesDayAt);
+    this._body.replaceChildren(this._stepperRow.el);
+    this._note.hidden = true;
+    this._button(s.finish, false);
+  }
+
+  _renderEnd(ctx, child) {
+    const s = ctx.texts.steps;
+    const t = ctx.texts.setup;
+    this._statusTitle.textContent = fill(s.addDoneTitle, { name: child.name });
+    const found = ctx.view?.children?.find((item) => item.id === child.id);
+    const balance = Number(found?.balance ?? 0);
+    const line = balance > 0 ? fill(balance === 1 ? s.addNucesOne : s.addNucesOther, { n: balance }) : '';
+    this._statusLine.textContent = line;
+    this._statusLine.hidden = !line;
+    this._setTitle.textContent = s.setTitle;
+    const user = (this._users ?? []).find((item) => item.id === child.user_id);
+    const tablet = (this._tablets ?? []).find((item) => item.id === child.tablet);
+    const rows = [
+      { name: t.userRow, value: child.user_id ? (user?.name ?? '') : s.addNoUser },
+      { name: s.addNames[1], value: child.tablet ? (tablet?.name ?? '') : s.noDevices },
+      { name: s.addNames[2], value: fill(s.addPerDay, { nuces: nucesText(child.nuces_per_day ?? 0, ctx.texts) }) },
+    ];
+    this._setRows.replaceChildren(
+      ...rows.map((item) => {
+        const change = button('button plain', () => this._navigate?.({ path: `${ctx.base}/child/${child.id}` }));
         change.textContent = s.change;
         change.setAttribute('aria-label', fill(s.changeLabel, { what: item.name }));
         return settingRow({ name: item.name, small: item.value, control: change }).el;

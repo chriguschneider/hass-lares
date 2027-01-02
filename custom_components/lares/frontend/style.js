@@ -647,4 +647,24 @@ h3.sub {
 .guide .step-of {
   text-align: center;
 }
+/* Adding a child: the users to choose from, one radio each. */
+.guide .picks {
+  display: grid;
+  min-width: 0;
+}
+.guide .pick {
+  text-align: start;
+}
+.guide .pick > i {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--secondary-text-color);
+}
+.guide .pick[aria-checked="true"] > i {
+  background: var(--primary-color);
+  box-shadow: inset 0 0 0 5px var(--card-background-color), 0 0 0 2px var(--primary-color);
+}
 `;
