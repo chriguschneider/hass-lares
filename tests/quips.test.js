@@ -98,6 +98,15 @@ describe('quips: Today', () => {
     expect(problem.cards[0].lockedQuip).toBeNull();
   });
 
+  it('has no expression above a busy card: the title is the plain one', () => {
+    const idle = todayModel(VIEW(), INITIAL_STATE, en, 'en').status;
+    expect(idle.title).toBe(QUIPS.allWell.en);
+    const busy = todayModel(VIEW(), { ...INITIAL_STATE, busy: { alex: 'stop' } }, en, 'en');
+    expect(busy.busy).toBe(true);
+    expect(busy.status.title).toBe(en.today.allWell);
+    expect(statusModel([alex()], [], en, 'en', null, false, true).title).toBe(en.today.allWell);
+  });
+
   it('has no expression beside a busy tablet or an error', () => {
     const busy = todayModel(VIEW(), { ...INITIAL_STATE, busy: { alex: 'stop' } }, en, 'en').cards[0];
     expect(busy.lockedQuip).toBeNull();

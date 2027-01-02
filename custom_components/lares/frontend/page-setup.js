@@ -13,6 +13,7 @@
 import {
   button,
   element,
+  focusedIn,
   leadRow,
   personLetter,
   roundSymbol,
@@ -435,10 +436,22 @@ export class SetupView {
     const key = JSON.stringify(model);
     if (key === this._overviewKey) return;
     this._overviewKey = key;
-    // Rebuilding the box takes the focus from the switch; give it back.
-    const hadFocus = globalThis.document?.activeElement === this._humour.switch.el;
+    // Rebuilding takes the focus from the row that has it; give it back to the
+    // switch, or to the row with the same target. Inside a shadow root
+    // `document.activeElement` is the host, so ask the root.
+    const focused = focusedIn(this.root);
+    const hadFocus = focused === this._humour.switch.el;
+    const focusedTarget = [...(this._targets ?? [])].find(([, el]) => el === focused)?.[0];
+    this._targets = new Map();
     this._boxes.replaceChildren(this._familyBox(model.family), this._rulesBox(model.rules), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
     if (hadFocus) this._humour.switch.el.focus?.();
+    else if (focusedTarget !== undefined) this._targets.get(focusedTarget)?.focus?.();
+  }
+
+  // Remembers which row leads where, to give the focus back after a rebuild.
+  _track(el, to, slot = '') {
+    if (to) this._targets.set(slot + JSON.stringify(to), el);
+    return el;
   }
 
   // The choice at the top of the overview and of the steps.
@@ -478,13 +491,13 @@ export class SetupView {
       small: family.parents.small,
       onClick: () => this._lead(family.parents.to),
     });
-    box.append(parents.el);
+    box.append(this._track(parents.el, family.parents.to));
     for (const child of family.children) {
       const person = personLetter(child.letter, child.color);
       if (child.to) {
         const row = leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) });
         if (child.pale) row.el.className = 'row pale';
-        box.append(row.el);
+        box.append(this._track(row.el, child.to));
       } else {
         // Without an arrow: the row leads nowhere for this user.
         const row = settingRow({ lead: person, name: child.name, small: child.small });
@@ -498,7 +511,7 @@ export class SetupView {
       const words = element('span');
       words.textContent = family.add.text;
       add.append(symbol('plus'), words);
-      actions.append(add);
+      actions.append(this._track(add, family.add.to));
       box.append(actions);
     }
     if (family.note) {
@@ -512,7 +525,8 @@ export class SetupView {
   _rulesBox(rules) {
     const { box } = this._box(rules.title);
     for (const row of [rules.nux, rules.limit]) {
-      box.append(leadRow({ lead: roundSymbol(row.symbol), name: row.name, small: row.small, onClick: () => this._lead(row.to) }).el);
+      const made = leadRow({ lead: roundSymbol(row.symbol), name: row.name, small: row.small, onClick: () => this._lead(row.to) });
+      box.append(this._track(made.el, row.to));
     }
     return box;
   }
@@ -540,7 +554,9 @@ export class SetupView {
 
   _pageBox(page) {
     const { box } = this._box(page.title);
-    box.append(leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) }).el);
+    const who = leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) });
+    // The same target as the parents row of the family box, so a key of its own.
+    box.append(this._track(who.el, page.who.to, 'who'));
     // The last row of the box, in the settings' place below it.
     this._humour.update(this._view?.plain === true, this._texts);
     box.append(this._humour.el);
@@ -548,7 +564,7 @@ export class SetupView {
       const actions = element('div', 'actions fit');
       const open = button('button plain', () => this._lead(page.settings));
       open.textContent = page.settings.text;
-      actions.append(open);
+      actions.append(this._track(open, page.settings));
       box.append(actions);
     }
     return box;

@@ -16,6 +16,7 @@ import {
   answerLine,
   button,
   element,
+  focusedIn,
   personLetter,
   selectControl,
   setBusy,
@@ -449,6 +450,7 @@ export class StepsPage {
     const s = ctx.texts.steps;
     this._title.textContent = s.childrenTitle;
     this._sentence.textContent = s.childrenSentence;
+    this._sentence.hidden = false;
     const users = (this._users ?? []).filter((user) => user.role !== 'parent');
     const waiting = new Set((ctx.data.children ?? []).filter((child) => child.waiting).map((child) => child.id));
     const state = (user) => (user.role === 'child' ? (waiting.has(user.child) ? 'waiting' : 'active') : null);
@@ -458,6 +460,9 @@ export class StepsPage {
     const key = JSON.stringify([users.map((u) => [u.id, u.name, state(u)]), [...this._rowErrors], ctx.texts.steps.isChild]);
     if (key !== this._bodyKey) {
       this._bodyKey = key;
+      // Built anew only when the rows differ; the focus goes to the same user.
+      const focused = focusedIn(this.root);
+      const focusedUser = [...(this._switches ?? [])].find(([, control]) => control.el === focused)?.[0];
       this._switches = new Map();
       this._body.replaceChildren(
         ...users.map((user) => {
@@ -474,11 +479,19 @@ export class StepsPage {
           return row.el;
         }),
       );
+      if (focusedUser !== undefined) this._switches.get(focusedUser)?.el.focus?.();
     }
     for (const user of users) this._switches.get(user.id)?.set(this._selected.get(user.id) === true);
     const count = users.filter((user) => this._selected.get(user.id) === true).length;
-    this._mainOff = count === 0 || !shown;
-    this._button(count === 1 ? s.childrenUseOne : fill(s.childrenUse, { n: count }), s.working);
+    // With none switched on the step can still be gone through: the family has
+    // a child already, nobody is offered, or a waiting child is to be removed.
+    // Only a family without a child, with users to choose from, must choose one.
+    const removing = (this._users ?? []).some(
+      (user) => user.role === 'child' && waiting.has(user.child) && this._selected.get(user.id) !== true,
+    );
+    const goOn = count === 0 && ((ctx.data.children ?? []).length > 0 || !users.length || removing);
+    this._mainOff = !shown || (count === 0 && !goOn);
+    this._button(goOn ? s.next : count === 1 ? s.childrenUseOne : fill(s.childrenUse, { n: count }), s.working);
     const stepError = this._rowErrors.get('step');
     this._answerStatus = stepError ? { text: stepError, tone: 'error' } : null;
   }
@@ -495,7 +508,6 @@ export class StepsPage {
     }
     this._selected.set(user.id, next);
     this._rowErrors.delete(user.id);
-    this._bodyKey = null;
     this._render();
   }
 
@@ -505,10 +517,12 @@ export class StepsPage {
     const s = ctx.texts.steps;
     const t = ctx.texts.setup;
     this._title.textContent = s.devicesTitle;
-    this._sentence.textContent = s.devicesSentence;
     const children = ctx.data.children ?? [];
     for (const child of children) if (!this._chosen.has(child.id)) this._chosen.set(child.id, child.tablet ?? null);
     const available = ctx.data.connection?.available === true;
+    // "Read from Family Link" would contradict the note that there is none.
+    this._sentence.textContent = available ? s.devicesSentence : '';
+    this._sentence.hidden = !available;
     const tablets = this._tablets ?? [];
     const loaded = this._tablets !== undefined;
     const anyStored = children.some((child) => child.tablet);
@@ -575,6 +589,7 @@ export class StepsPage {
     const t = ctx.texts.setup;
     this._title.textContent = s.rulesTitle;
     this._sentence.textContent = s.rulesSentence;
+    this._sentence.hidden = false;
     const waiting = (ctx.data.children ?? []).filter((child) => child.waiting);
     if (!this._rules) {
       const fields = fieldsOf(ctx.view);
@@ -820,6 +835,8 @@ export class AddChildPage {
   _enter(step, id) {
     this._leaving = null;
     this._answerStatus = null;
+    // Back from the end leads to the page of the child, not to step 3 again.
+    if (step !== DONE) this._doneFor = null;
     if (this._for !== id) {
       // Another child, or the first visit: nothing of the last one stays.
       this._for = id;
@@ -1084,6 +1101,7 @@ export class AddChildPage {
     const t = ctx.texts.setup;
     this._title.textContent = s.addChildTitle;
     this._sentence.textContent = s.addChildSentence;
+    this._sentence.hidden = false;
     this._choice.setAttribute('aria-label', s.addChildTitle);
     const loaded = this._users !== undefined;
     const offered = this._offered();
@@ -1128,8 +1146,9 @@ export class AddChildPage {
     const s = ctx.texts.steps;
     const t = ctx.texts.setup;
     this._title.textContent = fill(s.addDeviceTitle, { name: child.name });
-    this._sentence.textContent = s.devicesSentence;
     const available = ctx.data.connection?.available === true;
+    this._sentence.textContent = available ? s.devicesSentence : '';
+    this._sentence.hidden = !available;
     const tablets = this._tablets ?? [];
     const loaded = this._tablets !== undefined;
     const stored = this._tablet === undefined ? (child.tablet ?? null) : this._tablet;
@@ -1153,6 +1172,7 @@ export class AddChildPage {
     const t = ctx.texts.setup;
     this._title.textContent = fill(s.addRulesTitle, { name: child.name });
     this._sentence.textContent = s.addRulesSentence;
+    this._sentence.hidden = false;
     if (this._nuces === null) this._nuces = child.nuces_per_day ?? DEFAULT_NUCES;
     if (!this._stepperBuilt) {
       this._stepperBuilt = true;

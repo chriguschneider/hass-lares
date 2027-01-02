@@ -345,6 +345,114 @@ describe('the first time and the steps in the page', () => {
     expect(led.at(-1)).toEqual({ path: '/lares/setup/start/3' });
   });
 
+  describe('step 2 is never a dead end', () => {
+    const PARENTS = USERS.filter((u) => u.role === 'parent');
+    const mia = { id: 'c-mia', name: 'Mia', waiting: false, nuces_per_day: 6, tablet: null, color: 0 };
+
+    it.each([
+      ['children without a user of their own', PARENTS.concat([{ id: 'id-alex', name: 'Alex', role: null, child: null, you: false }]), [mia]],
+      ['no user who is no parent', PARENTS, [mia]],
+      ['no user offered and no child', PARENTS, []],
+    ])('with %s: Next is on and goes to step 3', async (_name, users, children) => {
+      const { sent, led, steps } = await mount({ path: '/setup/start/2', users, data: DATA(children), view: VIEW({ done: false, step: 2, waiting: 0 }) });
+      expect(wordsOf(steps._main)).toBe('Next');
+      expect(steps._main.getAttribute('aria-disabled')).not.toBe('true');
+      steps._main.click();
+      await settle();
+      expect(commands(sent)).toEqual(['lares/setup/step']);
+      expect(sent.find((m) => m.type === 'lares/setup/step')).toEqual({ type: 'lares/setup/step', step: 3 });
+      expect(led.at(-1)).toEqual({ path: '/lares/setup/start/3' });
+    });
+
+    it('says Weiter in German', async () => {
+      const { steps } = await mount({ path: '/setup/start/2', users: PARENTS, data: DATA([mia]), texts: de, view: VIEW({ done: false, step: 2, waiting: 0 }) });
+      expect(wordsOf(steps._main)).toBe('Weiter');
+    });
+
+    it('with the only waiting child switched off: Next is on, the child is removed, step 3 opens', async () => {
+      const sam = { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 };
+      const users = USERS.map((u) => (u.id === 'id-sam' ? { ...u, role: 'child', child: 'c-sam' } : u));
+      const { sent, led, steps } = await mount({ path: '/setup/start/2', users, data: DATA([sam]), view: VIEW({ done: false, step: 2, waiting: 1 }) });
+      expect(wordsOf(steps._main)).toBe('Use 1 child');
+      [...shown(steps._body)].find((c) => c.getAttribute('role') === 'switch' && c.getAttribute('aria-label') === 'Child: Sam').click();
+      expect(wordsOf(steps._main)).toBe('Next');
+      expect(steps._main.getAttribute('aria-disabled')).not.toBe('true');
+      steps._main.click();
+      await settle();
+      expect(commands(sent)).toEqual(['lares/setup/child/remove', 'lares/setup/step']);
+      expect(led.at(-1)).toEqual({ path: '/lares/setup/start/3' });
+    });
+
+    it('stays off only for a family without a child that has users to choose from', async () => {
+      const { steps } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+      expect(wordsOf(steps._main)).toBe('Use 0 children');
+      expect(steps._main.getAttribute('aria-disabled')).toBe('true');
+    });
+  });
+
+  it('keeps the focus on the switch of a child in step 2', async () => {
+    const { steps } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    const first = [...shown(steps._body)].find((c) => c.getAttribute('role') === 'switch');
+    first.focus();
+    first.click();
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    expect(globalThis.document.activeElement).toBe(first);
+    expect([...shown(steps._body)].find((c) => c.getAttribute('role') === 'switch')).toBe(first);
+  });
+
+  it('keeps the focus on the switch when a refusal is taken away and the rows are built again', async () => {
+    let refuse = true;
+    const { steps } = await mount({
+      path: '/setup/start/2',
+      view: VIEW({ done: false, step: 2, waiting: 0 }),
+      fail: (msg) => refuse && msg.type === 'lares/setup/child/add' && msg.user_id === 'id-alex',
+    });
+    const switches = () => [...shown(steps._body)].filter((c) => c.getAttribute('role') === 'switch');
+    switches()[0].click();
+    steps._main.click();
+    await settle();
+    refuse = false;
+    const again = switches()[0];
+    again.focus();
+    again.click();
+    expect(globalThis.document.activeElement).toBe(switches()[0]);
+  });
+
+  it('keeps the focus in the overview inside a shadow root, on the humour switch and on a row', async () => {
+    const alex = { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 };
+    const done = (minutes) =>
+      VIEW({ done: true, step: 1, waiting: 0 }, { nux: { minutes, money: 0.25, currency: 'CHF' }, children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] });
+    const { setup, open } = await mount({ path: '/setup/overview', data: DATA([alex]), view: done(5) });
+    // In a shadow root the document only knows the host.
+    const host = new FakeElement('lares-page');
+    const shadow = { active: null, activeElement: null };
+    Object.defineProperty(shadow, 'activeElement', { get: () => shadow.active });
+    setup.root.getRootNode = () => shadow;
+    const realFocus = FakeElement.prototype.focus;
+    FakeElement.prototype.focus = function focus() {
+      shadow.active = this;
+      globalThis.document.activeElement = host;
+    };
+    try {
+      const humour = setup._humour.switch.el;
+      humour.focus();
+      open(done(10), '/setup/overview');
+      expect(shadow.active).toBe(humour);
+      const row = setup._targets.get(JSON.stringify({ page: 'child', id: 'c-alex' }));
+      row.focus();
+      open(done(15), '/setup/overview');
+      const rebuilt = setup._targets.get(JSON.stringify({ page: 'child', id: 'c-alex' }));
+      expect(rebuilt).not.toBe(row);
+      expect(shadow.active).toBe(rebuilt);
+      // Not focused before: nothing is taken.
+      shadow.active = null;
+      open(done(20), '/setup/overview');
+      expect(shadow.active).toBeNull();
+    } finally {
+      FakeElement.prototype.focus = realFocus;
+    }
+  });
+
   it('is busy while a button works', async () => {
     const { steps } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
     [...shown(steps._body)].find((c) => c.getAttribute('role') === 'switch').click();
@@ -391,6 +499,9 @@ describe('the first time and the steps in the page', () => {
     const children = [{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 }];
     const without = await mount({ path: '/setup/start/3', data: DATA(children, { available: false, tablets: 0, last_value: null, problem: false }), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
     expect(words(without.steps._box)).toContain(en.steps.noFamilyLink);
+    // "Read from Family Link" would contradict it.
+    expect(words(without.steps._box)).not.toContain(en.steps.devicesSentence);
+    expect(without.steps._sentence.hidden).toBe(true);
     expect([...shown(without.steps._body)].filter((c) => c.tagName === 'SELECT')).toEqual([]);
     const none = await mount({ path: '/setup/start/3', data: DATA(children), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
     expect(words(none.steps._box)).toContain(en.steps.noTablets);
@@ -721,6 +832,7 @@ describe('adding a child: the page', () => {
     const { add, sent } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING], { available: false, tablets: 0, last_value: null, problem: false }), users: USERS_MIA });
     expect(add._body.children).toEqual([]);
     expect(add._note.textContent).toBe(en.steps.noFamilyLink);
+    expect(add._sentence.hidden).toBe(true);
     add._main.click();
     await settle();
     expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablet: null }]);
@@ -864,6 +976,18 @@ describe('adding a child: the page', () => {
     // A finished child's end stays.
     const end = await mount({ path: '/setup/add/c-id-mia/done', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA });
     expect(end.led).toEqual([]);
+  });
+
+  it('back from the end of a finished child leads to its page, not to step 3 again', async () => {
+    const { add, led, follow, open } = await mount({ path: '/setup/add/c-id-mia/3', data: DATA([WAITING]), users: USERS_MIA, children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 6 }] });
+    add._main.click();
+    await settle();
+    await follow();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/done' });
+    // The browser's back button.
+    open('/setup/add/c-id-mia/3');
+    await settle();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/child/c-id-mia', replace: true });
   });
 
   it('is for parents: somebody else gets no page of it', async () => {
