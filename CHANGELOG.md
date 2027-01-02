@@ -11,6 +11,13 @@ release notes.
 
 ### Changed
 
+- In Setup a parent changes and removes a child on the page: the row of a child
+  in the overview leads to `/lares/setup/child/<id>` for every parent, no
+  longer to Home Assistant. There the name and colour (ten named colours), the
+  user of the child, the Nuces a day and the tablet are changed; each row works
+  at once and says *Saved* or why it was refused. Removing a child asks first
+  and names the Nuces that are gone with it. Requires restart.
+
 - Setup shows what belongs to whom: the boxes *Family* (parents, and a row per
   child with its tablet), *Connections* (Family Link, or that Lares works
   without it) and *This page*. Parents are chosen on the new page
