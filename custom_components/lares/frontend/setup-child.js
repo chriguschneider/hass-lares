@@ -81,8 +81,7 @@ export function offeredTablets(tablets, childId) {
 
 /** The devices a child has, in the stored order; the first is the main one. */
 export function tabletsOf(child) {
-  if (Array.isArray(child?.tablets)) return child.tablets;
-  return child?.tablet ? [child.tablet] : [];
+  return Array.isArray(child?.tablets) ? child.tablets : [];
 }
 
 /**

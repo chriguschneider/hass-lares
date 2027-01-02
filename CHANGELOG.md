@@ -9,9 +9,17 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Statistics has a chip *All* for parents with two or more children, and `/lares/statistics` opens it. A tile per child leads to the child; the screen time of all children is drawn on one scale (a week side by side with a table of the values, the other periods a small chart per child, gaps hatched); one line per child shows the Nuces received, used for tablet time and pocket money, and saved; the five most used apps of all children say who used them. Requires restart.
+
 ### Changed
 
 - The tab *Activity* is now *Statistics*: per child the screen time, the devices and apps, the account of Nuces and the latest five bookings up to the end of the period. *Show all* opens every booking of the child by day, with who made it and *Load more*. The address names the child (`/lares/statistics/alex`), so a bookmark opens that child; an old bookmark of *Activity* leads to *Statistics*, and the chart on *Today* opens the statistics of its child. The week and the apps of today of *Activity* are in the statistics now; requires restart.
+
+### Under the hood
+
+- The commands `lares/week` and `lares/apps` and the old `tablet` field of the page (`lares/family`, `lares/setup`, `lares/setup/child/add` and `save`) are gone (ADR-0009); the page has used `tablets` and `lares/statistics` for some time.
 
 ## [v0.1.0-beta.3] — 2027-01-02
 

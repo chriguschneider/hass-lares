@@ -24,8 +24,8 @@ const CONNECTION = { available: true, tablets: 2, last_value: '2027-01-05T11:58:
 const DATA = {
   parents: ['Kim', 'Robin'],
   children: [
-    { id: 'alex', name: 'Alex', own_user: true, tablet: 't1', tablets: ['t1'] },
-    { id: 'mia', name: 'Mia', own_user: false, tablet: null, tablets: [] },
+    { id: 'alex', name: 'Alex', own_user: true, tablets: ['t1'] },
+    { id: 'mia', name: 'Mia', own_user: false, tablets: [] },
   ],
   admin: true,
   connection: CONNECTION,

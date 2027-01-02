@@ -172,7 +172,7 @@ async def test_user_and_tablet_of_a_waiting_child_are_taken(
     )
     assert answer["error"]["code"] == "user_taken"
     answer = await _send(
-        client, type="lares/setup/child/add", name="Alex", tablet="tab-sam"
+        client, type="lares/setup/child/add", name="Alex", tablets=["tab-sam"]
     )
     assert answer["error"]["code"] == "tablet_taken"
     # A user of a waiting child cannot become a parent.

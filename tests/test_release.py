@@ -152,6 +152,11 @@ def _tablet_bookings(store: LaresStore) -> list[dict[str, Any]]:
 # -- release --------------------------------------------------------------------
 
 
+def _without_id(view: dict) -> dict:
+    """The values of a device view, without its name and ID."""
+    return {k: v for k, v in view.items() if k not in ("name", "id")}
+
+
 async def test_a_parent_releases_by_action(
     hass: HomeAssistant, store: LaresStore, users: Users, tablets: FakeTablets
 ) -> None:
@@ -420,13 +425,13 @@ async def test_an_open_page_gets_the_stopped_tablet_at_once(
     ends = datetime(2027, 1, 1, 17, 30, tzinfo=UTC)
     tablets.readings["tab-alex"] = TabletReading(time_left=25, ends_at=ends)
     page, first = await _subscribed(connect, users.kim)
-    assert first["children"][0]["tablet"]["ends_at"] == ends.isoformat()
+    assert first["children"][0]["tablets"][0]["ends_at"] == ends.isoformat()
 
     client = await connect(users.robin)
     answer = await _command(client, type="lares/stop_tablet", child="alex")
     assert answer["success"]
     # Without waiting for the minute.
-    tablet = (await page.receive_json())["event"]["children"][0]["tablet"]
+    tablet = (await page.receive_json())["event"]["children"][0]["tablets"][0]
     assert tablet["ends_at"] is None
     assert tablet["time_left"] == 0
 
@@ -441,7 +446,7 @@ async def test_an_open_page_gets_the_tablet_after_a_failed_release_at_once(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/release", child="alex", nuces=2)
     assert answer["error"]["code"] == NO_MORE_TIME
-    tablet = (await page.receive_json())["event"]["children"][0]["tablet"]
+    tablet = (await page.receive_json())["event"]["children"][0]["tablets"][0]
     assert tablet["time_left"] == 30
 
 
@@ -563,14 +568,14 @@ async def test_an_open_page_gets_the_new_lock_state_at_once(
     await page.send_json_auto_id({"type": "lares/subscribe"})
     await page.receive_json()
     first = (await page.receive_json())["event"]
-    assert first["children"][0]["tablet"]["locked"] is False
+    assert first["children"][0]["tablets"][0]["locked"] is False
 
     client = await connect(users.robin)
     answer = await _command(client, type="lares/lock_tablet", child="alex")
     assert answer["success"]
     # Without waiting for the minute.
     msg = await page.receive_json()
-    assert msg["event"]["children"][0]["tablet"]["locked"] is True
+    assert msg["event"]["children"][0]["tablets"][0]["locked"] is True
 
 
 # -- tablet values in the view --------------------------------------------------
@@ -595,7 +600,7 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/family")
     children = {child["id"]: child for child in answer["result"]["children"]}
-    assert children["alex"]["tablet"] == {
+    assert _without_id(children["alex"]["tablets"][0]) == {
         "time_left": 25,
         "ends_at": ends.isoformat(),
         "length": 30,
@@ -603,7 +608,7 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
         "bedtime": bed.isoformat(),
         "locked": False,
     }
-    assert children["sam"]["tablet"] == {
+    assert _without_id(children["sam"]["tablets"][0]) == {
         "time_left": None,
         "ends_at": None,
         "length": None,
@@ -611,14 +616,15 @@ async def test_the_view_has_tablet_values_only_for_a_child_with_a_tablet(
         "bedtime": None,
         "locked": None,
     }
-    assert "tablet" not in children["mia"]
+    assert "tablets" not in children["mia"]
 
     # A child sees its own tablet, nothing of a sibling's.
     child = await connect(users.sam)
     answer = await _command(child, type="lares/family")
     (only,) = answer["result"]["children"]
     assert only["id"] == "sam"
-    assert "tablet" in only
+    assert "tablets" in only
+    assert "tablet" not in only
 
 
 async def test_an_open_page_gets_the_tablet_values_every_minute(
@@ -628,14 +634,14 @@ async def test_an_open_page_gets_the_tablet_values_every_minute(
     await client.send_json_auto_id({"type": "lares/subscribe"})
     sub = (await client.receive_json())["id"]
     first = (await client.receive_json())["event"]
-    assert first["children"][0]["tablet"]["time_left"] == 20
+    assert first["children"][0]["tablets"][0]["time_left"] == 20
 
     # No booking, only the tablet changes.
     tablets.readings["tab-alex"] = TabletReading(time_left=12)
     async_fire_time_changed(hass, dt_util.utcnow() + TABLET_REFRESH)
     msg = await client.receive_json()
     assert msg["id"] == sub
-    assert msg["event"]["children"][0]["tablet"]["time_left"] == 12
+    assert msg["event"]["children"][0]["tablets"][0]["time_left"] == 12
 
 
 # -- only parents -----------------------------------------------------------------
@@ -978,7 +984,7 @@ async def test_an_open_page_learns_about_every_action_also_a_failed_one(
     with pytest.raises(ServiceValidationError):
         await _action(hass, service, users.robin)
 
-    tablet = (await _event(page))["children"][0]["tablet"]
+    tablet = (await _event(page))["children"][0]["tablets"][0]
     assert tablet["time_left"] == 45
 
 
@@ -995,7 +1001,7 @@ async def test_an_open_page_learns_about_every_action(
     page, _ = await _subscribed(connect, users.kim)
     await _action(hass, service, users.robin)
     expected = tablets.readings["tab-alex"]
-    tablet = (await _event(page))["children"][0]["tablet"]
+    tablet = (await _event(page))["children"][0]["tablets"][0]
     assert (tablet["time_left"], tablet["locked"]) == (
         expected.time_left,
         expected.locked,
@@ -1007,7 +1013,7 @@ async def test_an_open_page_learns_about_maybe_open_at_once(
 ) -> None:
     _lockable(tablets, locked=True)
     page, first = await _subscribed(connect, users.kim)
-    assert first["children"][0]["tablet"]["locked"] is True
+    assert first["children"][0]["tablets"][0]["locked"] is True
     # The unlock went through, the limit did not come back, nor the lock.
     tablets.readings["tab-alex"] = TabletReading(time_left=20, locked=False)
     tablets.fail = MAYBE_OPEN
@@ -1015,7 +1021,7 @@ async def test_an_open_page_learns_about_maybe_open_at_once(
     client = await connect(users.robin)
     answer = await _command(client, type="lares/unlock_tablet", child="alex")
     assert answer["error"]["code"] == MAYBE_OPEN
-    assert (await _event(page))["children"][0]["tablet"]["locked"] is False
+    assert (await _event(page))["children"][0]["tablets"][0]["locked"] is False
 
 
 # -- several devices per child (ADR-0009, #125) ------------------------------------
@@ -1397,11 +1403,10 @@ async def test_a_parent_sees_every_device_with_its_id(
             "id": "tab-alex",
         },
     ]
-    # ``tablet`` stays the first one until the page reads ``tablets``.
-    assert children["alex"]["tablet"] == _values(red)
+    # The old ``tablet`` is gone (ADR-0009, #136).
+    assert "tablet" not in children["alex"]
     assert [t["id"] for t in children["sam"]["tablets"]] == ["tab-sam"]
     assert "tablets" not in children["mia"]
-    assert "tablet" not in children["mia"]
 
 
 async def test_a_child_sees_its_devices_without_ids(
@@ -1459,7 +1464,7 @@ async def test_an_open_page_gets_the_state_of_each_device(
     await _action(hass, "lock_tablet", users.robin, tablet="tab-red")
     event = await _event(page)
     assert [t["locked"] for t in event["children"][0]["tablets"]] == [False, True]
-    assert event["children"][0]["tablet"]["locked"] is False
+    assert event["children"][0]["tablets"][0]["locked"] is False
 
 
 async def test_a_device_of_any_child_makes_the_connection_used(

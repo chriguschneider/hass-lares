@@ -179,7 +179,7 @@ describe('the first time and the steps in the page', () => {
       if (msg.type === 'lares/setup/tablets') return { tablets };
       if (msg.type === 'lares/setup/child/add') {
         const id = `c-${msg.user_id}`;
-        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: true, nuces_per_day: 6, tablet: null, color: 0 }] };
+        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: true, nuces_per_day: 6, tablets: [], color: 0 }] };
         currentUsers = currentUsers.map((u) => (u.id === msg.user_id ? { ...u, role: 'child', child: id } : u));
         return { child: id };
       }
@@ -304,8 +304,8 @@ describe('the first time and the steps in the page', () => {
 
   it('step 2 with an active child, a waiting one, and one switched off again', async () => {
     const data = DATA([
-      { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 },
-      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 },
+      { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablets: [], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 },
     ]);
     const users = USERS.map((u) =>
       u.id === 'id-alex' ? { ...u, role: 'child', child: 'c-alex' } : u.id === 'id-sam' ? { ...u, role: 'child', child: 'c-sam' } : u,
@@ -355,7 +355,7 @@ describe('the first time and the steps in the page', () => {
 
   describe('step 2 is never a dead end', () => {
     const PARENTS = USERS.filter((u) => u.role === 'parent');
-    const mia = { id: 'c-mia', name: 'Mia', waiting: false, nuces_per_day: 6, tablet: null, color: 0 };
+    const mia = { id: 'c-mia', name: 'Mia', waiting: false, nuces_per_day: 6, tablets: [], color: 0 };
 
     it.each([
       ['children without a user of their own', PARENTS.concat([{ id: 'id-alex', name: 'Alex', role: null, child: null, you: false }]), [mia]],
@@ -378,7 +378,7 @@ describe('the first time and the steps in the page', () => {
     });
 
     it('with the only waiting child switched off: Next is on, the child is removed, step 3 opens', async () => {
-      const sam = { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 };
+      const sam = { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 };
       const users = USERS.map((u) => (u.id === 'id-sam' ? { ...u, role: 'child', child: 'c-sam' } : u));
       const { sent, led, steps } = await mount({ path: '/setup/start/2', users, data: DATA([sam]), view: VIEW({ done: false, step: 2, waiting: 1 }) });
       expect(wordsOf(steps._main)).toBe('Use 1 child');
@@ -450,7 +450,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('keeps the focus in the overview inside a shadow root, on the humour switch and on a row', async () => {
-    const alex = { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 };
+    const alex = { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablets: [], color: 0 };
     const done = (minutes) =>
       VIEW({ done: true, step: 1, waiting: 0 }, { nux: { minutes, money: 0.25, currency: 'CHF' }, children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] });
     const { setup, open } = await mount({ path: '/setup/overview', data: DATA([alex]), view: done(5) });
@@ -504,8 +504,8 @@ describe('the first time and the steps in the page', () => {
 
   it('step 3 sends only what changed, and Back sends nothing', async () => {
     const data = DATA([
-      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 },
-      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: 't2', color: 1 },
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: [], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: ['t2'], color: 1 },
     ]);
     const { sent, led, steps } = await mount({ path: '/setup/start/3', data, view: VIEW({ done: false, step: 3, waiting: 2 }) });
     expect(steps._title.textContent).toBe('Which device belongs to whom?');
@@ -629,7 +629,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('step 3 without Family Link says Lares works without it, and without tablets that none was found', async () => {
-    const children = [{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 }];
+    const children = [{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: [], color: 0 }];
     const without = await mount({ path: '/setup/start/3', data: DATA(children, { available: false, tablets: 0, last_value: null, problem: false }), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
     expect(words(without.steps._box)).toContain(en.steps.noFamilyLink);
     // "Read from Family Link" would contradict it.
@@ -645,8 +645,8 @@ describe('the first time and the steps in the page', () => {
 
   it('step 4 asks for the Nuces a day only while children wait, and finishes with its commands', async () => {
     const waiting = DATA([
-      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 },
-      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 },
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: [], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 },
     ]);
     const { sent, led, steps } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 2 }) });
     expect(steps._title.textContent).toBe('What applies to everybody?');
@@ -666,7 +666,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('step 4 without waiting children has no Nuces a day and sends no child', async () => {
-    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 }]);
+    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablets: [], color: 0 }]);
     const { sent, steps } = await mount({ path: '/setup/start/4', data: started, view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] }) });
     expect(words(steps._body)).not.toContain('Nuces a day');
     steps._main.click();
@@ -675,7 +675,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('step 4 says it at the row when refused, and stays', async () => {
-    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 }]);
+    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: [], color: 0 }]);
     const { led, steps } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 1 }), fail: (m) => m.type === 'lares/rules' });
     steps._main.click();
     await settle();
@@ -742,9 +742,9 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('the look (#113): the end counts the devices of all children, has grey Change buttons and Go to Today inside the box', async () => {
-    const one = (tablet) => ({ id: 'c', name: 'Alex', waiting: false, nuces_per_day: 6, tablet, color: 0 });
+    const one = (tablet) => ({ id: 'c', name: 'Alex', waiting: false, nuces_per_day: 6, tablets: tablet ? [tablet] : [], color: 0 });
     const counts = (language, list) => doneRows(DATA(list), VIEW(), language, 'en')[2].value;
-    const several = [{ ...one(null), tablets: ['t1', 't2'] }, { ...one(null), id: 'd', tablets: [] }, { ...one(null), id: 'e', tablets: ['t3'] }];
+    const several = [{ ...one(null), tablets: ['t1', 't2'] }, { ...one(null), id: 'd' }, { ...one(null), id: 'e', tablets: ['t3'] }];
     expect(counts(en, [])).toBe('no device');
     expect(counts(en, [one('t1')])).toBe('1 device');
     expect(counts(en, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 devices');
@@ -766,7 +766,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('leaves the sentence out when no child started or the number is 0', async () => {
-    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 0, tablet: null, color: 0 }]);
+    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 0, tablets: [], color: 0 }]);
     const { steps, open } = await mount({ path: '/setup/start/4', data: started, view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] }) });
     steps._main.click();
     await settle();
@@ -856,7 +856,7 @@ describe('adding a child: the page', () => {
       if (msg.type === 'lares/setup/tablets') return { tablets };
       if (msg.type === 'lares/setup/child/add') {
         const id = `c-${msg.user_id ?? msg.name}`;
-        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: msg.waiting, nuces_per_day: 6, tablet: null, color: 0 }] };
+        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: msg.waiting, nuces_per_day: 6, tablets: [], color: 0 }] };
         currentUsers = currentUsers.map((u) => (u.id === msg.user_id ? { ...u, role: 'child', child: id } : u));
         return { child: id };
       }
@@ -1021,7 +1021,7 @@ describe('adding a child: the page', () => {
     expect(add._main.getAttribute('aria-disabled')).toBe('true');
   });
 
-  const WAITING = { id: 'c-id-mia', name: 'Mia', user_id: 'id-mia', waiting: true, nuces_per_day: 6, tablet: null, color: 0 };
+  const WAITING = { id: 'c-id-mia', name: 'Mia', user_id: 'id-mia', waiting: true, nuces_per_day: 6, tablets: [], color: 0 };
   const USERS_MIA = USERS.map((u) => (u.id === 'id-mia' ? { ...u, role: 'child', child: 'c-id-mia' } : u));
 
   const addSwitches = (add) => [...shown(add._body)].filter((c) => c.getAttribute('role') === 'switch');
@@ -1203,7 +1203,7 @@ describe('adding a child: the page', () => {
   // -- the overview, and the addresses that lead away -------------------------
 
   it('the overview lists a waiting child last, pale, not finished, and leads to its step 2', async () => {
-    const data = DATA([{ id: 'a', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 }, WAITING]);
+    const data = DATA([{ id: 'a', name: 'Alex', waiting: false, nuces_per_day: 6, tablets: [], color: 0 }, WAITING]);
     const { setup, led } = await mount({ path: '/setup/overview', data, children: [{ id: 'a', name: 'Alex', color: 0, balance: 0 }] });
     const rows = [...setup.root.visible()].filter((el) => el.tagName === 'BUTTON' && String(el.className).startsWith('row') && ['A', 'M'].includes(el.children[0]?.textContent));
     const mia = rows.find((row) => row.children[0].textContent === 'M');

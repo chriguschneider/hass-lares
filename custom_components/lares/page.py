@@ -67,17 +67,13 @@ from .const import (
 )
 from .ledger import (
     KIND_DAILY,
-    KIND_GIVEN,
-    KIND_POCKET_MONEY,
-    KIND_TABLET,
-    KIND_TAKEN,
     NotEnoughNuces,
 )
 from .rules import Rules
 from .sidebar import ws_sidebar
 from .statistics import PERIODS, async_screen_week, async_statistics, window
 from .store import LaresStore
-from .tablets import App, AppsReading, TabletReading, get_adapter
+from .tablets import TabletReading, get_adapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -183,8 +179,6 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_family)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_bookings)
-    websocket_api.async_register_command(hass, ws_week)
-    websocket_api.async_register_command(hass, ws_apps)
     websocket_api.async_register_command(hass, ws_screen_week)
     websocket_api.async_register_command(hass, ws_statistics)
     websocket_api.async_register_command(hass, ws_book)
@@ -301,7 +295,6 @@ async def async_family_view(
         }
     rules = store.rules
     parent = family.is_parent(user_id)
-    adapter = get_adapter(hass)
     children = []
     for child in family.visible_children(user_id):
         item: dict[str, Any] = {
@@ -318,8 +311,6 @@ async def async_family_view(
             item["picture"] = picture
         # Only with a tablet: the page leaves its values out, not empty.
         if child.tablets:
-            # The first, until the page reads ``tablets`` (ADR-0009).
-            item["tablet"] = _tablet_view(adapter.read(hass, child.tablets[0]))
             item["tablets"] = [
                 _device_view(hass, device_id, parent) for device_id in child.tablets
             ]
@@ -601,7 +592,6 @@ async def ws_setup(
                     "name": child.name,
                     "own_user": child.user_id is not None,
                     "user_id": child.user_id,
-                    "tablet": child.tablet,
                     "tablets": list(child.tablets),
                     "nuces_per_day": child.nuces_per_day,
                     "color": family.shown_color(child.child_id),
@@ -615,7 +605,6 @@ async def ws_setup(
                     "name": child.name,
                     "own_user": child.user_id is not None,
                     "user_id": child.user_id,
-                    "tablet": child.tablet,
                     "tablets": list(child.tablets),
                     "nuces_per_day": child.nuces_per_day,
                     "color": child.color if child.color is not None else 0,
@@ -773,59 +762,6 @@ def _cursor(entry: dict[str, Any]) -> str:
     return f"{entry['time']}|{entry['id']}"
 
 
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): f"{DOMAIN}/week",
-        # ISO weekday the week begins with: 1 is Monday, 7 is Sunday.
-        vol.Required("first_day"): vol.All(int, vol.Range(min=1, max=7)),
-    }
-)
-@websocket_api.async_response
-async def ws_week(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """The current week per child, summed from the bookings the user may see."""
-    store = _loaded_store(hass)
-    if store is None:
-        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
-        return
-    if store.family.access(connection.user.id) == "none":
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
-        return
-    today = dt_util.now().date()
-    start = today - timedelta(days=(today.isoweekday() - msg["first_day"]) % 7)
-    end = start + timedelta(days=7)
-    children = store.family.visible_children(connection.user.id)
-    sums = {
-        child.child_id: {"received": 0, "taken": 0, "spent": 0, "paid_out": 0}
-        for child in children
-    }
-    key = {
-        KIND_DAILY: ("received", 1),
-        KIND_GIVEN: ("received", 1),
-        KIND_TAKEN: ("taken", -1),
-        KIND_TABLET: ("spent", -1),
-        KIND_POCKET_MONEY: ("paid_out", -1),
-    }
-    for booking in store.ledger.bookings:
-        if booking["child"] not in sums:
-            continue
-        if not start <= _local_day(booking["time"]) < end:
-            continue
-        name, sign = key[booking["kind"]]
-        sums[booking["child"]][name] += sign * booking["amount"]
-    connection.send_result(
-        msg["id"],
-        {
-            "start": start.isoformat(),
-            "end": (end - timedelta(days=1)).isoformat(),
-            "children": [{"child": c, **values} for c, values in sums.items()],
-        },
-    )
-
-
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/screen_week"})
 @websocket_api.async_response
 async def ws_screen_week(
@@ -898,52 +834,6 @@ async def ws_statistics(
     connection.send_result(
         msg["id"], await async_statistics(hass, win, devices, kept, store.ledger)
     )
-
-
-def _app_group(apps: list[App]) -> dict[str, Any]:
-    return {
-        "minutes": sum(app.minutes for app in apps),
-        "apps": [{"name": app.name, "minutes": app.minutes} for app in apps],
-    }
-
-
-def _apps_view(reading: AppsReading | None) -> dict[str, Any] | None:
-    """The apps in two groups, each with the sum of its apps; ``None`` when
-    the tablet does not say. Computed per request and never kept."""
-    if reading is None:
-        return None
-    return {
-        "used": _app_group([a for a in reading.apps if not a.always_allowed]),
-        "always_allowed": _app_group([a for a in reading.apps if a.always_allowed]),
-        "truncated": reading.truncated,
-    }
-
-
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/apps"})
-@websocket_api.async_response
-async def ws_apps(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """The apps of today per child with a tablet, of the children this user
-    may see only: a child gets its own, whatever the page asks (ADR-0004).
-    Read only and never logged; app times are kept by ``usage.py`` alone
-    (ADR-0010)."""
-    store = _loaded_store(hass)
-    if store is None:
-        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
-        return
-    if store.family.access(connection.user.id) == "none":
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
-        return
-    adapter = get_adapter(hass)
-    children = [
-        {"child": child.child_id, "apps": _apps_view(adapter.apps(hass, child.tablet))}
-        for child in store.family.visible_children(connection.user.id)
-        if child.tablet is not None
-    ]
-    connection.send_result(msg["id"], {"children": children})
 
 
 def _parent_store(

@@ -210,7 +210,11 @@ async def test_a_parent_adds_a_child(
 ) -> None:
     client = await connect(users.robin)
     answer = await _add(
-        client, name=" Sam ", user_id=users.sam.id, tablet="tab-spare", nuces_per_day=3
+        client,
+        name=" Sam ",
+        user_id=users.sam.id,
+        tablets=["tab-spare"],
+        nuces_per_day=3,
     )
     assert answer["success"], answer
     child_id = answer["result"]["child"]
@@ -240,7 +244,7 @@ async def test_a_parent_adds_a_child(
 
 async def test_adding_without_anything_but_a_name(entry, users: Users, connect) -> None:
     client = await connect(users.robin)
-    answer = await _add(client, name="Sam", user_id=None, tablet=None, color=7)
+    answer = await _add(client, name="Sam", user_id=None, tablets=[], color=7)
     title, data = _data(entry)[answer["result"]["child"]]
     assert data == {CONF_USER_ID: None, CONF_NUCES_PER_DAY: 6, CONF_COLOR: 7}
 
@@ -290,7 +294,7 @@ async def test_user_tablet_colour_and_nuces_are_taken_in_place(
         client,
         "mia",
         user_id=users.sam.id,
-        tablet="tab-spare",
+        tablets=["tab-spare"],
         color=5,
         nuces_per_day=4,
     )
@@ -322,7 +326,7 @@ async def test_null_clears_and_what_is_missing_stays(
     assert CONF_TABLET not in data
     assert data[CONF_COLOR] == 8
 
-    assert (await _save(client, "alex", user_id=None, tablet=None))["success"]
+    assert (await _save(client, "alex", user_id=None, tablets=[]))["success"]
     _title, data = _data(entry)["alex"]
     assert data[CONF_USER_ID] is None
     assert CONF_TABLET not in data
@@ -479,11 +483,11 @@ async def test_every_error_of_the_commands_and_nothing_is_stored(
         ({CONF_NAME: "Mia", CONF_USER_ID: "no-such-user"}, "unknown_user"),
         ({CONF_NAME: "Mia", CONF_USER_ID: users.inactive.id}, "unknown_user"),
         ({CONF_NAME: "Mia", CONF_USER_ID: users.system.id}, "unknown_user"),
-        ({CONF_NAME: "Mia", CONF_TABLET: "no-such-tablet"}, "unknown_tablet"),
+        ({CONF_NAME: "Mia", CONF_TABLETS: ["no-such-tablet"]}, "unknown_tablet"),
         ({CONF_NAME: "Mia", CONF_TABLETS: ["tab-spare", "no-such"]}, "unknown_tablet"),
         ({CONF_NAME: "Mia", CONF_TABLETS: ["tab-spare", "tab-alex"]}, "tablet_taken"),
         (
-            {CONF_NAME: "Mia", CONF_TABLET: "tab-spare", CONF_TABLETS: ["tab-spare"]},
+            {CONF_NAME: "Mia", CONF_TABLET: "tab-spare"},
             "invalid_format",
         ),
         ({CONF_NAME: "Mia", CONF_TABLETS: "tab-spare"}, "invalid_format"),
@@ -556,7 +560,7 @@ async def test_a_stored_user_or_tablet_may_stay(
     tablets.connected = False
     client = await connect(users.robin)
     answer = await _save(
-        client, "alex", user_id=users.alex.id, tablet="tab-alex", nuces_per_day=5
+        client, "alex", user_id=users.alex.id, tablets=["tab-alex"], nuces_per_day=5
     )
     assert answer["success"], answer
     _title, data = _data(entry)["alex"]
@@ -566,7 +570,7 @@ async def test_a_stored_user_or_tablet_may_stay(
         5,
     )
     # Another child may not take them, though.
-    answer = await _save(client, "mia", tablet="tab-alex")
+    answer = await _save(client, "mia", tablets=["tab-alex"])
     assert answer["error"]["code"] == "unknown_tablet"
 
 
@@ -655,7 +659,7 @@ async def test_no_name_user_or_tablet_of_a_child_in_the_diagnostics(
     hass: HomeAssistant, hass_client, entry, users: Users, connect
 ) -> None:
     client = await connect(users.robin)
-    await _add(client, name="Samantha", user_id=users.sam.id, tablet="tab-spare")
+    await _add(client, name="Samantha", user_id=users.sam.id, tablets=["tab-spare"])
     text = str(await get_diagnostics_for_config_entry(hass, hass_client, entry))
     for secret in (
         "Alex",
@@ -769,17 +773,17 @@ async def test_none_one_or_two_devices_on_add_and_save(
     assert CONF_TABLETS not in _data(entry)["mia"][1]
 
 
-async def test_the_old_field_replaces_the_list_and_both_are_refused(
+async def test_the_old_field_is_refused_and_tablets_replaces_the_list(
     entry, users: Users, connect
 ) -> None:
     client = await connect(users.robin)
     assert (await _save(client, "alex", tablets=["tab-alex", "tab-spare"]))["success"]
-    assert (await _save(client, "alex", tablet="tab-spare"))["success"]
+    assert (await _save(client, "alex", tablets=["tab-spare"]))["success"]
     assert _data(entry)["alex"][1][CONF_TABLETS] == ["tab-spare"]
-    assert (await _save(client, "alex", tablet=None))["success"]
+    assert (await _save(client, "alex", tablets=[]))["success"]
     assert CONF_TABLETS not in _data(entry)["alex"][1]
     before = _data(entry)
-    answer = await _save(client, "alex", tablet="tab-alex", tablets=["tab-alex"])
+    answer = await _save(client, "alex", tablet="tab-alex")
     assert answer["error"]["code"] == "invalid_format"
     assert _data(entry) == before
 
@@ -823,7 +827,8 @@ async def test_the_owner_of_every_device(entry, users: Users, connect) -> None:
     ]
     setup = (await _send(client, type="lares/setup"))["result"]["children"]
     alex = next(c for c in setup if c["id"] == "alex")
-    assert (alex["tablet"], alex["tablets"]) == ("tab-alex", ["tab-alex", "tab-spare"])
+    assert "tablet" not in alex
+    assert alex["tablets"] == ["tab-alex", "tab-spare"]
 
 
 async def test_an_absent_stored_device_stays(

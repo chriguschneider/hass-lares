@@ -211,15 +211,11 @@ def _color(value: Any) -> int:
 
 
 def _msg_tablets(msg: dict[str, Any], current: tuple[str, ...]) -> tuple[str, ...]:
-    """The devices of a command: ``tablets``, the old ``tablet`` as a list of
-    one (None empties it), else what the child has. Duplicates go, order stays."""
-    if CONF_TABLETS in msg:
-        chosen = msg[CONF_TABLETS]
-    elif CONF_TABLET in msg:
-        chosen = [msg[CONF_TABLET]] if msg[CONF_TABLET] else []
-    else:
+    """The devices of a command: ``tablets``, else what the child has.
+    Duplicates go, order stays."""
+    if CONF_TABLETS not in msg:
         return current
-    return tuple(dict.fromkeys(item for item in chosen if item))
+    return tuple(dict.fromkeys(item for item in msg[CONF_TABLETS] if item))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/setup/tablets"})
@@ -315,9 +311,7 @@ async def _async_answer_after_reload(
         vol.Required(CONF_NAME): str,
         vol.Optional(CONF_USER_ID): vol.Any(None, str),
         vol.Optional(CONF_NUCES_PER_DAY, default=DEFAULT_NUCES_PER_DAY): _nuces,
-        # The old field replaces the list; both at once are refused.
-        vol.Exclusive(CONF_TABLET, "devices"): vol.Any(None, str),
-        vol.Exclusive(CONF_TABLETS, "devices"): [str],
+        vol.Optional(CONF_TABLETS): [str],
         vol.Optional(CONF_COLOR): _color,
         # Waits for the end of the setup: no account until then (#85).
         vol.Optional(CONF_WAITING, default=False): bool,
@@ -384,8 +378,7 @@ async def ws_setup_child_add(
         # None clears them; a field that is missing stays as it is.
         vol.Optional(CONF_USER_ID): vol.Any(None, str),
         vol.Optional(CONF_NUCES_PER_DAY): _nuces,
-        vol.Exclusive(CONF_TABLET, "devices"): vol.Any(None, str),
-        vol.Exclusive(CONF_TABLETS, "devices"): [str],
+        vol.Optional(CONF_TABLETS): [str],
         vol.Optional(CONF_COLOR): _color,
     }
 )

@@ -166,8 +166,7 @@ async def test_anybody_else_gets_nothing_about_the_family(
     "msg",
     [
         {"type": "lares/bookings"},
-        {"type": "lares/week", "first_day": 1},
-        {"type": "lares/apps"},
+        {"type": "lares/statistics", "period": "week", "offset": 0},
         {"type": "lares/setup"},
         {"type": "lares/book", "child": "alex", "use": "give", "nuces": 1},
     ],
@@ -571,7 +570,7 @@ async def test_unsubscribe_leaves_no_person_listener(
     assert listeners() == before
 
 
-# -- lares/bookings and lares/week --------------------------------------------
+# -- lares/bookings --------------------------------------------
 
 
 def _at(day: int, hour: int = 12) -> datetime:
@@ -726,39 +725,17 @@ async def test_bookings_without_a_loaded_entry(
     assert answer["error"]["code"] == "not_loaded"
 
 
-async def test_the_week_is_the_sum_of_the_bookings(
-    history, users: Users, freezer, connect
+@pytest.mark.parametrize(
+    "msg", [{"type": "lares/week", "first_day": 1}, {"type": "lares/apps"}]
+)
+async def test_the_removed_commands_are_not_answered(
+    history, users: Users, connect, msg: dict
 ) -> None:
-    freezer.move_to("2027-01-06 15:00:00+00:00")  # a Wednesday
-    client = await connect(users.robin)
-    monday = await _send(client, type="lares/week", first_day=1)
-    assert monday["result"]["start"] == "2027-01-04"
-    assert monday["result"]["end"] == "2027-01-10"
-    by_child = {c["child"]: c for c in monday["result"]["children"]}
-    assert by_child["alex"] == {
-        "child": "alex",
-        "received": 2 + 2 + 3,
-        "taken": 1,
-        "spent": 2,
-        "paid_out": 0,
-    }
-    assert by_child["sam"]["paid_out"] == 1
-    # A week that begins on a Sunday starts the day before.
-    sunday = await _send(client, type="lares/week", first_day=7)
-    assert sunday["result"]["start"] == "2027-01-03"
-    # Only the bookings of the week count.
-    freezer.move_to("2027-01-20 15:00:00+00:00")
-    later = await _send(client, type="lares/week", first_day=1)
-    assert all(c["received"] == 0 for c in later["result"]["children"])
-
-
-async def test_the_week_of_a_child_is_its_own(
-    history, users: Users, freezer, connect
-) -> None:
-    freezer.move_to("2027-01-06 15:00:00+00:00")
-    client = await connect(users.sam)
-    answer = await _send(client, type="lares/week", first_day=1)
-    assert [c["child"] for c in answer["result"]["children"]] == ["sam"]
+    """Statistics replaced them (ADR-0010, #136)."""
+    for user in (users.robin, users.sam):
+        answer = await _send(await connect(user), **msg)
+        assert not answer["success"]
+        assert answer["error"]["code"] == "unknown_command"
 
 
 # -- lares/statistics (#131) --------------------------------------------------

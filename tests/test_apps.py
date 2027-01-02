@@ -1,31 +1,21 @@
-"""The apps of today: the Family Link adapter and the command ``lares/apps``
-(ADR-0004, ADR-0005). Formats are those of docs/upstream.md, "Entities of the
+"""The apps of today: the Family Link adapter
+(ADR-0005). Formats are those of docs/upstream.md, "Entities of the
 account"; apps, like everybody else here, are invented."""
 
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import (
     CLIENT_ID,
     MockConfigEntry,
-    MockUser,
 )
 
-from custom_components.lares.const import (
-    CONF_NUCES_PER_DAY,
-    CONF_PARENTS,
-    CONF_TABLET,
-    CONF_USER_ID,
-    DOMAIN,
-    SUBENTRY_CHILD,
-)
 from custom_components.lares.tablets import App, AppsReading
 from custom_components.lares.tablets.family_link import (
     FAMILY_LINK_DOMAIN,
@@ -33,7 +23,6 @@ from custom_components.lares.tablets.family_link import (
 )
 
 from .conftest import Users
-from .fake_tablets import FakeTablets
 from .test_family_link import _device, _sensor
 
 # -- the adapter --------------------------------------------------------------
@@ -150,105 +139,19 @@ async def test_apps_are_not_logged(
     assert "a.draw" not in caplog.text
 
 
-# -- the command --------------------------------------------------------------
+# -- the removed command --------------------------------------------------------
 
 
-def _child(child_id, name, user_id, tablet):
-    return ConfigSubentryData(
-        data={CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: 0, CONF_TABLET: tablet},
-        subentry_id=child_id,
-        subentry_type=SUBENTRY_CHILD,
-        title=name,
-        unique_id=None,
-    )
-
-
-@pytest.fixture
-async def family(hass: HomeAssistant, users: Users, tablets: FakeTablets) -> None:
-    tablets.add("tab-alex", "Blue tablet")
-    tablets.add("tab-sam", "Green tablet")
-    tablets.app_readings["tab-alex"] = AppsReading(
-        apps=(
-            App("Video", 40, False),
-            App("Drawing", 12, False),
-            App("Phone", 10, True),
-            App("Clock", 3, True),
-        ),
-        truncated=True,
-    )
-    # Sam's tablet says nothing.
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Lares",
-        options={CONF_PARENTS: [users.robin.id]},
-        subentries_data=[
-            _child("alex", "Alex", users.alex.id, "tab-alex"),
-            _child("sam", "Sam", users.sam.id, "tab-sam"),
-            _child("mia", "Mia", None, None),
-        ],
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-
-@pytest.fixture
-def connect(hass: HomeAssistant, hass_ws_client):
-    async def _connect(user: MockUser):
-        refresh = await hass.auth.async_create_refresh_token(user, CLIENT_ID)
-        return await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
-
-    return _connect
-
-
-async def _apps(client) -> dict[str, Any]:
-    await client.send_json_auto_id({"type": "lares/apps"})
-    return await client.receive_json()
-
-
-async def test_a_parent_gets_the_groups_with_their_sums(
-    family, users: Users, connect
+async def test_nothing_answers_lares_apps_any_more(
+    hass: HomeAssistant, users: Users, hass_ws_client
 ) -> None:
-    answer = await _apps(await connect(users.robin))
-    assert answer["success"]
-    alex, sam = answer["result"]["children"]  # Mia has no tablet: not in it
-    assert alex == {
-        "child": "alex",
-        "apps": {
-            "used": {
-                "minutes": 52,
-                "apps": [
-                    {"name": "Video", "minutes": 40},
-                    {"name": "Drawing", "minutes": 12},
-                ],
-            },
-            "always_allowed": {
-                "minutes": 13,
-                "apps": [
-                    {"name": "Phone", "minutes": 10},
-                    {"name": "Clock", "minutes": 3},
-                ],
-            },
-            "truncated": True,
-        },
-    }
-    # Unknown is null, never a group of 0 minutes.
-    assert sam == {"child": "sam", "apps": None}
-
-
-async def test_a_child_gets_only_its_own_apps(family, users: Users, connect) -> None:
-    answer = await _apps(await connect(users.alex))
-    assert [c["child"] for c in answer["result"]["children"]] == ["alex"]
-    answer = await _apps(await connect(users.sam))
-    assert answer["result"]["children"] == [{"child": "sam", "apps": None}]
-
-
-async def test_without_a_loaded_entry(
-    hass: HomeAssistant, users: Users, connect
-) -> None:
+    """The page reads the apps from ``lares/statistics`` (ADR-0010, #136)."""
     from custom_components.lares.page import async_setup_commands
 
     async_setup_commands(hass)
-    answer = await _apps(await connect(users.robin))
+    refresh = await hass.auth.async_create_refresh_token(users.robin, CLIENT_ID)
+    client = await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+    await client.send_json_auto_id({"type": "lares/apps"})
+    answer = await client.receive_json()
     assert not answer["success"]
-    assert answer["error"]["code"] == "not_loaded"
+    assert answer["error"]["code"] == "unknown_command"

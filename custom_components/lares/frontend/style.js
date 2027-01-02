@@ -1031,4 +1031,95 @@ h3.sub {
 .stats-failed {
   margin-top: var(--s3);
 }
+
+/* Statistics of all children (statistics-all.js). A tile per child, then the
+   boxes one below the other; names shrink and break, rows may wrap. */
+.stats-all {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  min-width: 0;
+}
+.stats-all > * {
+  min-width: 0;
+}
+.all-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
+  gap: var(--s3);
+}
+.all-tiles > .tile {
+  min-width: 0;
+  cursor: pointer;
+}
+.kid {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.kid-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tile .small {
+  min-width: 0;
+}
+.small-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--s3);
+}
+.small-chart {
+  min-width: 0;
+}
+.week-table {
+  display: grid;
+  gap: 8px;
+  margin-top: var(--s2);
+}
+.week-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.week-row > .kid-name {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+.week-cell {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.nuces-lines {
+  display: grid;
+  gap: var(--s3);
+}
+.nuces-line {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.nuces-line .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.nuces-line .fact {
+  min-width: 0;
+}
+.app-row > .app-who {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.app-who > .face {
+  width: 24px;
+  height: 24px;
+}
 `;

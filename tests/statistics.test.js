@@ -70,6 +70,10 @@ function answer(period = 'week', more = {}, entry = {}) {
   };
 }
 
+// What the address names: the page of Alex, or all children.
+const ALEX = { child: 'alex', bookings: false };
+const ALL = { child: null, bookings: false };
+
 // ``callWS`` gets the statistics, ``bookings`` the commands lares/bookings.
 function make(respond = () => Promise.resolve(answer()), options = {}) {
   const callWS = vi.fn(respond);
@@ -79,7 +83,7 @@ function make(respond = () => Promise.resolve(answer()), options = {}) {
   const memory = options.memory ?? {};
   const container = new FakeElement('div');
   const view = new StatisticsView(container, send, { memory, navigate });
-  view.update(options.view ?? VIEW, EN, 'en', { prefix: '/lares', at: options.at });
+  view.update(options.view ?? VIEW, EN, 'en', { prefix: '/lares', at: options.at ?? ALEX });
   return { view, callWS, bookings, navigate, memory, container };
 }
 
@@ -94,8 +98,8 @@ describe('the command', () => {
   it('asks once for each question, not for each update', async () => {
     const { view, callWS } = make();
     await flush();
-    view.update({ ...VIEW }, EN, 'en');
-    view.update({ ...VIEW }, DE, 'de');
+    view.update({ ...VIEW }, EN, 'en', { at: ALEX });
+    view.update({ ...VIEW }, DE, 'de', { at: ALEX });
     expect(callWS).toHaveBeenCalledTimes(1);
   });
 
@@ -131,24 +135,30 @@ describe('the command', () => {
     view._line.earlier.click();
     await flush();
     const chips = byClass(view._chips, 'chip');
-    expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
-    chips[1].click();
+    expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    chips[2].click();
     // The chip only leads to the address; the address decides the child.
     expect(navigate).toHaveBeenLastCalledWith({ path: '/lares/statistics/sam' });
     expect(view._state.child).toBe('alex');
     view.update(VIEW, EN, 'en', { prefix: '/lares', at: { child: 'sam', bookings: false } });
     await flush();
     expect(callWS).toHaveBeenLastCalledWith({ type: 'lares/statistics', period: 'week', offset: -1, child: 'sam' });
-    expect(byClass(view._chips, 'chip').map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(byClass(view._chips, 'chip').map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
+    // *All* is the address without a child, and asks for no child.
+    chips[0].click();
+    expect(navigate).toHaveBeenLastCalledWith({ path: '/lares/statistics' });
+    view.update(VIEW, EN, 'en', { prefix: '/lares', at: ALL });
+    await flush();
+    expect(callWS).toHaveBeenLastCalledWith({ type: 'lares/statistics', period: 'week', offset: -1 });
   });
 
   it('leads an unknown child to the statistics without a child, in place of the address', async () => {
     const { view, callWS, navigate } = make(undefined, { at: { child: 'nobody', bookings: false } });
     await flush();
     expect(navigate).toHaveBeenCalledWith({ path: '/lares/statistics', replace: true });
-    // Meanwhile the first child.
-    expect(callWS).toHaveBeenCalledWith(expect.objectContaining({ child: 'alex' }));
-    expect(view._state.child).toBe('alex');
+    // Meanwhile all children.
+    expect(callWS).toHaveBeenCalledWith({ type: 'lares/statistics', period: 'week', offset: 0 });
+    expect(view._state.child).toBeNull();
   });
 
   it('shows a child only itself, also at the address of a sibling', async () => {
@@ -225,7 +235,9 @@ describe('the chips', () => {
   it('show a photo or a letter, with the name', async () => {
     const { view } = make();
     await flush();
-    const [alex, sam] = byClass(view._chips, 'chip');
+    const [everyone, alex, sam] = byClass(view._chips, 'chip');
+    expect(byClass(everyone, 'chip-name')[0].textContent).toBe('All');
+    expect(byClass(everyone, 'face')).toHaveLength(0);
     expect(byClass(alex, 'face')).toHaveLength(1);
     expect(all(alex).some((n) => n.tagName === 'IMG' && n.src === '/local/alex.png')).toBe(true);
     expect(all(sam).some((n) => n.tagName === 'IMG')).toBe(false);
@@ -280,7 +292,7 @@ describe('the sentences', () => {
     expect(view._number.textContent).toBe('1 h 10');
     expect(view._sentence.textContent).toBe('a day on average, 8 min less than last week by Thursday');
     expect(view._line.title.textContent).toMatch(/^Jan 4\s*–\s*10$/);
-    view.update(VIEW, DE, 'de');
+    view.update(VIEW, DE, 'de', { at: ALEX });
     expect(view._sentence.textContent).toBe('pro Tag im Schnitt, 8 min weniger als in der letzten Woche bis Donnerstag');
     expect(periodTitle({ period: 'month', rolling: true }, EN, 'en')).toBe('Last 30 days');
     expect(periodTitle({ period: 'year', rolling: true }, DE, 'de')).toBe('Letzte 12 Monate');
@@ -362,7 +374,7 @@ describe('Nuces released', () => {
     expect(view._released.hidden).toBe(false);
     expect(view._releasedText.textContent).toBe('45 min released with Nuces');
     expect(view._releasedNote.textContent).toBe('Released is not the same as used.');
-    view.update(VIEW, DE, 'de');
+    view.update(VIEW, DE, 'de', { at: ALEX });
     expect(view._releasedText.textContent).toBe('45 min mit Nuces freigegeben');
   });
 
@@ -526,7 +538,7 @@ describe('the apps', () => {
     expect(since.hidden).toBe(false);
     expect(since.textContent).toBe('Lares has written down apps since Jan 6. Older days are missing.');
     expect(noData.hidden).toBe(true);
-    view.update(VIEW, DE, 'de');
+    view.update(VIEW, DE, 'de', { at: ALEX });
     expect(since.textContent).toMatch(/^Lares hat Apps seit 6\. Jan/);
     expect(since.textContent).toMatch(/Ältere Tage fehlen\.$/);
   });
@@ -739,12 +751,12 @@ describe('the latest bookings', () => {
       Promise.resolve(msg.offset === -1 ? answer('week', { offset: -1, start: '2026-12-28', end: '2027-01-03' }) : answer()),
     );
     await flush();
-    view.update(view._view, EN, 'en', { prefix: '/lares' });
+    view.update(view._view, EN, 'en', { prefix: '/lares', at: ALEX });
     expect(bookings).toHaveBeenCalledTimes(1);
     view._line.earlier.click();
     await flush();
     expect(bookings).toHaveBeenLastCalledWith(expect.objectContaining({ until: '2027-01-03' }));
-    view.update({ ...VIEW }, EN, 'en', { prefix: '/lares' });
+    view.update({ ...VIEW }, EN, 'en', { prefix: '/lares', at: ALEX });
     await flush();
     expect(bookings).toHaveBeenCalledTimes(3);
   });
