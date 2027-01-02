@@ -17,6 +17,10 @@ release notes.
 - The first time Lares keeps a device, it also takes over the app times of the past days that Home Assistant's recorder still has (10 days by default), so the days before the update are not lost. Without the recorder, nothing changes. Requires restart.
 - The view of the family carries the picture of each child, taken from the person of the child's user in Home Assistant; only a path of Home Assistant or an `http(s)` address is passed on, and nothing else of the person is read. A new command, `lares/screen_week`, gives the screen time of the last seven days per child, for the small chart on Today; nothing shows it yet. Requires restart.
 
+### Changed
+
+- The card of a child on Today shows its photo in a ring that runs down like a clock while tablet time is open, with a lock on it when every device is locked. The balance is a hazelnut beside a big number, the slider has a nut for a handle, and what to spend sits on a surface of its own. Requires restart.
+
 ## [v0.1.0-beta.2] — 2027-01-02
 
 ![The tab Today of Lares: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)

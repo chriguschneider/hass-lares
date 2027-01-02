@@ -46,6 +46,7 @@ import {
   lockKind,
   placeOf,
   resultStatus,
+  ringModel,
   sliderFill,
   timeLeftText,
   timeRunning,
@@ -56,6 +57,7 @@ import {
   cardBar,
   todayModel,
 } from '../custom_components/lares/frontend/page-today.js';
+import { NUT_THUMB, nut } from '../custom_components/lares/frontend/nut.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { DRAWN, SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS, fill, textsFor } from '../custom_components/lares/frontend/texts.js';
@@ -336,6 +338,9 @@ describe('the design of the family', () => {
   });
 });
 
+// The two rules that give the slider a nut for a thumb, and the rule of the disabled slider.
+const THUMBS = /\.spend input\[type="range"\](::-webkit-slider-thumb|::-moz-range-thumb|:disabled)\s*{[^}]*}/g;
+
 describe('style', () => {
   // The only fixed colours may be the ones for people; everything else comes
   // from the theme or from design.js.
@@ -350,7 +355,7 @@ describe('style', () => {
     expect(STYLE).not.toMatch(FIXED);
     // Every module of the folder but the two that hold colours on purpose.
     const modules = readdirSync(new URL(`../${FRONTEND}`, import.meta.url)).filter(
-      (name) => name.endsWith('.js') && !['design.js', 'style.js', 'page-today.js'].includes(name),
+      (name) => name.endsWith('.js') && !['design.js', 'style.js', 'page-today.js', 'nut.js'].includes(name),
     );
     expect(modules).toContain('setup-rules.js');
     expect(modules).not.toContain('page-rules.js');
@@ -360,6 +365,11 @@ describe('style', () => {
     // page-today.js holds exactly the ten colours for people and no other.
     const found = read(`${FRONTEND}/page-today.js`).match(/#[0-9a-f]{3,8}\b/gi) ?? [];
     expect(found).toEqual(PEOPLE);
+    // nut.js holds exactly the three colours of the nut: line, shell, cup.
+    // style.js takes them from it as a data URL, in which # is %23.
+    const nutSource = read(`${FRONTEND}/nut.js`);
+    expect(nutSource.match(/#[0-9a-f]{3,8}\b/gi)).toEqual(['#8a5200', '#ff9800', '#f3dcb4']);
+    expect(nutSource).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/i);
   });
 
   it('gives children that follow each other colours that are not neighbours', () => {
@@ -403,12 +413,14 @@ describe('style', () => {
     // .frame keeps head and content in the middle, at most 1240 px wide.
     expect(DESIGN).toMatch(/:host\(\.page\) \.frame \{ height: calc\(var\(--screen\) - var\(--safe-area-inset-top, 0px\) - var\(--safe-area-inset-bottom, 0px\)\); \}/);
     expect(DESIGN).toMatch(/--page-width, 1240px/);
-    expect(STYLE).not.toMatch(/:host/);
+    // The one exception: the track of the ring is darker in the dark (#127).
+    expect(STYLE.replace(/:host\(\.dark\) \.ring \.track\s*{[^}]*}/, '')).not.toMatch(/:host/);
+    expect(STYLE).toMatch(/:host\(\.dark\) \.ring \.track\s*{\s*opacity:\s*0\.35;/);
     expect(STYLE).not.toMatch(/\b(100dvh|100vh)\b/);
     expect(STYLE).not.toMatch(/safe-area-inset/);
     expect(STYLE).not.toMatch(/height:\s*100%/);
     expect(STYLE).not.toMatch(/\[hidden\]/);
-    expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track/);
+    expect(STYLE.replace(THUMBS, '')).not.toMatch(/range|slider-thumb|slider-runnable-track/);
     // design.js hides only a direct child symbol of a busy button; the one rule
     // here hides the span.what that holds ours (#102).
     const ownStyle = STYLE.replace(/\.button\[data-busy="true"\] > \.what\s*{[^}]*}/, '').replace(/\.needs \.row > \.button\s*{[^}]*}/, '');
@@ -1738,7 +1750,10 @@ describe('today: the view in a page', () => {
     const amount = shown.find((el) => el.className === 'amount');
     expect(amount.children.map((el) => el.className)).toEqual(['balance', 'answer', 'plus-minus']);
     const [balance, , steps] = amount.children;
-    expect(balance.children.map((el) => el.textContent)).toEqual(['10', 'Nuces']);
+    // The nut and the number, no word: read as one picture, "10 Nuces".
+    expect(balance.children.map((el) => el.textContent)).toEqual(['', '10']);
+    expect(balance.getAttribute('role')).toBe('img');
+    expect(balance.getAttribute('aria-label')).toBe('10 Nuces');
     expect(shown.filter((el) => el.className === 'number').map((el) => el.textContent)).toEqual(['10']);
     // − and + as symbols, not as characters of the text, named for screen readers.
     expect(steps.children.map((el) => el.getAttribute('aria-label'))).toEqual(['Take 1 Nux from Alex', 'Give Alex 1 Nux']);
@@ -1755,7 +1770,7 @@ describe('today: the view in a page', () => {
     // Seen: the hazelnut and the number; read: the words of aria-valuetext.
     const nut = slider.children[2];
     expect(nut.className).toBe('nut');
-    expect(nut.children[0].children[0].getAttribute('d')).toBe(DRAWN.hazelnut?.d ?? SYMBOLS.hazelnut);
+    expect(nut.children[0].children.map((el) => el.getAttribute('fill'))).toEqual(['#ff9800', '#f3dcb4']);
     expect(nut.children[1].textContent).toBe('1');
     expect(nut.getAttribute('aria-hidden')).toBe('true');
     expect(slider.children[1].getAttribute('aria-valuetext')).toBe('1 Nux');
@@ -1785,6 +1800,200 @@ describe('today: the view in a page', () => {
     // The first use that can be had is the one filled button of the box.
     const main = shown.filter((el) => el.tagName === 'BUTTON' && el.className.includes('main'));
     expect(main.map(nameOf)).toEqual(['Tablet time for Alex: 5 min']);
+  });
+
+  // -- photo, ring and nut (#127) ---------------------------------------------
+
+  const everything = (el) => [el, ...el.children.flatMap(everything)];
+  const partOf = (today, name, className) => everything(cardOf(today, name)).find((el) => el.className === className);
+  const faceOf = (today, name) => {
+    const card = cardOf(today, name);
+    return {
+      img: everything(card).find((el) => el.tagName === 'IMG'),
+      letter: partOf(today, name, 'person'),
+      shown: [...card.visible()],
+    };
+  };
+  const device = (over = {}) => ({ time_left: 20, ends_at: ENDS, length: 30, screen_time_today: 5, bedtime: null, locked: false, ...over });
+  const withDevices = (tablets, over = {}) => alex({ tablet: tablets[0], tablets, ...over });
+
+  it('shows the photo of a child, by property and without a name for screen readers', () => {
+    const today = mount(parentView([alex({ picture: '/api/image/serve/abc/512x512' }), mia()]));
+    const { img, letter, shown } = faceOf(today, 'Alex');
+    expect(img.src).toBe('/api/image/serve/abc/512x512');
+    expect(img.alt).toBe('');
+    expect(shown).toContain(img);
+    expect(shown).not.toContain(letter);
+    expect(partOf(today, 'Alex', 'face').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('shows the letter on the colour of the child without a photo', () => {
+    const today = mount(parentView());
+    const { img, letter, shown } = faceOf(today, 'Mia');
+    expect(shown).not.toContain(img);
+    expect(shown).toContain(letter);
+    expect(letter.textContent).toBe('M');
+    expect(letter.style['--person']).toBe(childColor(2));
+    expect(partOf(today, 'Mia', 'ring').style['--c']).toBe(childColor(2));
+  });
+
+  it('falls back to the letter when the photo fails to load, until the address changes', () => {
+    const today = mount(parentView([alex({ picture: '/local/a.png' }), mia()]));
+    const { img, letter } = faceOf(today, 'Alex');
+    img.listeners.error[0]();
+    expect(faceOf(today, 'Alex').shown).not.toContain(img);
+    expect(faceOf(today, 'Alex').shown).toContain(letter);
+    // The same address stays failed on the next view; another one is tried.
+    today.update(parentView([alex({ picture: '/local/a.png' }), mia()]), en, 'en', {});
+    expect(faceOf(today, 'Alex').shown).not.toContain(img);
+    today.update(parentView([alex({ picture: '/local/b.png' }), mia()]), en, 'en', {});
+    expect(faceOf(today, 'Alex').shown).toContain(img);
+    expect(img.src).toBe('/local/b.png');
+  });
+
+  it('picks the device that ends last for the ring', () => {
+    expect(ringModel(mia())).toBeNull();
+    expect(ringModel({ tablets: [] })).toBeNull();
+    // One running, 20 of 30 minutes.
+    expect(ringModel(withDevices([device()]))).toMatchObject({ running: true, share: 20 / 30, state: 'open', locked: false });
+    // Two running: the later end wins, whatever the order.
+    const early = device({ ends_at: '2027-01-01T17:00:00+00:00', time_left: 5, length: 10 });
+    const late = device({ ends_at: '2027-01-01T18:00:00+00:00', time_left: 15, length: 60 });
+    expect(ringModel(withDevices([early, late])).share).toBe(0.25);
+    expect(ringModel(withDevices([late, early])).share).toBe(0.25);
+    // No running time: the track only.
+    expect(ringModel(withDevices([device({ ends_at: null, time_left: 0 })]))).toMatchObject({ running: false, share: null, state: 'none' });
+    expect(ringModel(withDevices([device({ ends_at: null, time_left: null })]))).toMatchObject({ running: false, state: 'unknown' });
+    // Running, but the length is not known: no arc.
+    expect(ringModel(withDevices([device({ length: null })]))).toMatchObject({ running: true, share: null, state: 'unknown' });
+    expect(ringModel(withDevices([device({ time_left: null })])).share).toBeNull();
+    // The single tablet of an older view counts as one device.
+    expect(ringModel(alex({ tablet: device({ time_left: 15 }) })).share).toBe(0.5);
+  });
+
+  it('locks the ring only when every device is locked', () => {
+    const locked = (value) => device({ ends_at: null, locked: value });
+    expect(ringModel(withDevices([locked(true), locked(true)]))).toMatchObject({ locked: true, state: 'locked' });
+    expect(ringModel(withDevices([locked(true), locked(false)])).locked).toBe(false);
+    // A lock that is not known is not a lock.
+    expect(ringModel(withDevices([locked(true), locked(null)])).locked).toBe(false);
+    expect(ringModel(withDevices([locked(undefined)])).locked).toBe(false);
+    const badge = (today, name) => partOf(today, name, 'badge');
+    const all = mount(parentView([withDevices([locked(true), locked(true)])]));
+    expect([...cardOf(all, 'Alex').visible()]).toContain(badge(all, 'Alex'));
+    const some = mount(parentView([withDevices([locked(true), locked(false)])]));
+    expect([...cardOf(some, 'Alex').visible()]).not.toContain(badge(some, 'Alex'));
+    const none = mount(parentView([mia()]));
+    expect([...cardOf(none, 'Mia').visible()]).not.toContain(badge(none, 'Mia'));
+  });
+
+  it('draws the ring from the top, as the share that is left, and reads it aloud', () => {
+    const today = mount(parentView([withDevices([device()]), mia()]));
+    const ring = partOf(today, 'Alex', 'ring');
+    expect(ring.getAttribute('role')).toBe('img');
+    expect(ring.getAttribute('aria-label')).toBe('Alex: 20 of 30 min open');
+    const svg = everything(ring).find((el) => el.tagName === 'SVG' && el.getAttribute('class') === 'arc');
+    expect(svg.getAttribute('viewBox')).toBe('0 0 72 72');
+    const [track, arc] = svg.children;
+    expect([track, arc].map((c) => [c.getAttribute('r'), c.getAttribute('stroke-width')])).toEqual([['33', '6'], ['33', '6']]);
+    expect(arc.getAttribute('pathLength')).toBe('100');
+    expect(arc.getAttribute('stroke-dasharray')).toBe('66.7 100');
+    expect(arc.getAttribute('transform')).toBe('rotate(-90 36 36)');
+    expect(arc.getAttribute('display')).toBeNull();
+    // No device: no ring, and nothing said about time.
+    const bare = partOf(today, 'Mia', 'ring');
+    expect(bare.getAttribute('role')).toBeNull();
+    expect(bare.getAttribute('aria-label')).toBeNull();
+    // Track only while nothing runs; no arc without a length.
+    const idle = mount(parentView([withDevices([device({ ends_at: null, time_left: 0 })])]));
+    expect(partOf(idle, 'Alex', 'ring').getAttribute('aria-label')).toBe('Alex: no time open');
+    const idleArc = everything(partOf(idle, 'Alex', 'ring')).find((el) => el.getAttribute('class') === 'open');
+    expect(idleArc.getAttribute('display')).toBe('none');
+    const unknown = mount(parentView([withDevices([device({ length: null })])]));
+    expect(partOf(unknown, 'Alex', 'ring').getAttribute('aria-label')).toBe('Alex: time unknown');
+    const lockedNow = mount(parentView([withDevices([device({ ends_at: null, locked: true })])]));
+    expect(partOf(lockedNow, 'Alex', 'ring').getAttribute('aria-label')).toBe('Alex: locked');
+  });
+
+  it('names ring and balance in both languages, and has no word Nuces beside the number', () => {
+    const view = parentView([withDevices([device()]), mia({ balance: 1 })]);
+    for (const [language, tx] of [['en', TEXTS.en], ['de', TEXTS.de]]) {
+      const today = mount(view);
+      today.update(view, tx, language, {});
+      const t = tx.today;
+      expect(partOf(today, 'Alex', 'ring').getAttribute('aria-label')).toBe(fill(t.ringOpen, { name: 'Alex', left: 20, length: 30 }));
+      expect(partOf(today, 'Alex', 'balance').getAttribute('aria-label')).toBe(fill(t.nuxOther, { n: 10 }));
+      expect(partOf(today, 'Mia', 'balance').getAttribute('aria-label')).toBe(fill(t.nuxOne, { n: 1 }));
+      // Nut and number are all that is drawn of the balance.
+      const balance = partOf(today, 'Alex', 'balance');
+      expect(balance.getAttribute('role')).toBe('img');
+      expect(balance.children.map((el) => el.textContent)).toEqual(['', '10']);
+      for (const key of ['ringOpen', 'ringLocked', 'ringNone', 'ringUnknown']) expect(t[key], key).toContain('{name}');
+    }
+    expect(TEXTS.de.today.ringOpen).toBe('{name}: {left} von {length} min offen');
+    expect(TEXTS.de.today.ringLocked).toBe('{name}: gesperrt');
+  });
+
+  it('gives a child photo, ring and balance, and no controls', () => {
+    const view = { ...parentView([withDevices([device()], { picture: '/local/a.png' })]), parent: false };
+    const today = mount(view);
+    expect(faceOf(today, 'Alex').img.src).toBe('/local/a.png');
+    expect(partOf(today, 'Alex', 'ring').getAttribute('aria-label')).toBe('Alex: 20 of 30 min open');
+    expect(partOf(today, 'Alex', 'balance').getAttribute('aria-label')).toBe('10 Nuces');
+    expect(buttons(today)).toEqual([]);
+    expect(sliderOf(today, 'Alex')).toBeUndefined();
+  });
+
+  it('draws an outline nut beside the number when there is nothing to use, a full one else', () => {
+    const today = mount(parentView([alex({ balance: 0 }), mia()]));
+    const chosen = (name) => everything(spendIn(today, name)).find((el) => el.tagName === 'SVG');
+    expect(chosen('Alex').getAttribute('class')).toBe('chosen off');
+    expect(chosen('Mia').getAttribute('class')).toBe('chosen');
+    expect(sliderOf(today, 'Alex').disabled).toBe(true);
+    // The note stays.
+    expect(texts(spendIn(today, 'Alex'))).toContain(fill(en.today.nothingToUse, { name: 'Alex' }));
+    // Fixed colours of the nut, two paths, round joins.
+    const drawn = nut('x');
+    expect(drawn.getAttribute('viewBox')).toBe('-70 -78 140 148');
+    expect(drawn.children.map((p) => [p.getAttribute('fill'), p.getAttribute('stroke'), p.getAttribute('stroke-width'), p.getAttribute('stroke-linejoin')])).toEqual([
+      ['#ff9800', '#8a5200', '7', 'round'],
+      ['#f3dcb4', '#8a5200', '7', 'round'],
+    ]);
+    expect(nut('x', true).getAttribute('class')).toBe('x off');
+    expect(decodeURIComponent(NUT_THUMB)).toContain('#ff9800');
+  });
+
+  it('gives the slider a nut for a handle in both engines, and the spend area a surface', () => {
+    for (const engine of ['::-webkit-slider-thumb', '::-moz-range-thumb']) {
+      const rule = STYLE.match(new RegExp(`\\.spend input\\[type="range"\\]${engine}\\s*{([^}]*)}`))[1];
+      expect(rule).toMatch(/width:\s*36px;/);
+      expect(rule).toMatch(/height:\s*38px;/);
+      expect(rule).toMatch(/border-radius:\s*0;/);
+      expect(rule).toContain(`background: ${NUT_THUMB} center / contain no-repeat;`);
+    }
+    expect(STYLE).toMatch(/-webkit-slider-thumb\s*{[^}]*margin-top:\s*-16px;/);
+    expect(STYLE).toMatch(/\.spend\s*{[^}]*padding:\s*10px;[^}]*border-radius:\s*var\(--part\);[^}]*background:\s*var\(--soft\);/);
+    expect(STYLE).toMatch(/\.spend\s*{[^}]*gap:\s*8px;/);
+    expect(STYLE).toMatch(/\.pair \.button:nth-child\(2\):not\(\.main\)[^{]*{\s*background:\s*var\(--card-background-color\);/);
+    expect(STYLE).toMatch(/\.balance > \.purse\s*{[^}]*width:\s*44px;/);
+    expect(STYLE).toMatch(/\.balance > \.number\s*{[^}]*font-size:\s*40px;/);
+    expect(STYLE).toMatch(/\.nut\s*{[^}]*font-size:\s*18px;/);
+    expect(STYLE).toMatch(/\.ring\s*{[^}]*width:\s*76px;/);
+  });
+
+  it('lets names shrink and break, rows wrap, and fixes no new width above 288 px', () => {
+    const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
+    expect(rule('\\.who > h3')).toMatch(/min-width:\s*0;/);
+    expect(rule('\\.who > h3')).toMatch(/overflow-wrap:\s*anywhere;/);
+    expect(rule('\\.who')).toMatch(/flex-wrap:\s*wrap;/);
+    // A balance of three digits: − and + may wrap below it instead of leaving the box.
+    expect(rule('\\.plus-minus')).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule('\\.plus-minus')).toMatch(/min-width:\s*0;/);
+    const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
+    // Only the two of before: the container query of Activity and the form of Setup.
+    expect(widths.filter((w) => w > 288)).toEqual([759, 640]);
+    const three = mount(parentView([alex({ balance: 123 })]));
+    expect(partOf(three, 'Alex', 'balance').getAttribute('aria-label')).toBe('123 Nuces');
   });
 
   it('writes the line of the time after the symbol of a tablet, the bar empty while no release runs', () => {
@@ -2039,7 +2248,8 @@ describe('today: the view in a page', () => {
     expect(DESIGN).toMatch(/input\[type="range"\]::-webkit-slider-runnable-track \{[^}]*var\(--filled, 0%\)/);
     expect(DESIGN).toMatch(/input\[type="range"\]::-moz-range-track \{[^}]*var\(--filled, 0%\)/);
     expect(DESIGN).toMatch(/:host\(\.dark\),\n\.design\.dark \{[^}]*color-scheme: dark;/);
-    expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track|--fill\b/);
+    // Lares only swaps the round thumb for a nut (#127), in both engines.
+    expect(STYLE.replace(THUMBS, '')).not.toMatch(/range|slider-thumb|slider-runnable-track|--fill\b/);
     // The part left of the thumb follows the value.
     expect(sliderFill(1, 1, 10)).toBe(0);
     expect(sliderFill(10, 1, 10)).toBe(100);

@@ -22,8 +22,11 @@ import {
 } from './blocks.js';
 import { emptyOrFirstTime } from './first-time.js';
 import { symbol } from './symbols.js';
+import { nut } from './nut.js';
 import { quipText } from './quips.js';
 import { fill } from './texts.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export {
   LOADING_DELAY,
@@ -304,6 +307,55 @@ export function cardBar(child) {
   return timeRunning(child) ? barShare(child.tablet) : 0;
 }
 
+/** The devices of a child: ``tablets``, else the one ``tablet``; maybe none. */
+function devicesOf(child) {
+  if (Array.isArray(child?.tablets)) return child.tablets;
+  return child?.tablet ? [child.tablet] : [];
+}
+
+/**
+ * The ring around the photo of a child: null without a device (no ring). The
+ * device whose time ends last decides the arc; ``share`` is what is left of
+ * its length, 0 to 1, or null when the length or the time left is unknown
+ * (track only). ``state`` is open, locked, none or unknown, for the words;
+ * ``locked`` only when every device says so, a device that does not say is
+ * not locked.
+ */
+export function ringModel(child) {
+  const devices = devicesOf(child);
+  if (!devices.length) return null;
+  const locked = devices.every((device) => device?.locked === true);
+  const endOf = (device) => {
+    const at = Date.parse(device.ends_at);
+    return Number.isNaN(at) ? -Infinity : at;
+  };
+  const last = devices.filter((device) => device?.ends_at).sort((a, b) => endOf(b) - endOf(a))[0];
+  if (!last) {
+    const known = devices.some((device) => device?.time_left !== null && device?.time_left !== undefined);
+    return { running: false, share: null, left: null, length: null, locked, state: locked ? 'locked' : known ? 'none' : 'unknown' };
+  }
+  const share = barShare(last);
+  return {
+    running: true,
+    share,
+    left: last.time_left,
+    length: last.length,
+    locked,
+    state: locked ? 'locked' : share === null ? 'unknown' : 'open',
+  };
+}
+
+/** What the ring says to a screen reader: "Alex: 20 of 30 min open". */
+export function ringLabel(ring, name, texts) {
+  const t = texts.today;
+  const key = { open: 'ringOpen', locked: 'ringLocked', none: 'ringNone', unknown: 'ringUnknown' }[ring.state];
+  return fill(t[key], {
+    name,
+    left: Math.max(0, Math.round(Number(ring.left))),
+    length: Math.round(Number(ring.length)),
+  });
+}
+
 /** A tablet that says nothing at all: every value unknown. */
 export function givesNoValues(child) {
   const tablet = child?.tablet;
@@ -446,6 +498,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     const lock = lockKind(child);
     const busy = isBusy(state, child.id);
     const facts = cardFacts(child, texts, locale);
+    const ring = ringModel(child);
     const fact = (key) => facts.find((f) => f.key === key) ?? null;
     // An error after − or + is too long for beside the balance: it stands
     // where the answer to Lock does, above the buttons.
@@ -457,9 +510,11 @@ export function todayModel(view, state, texts, locale, since = null) {
       letter: letterOf(child.name),
       color: childColor(child.color),
       facts,
+      // Only a string is a picture; the server passes on safe addresses only.
+      picture: typeof child.picture === 'string' && child.picture ? child.picture : null,
+      ring: ring && { share: ring.share, locked: ring.locked, label: ringLabel(ring, child.name, texts) },
       balance: {
         number: numberFormat(locale).format(child.balance),
-        unit: child.balance === 1 || child.balance === -1 ? t.unitOne : t.unitOther,
         label: fact('balance').value,
       },
       timeLeft: fact('timeLeft'),
@@ -1004,22 +1059,60 @@ export class TodayView {
     el.dataset.child = id;
     const top = element('div', 'top');
     const who = element('div', 'who');
+    // The photo in a ring that shows the open time. The letter is there for
+    // a child without a photo and when the photo fails to load.
+    const ringBox = element('span', 'ring');
+    const ringSvg = document.createElementNS(SVG_NS, 'svg');
+    ringSvg.setAttribute('class', 'arc');
+    ringSvg.setAttribute('viewBox', '0 0 72 72');
+    ringSvg.setAttribute('aria-hidden', 'true');
+    const track = document.createElementNS(SVG_NS, 'circle');
+    const arc = document.createElementNS(SVG_NS, 'circle');
+    for (const [circle, cls] of [[track, 'track'], [arc, 'open']]) {
+      circle.setAttribute('class', cls);
+      circle.setAttribute('cx', '36');
+      circle.setAttribute('cy', '36');
+      circle.setAttribute('r', '33');
+      circle.setAttribute('fill', 'none');
+      circle.setAttribute('stroke-width', '6');
+    }
+    arc.setAttribute('pathLength', '100');
+    arc.setAttribute('stroke-linecap', 'round');
+    // From the top, clockwise like a clock.
+    arc.setAttribute('transform', 'rotate(-90 36 36)');
+    ringSvg.append(track, arc);
+    const face = element('span', 'face');
+    face.setAttribute('aria-hidden', 'true');
     const person = element('span', 'person');
-    person.setAttribute('aria-hidden', 'true');
+    const picture = element('img');
+    picture.alt = '';
+    picture.hidden = true;
+    picture.addEventListener('error', () => {
+      // This address failed: the letter stays until the address changes.
+      card.failedPicture = card.shownPicture;
+      this._showFace(card);
+    });
+    face.append(person, picture);
+    const badge = element('span', 'badge');
+    badge.setAttribute('aria-hidden', 'true');
+    badge.append(symbol('lock'));
+    ringBox.append(ringSvg, face, badge);
     const name = element('h3');
     name.id = `child-${id}`;
     el.setAttribute('aria-labelledby', name.id);
-    who.append(person, name);
+    who.append(ringBox, name);
     top.append(who);
 
-    // The balance at the left, − and + together at the right, and between
-    // them the answer to those two: always there, so nothing moves when it
-    // comes or goes.
+    // The nut and the balance at the left, − and + together at the right, and
+    // between them the answer to those two: always there, so nothing moves
+    // when it comes or goes. The nut and the number are one picture to a
+    // screen reader: "9 Nuces".
     const amount = element('div', 'amount');
     const number = element('span', 'number');
-    const unit = element('span', 'small');
+    number.setAttribute('aria-hidden', 'true');
     const balance = element('span', 'balance');
-    balance.append(number, unit);
+    balance.setAttribute('role', 'img');
+    balance.append(nut('purse'), number);
     const answer = answerLine();
     const steps = element('span', 'plus-minus');
     const take = button('button round-only', () => this._run('take', id, 1));
@@ -1056,7 +1149,8 @@ export class TodayView {
     // the line of facts, in place of the note of Lock.
     const status = answerLine();
     const card = {
-      el, person, name, locked, lockedText, lockedQuip, amount, answer, steps, take, give, number, unit,
+      el, person, picture, face, ringBox, arc, track, badge, name, balance, locked, lockedText, lockedQuip, amount, answer,
+      steps, take, give, number, failedPicture: null, shownPicture: null,
       left, leftMark, leftValue, bar, share, controls, status, lockKind: null,
     };
     this._buildSpend(card, id);
@@ -1110,7 +1204,8 @@ export class TodayView {
     card.sliderValue.htmlFor = card.slider.id;
     card.sliderValue.setAttribute('aria-hidden', 'true');
     card.sliderNumber = element('span');
-    card.sliderValue.append(symbol('hazelnut'), card.sliderNumber);
+    card.sliderNut = nut('chosen');
+    card.sliderValue.append(card.sliderNut, card.sliderNumber);
     card.slider.addEventListener('input', () => {
       this._state = slidState(this._state, id, Number(card.slider.value));
       this._render();
@@ -1158,9 +1253,38 @@ export class TodayView {
     card.spend.append(row, card.note, card.uses, card.confirm, card.useStatus);
   }
 
+  // The photo when there is one that loads, else the letter.
+  _showFace(card) {
+    const photo = Boolean(card.shownPicture) && card.failedPicture !== card.shownPicture;
+    card.picture.hidden = !photo;
+    card.person.hidden = photo;
+  }
+
   _updateCard(card, model) {
     card.person.style.setProperty('--person', model.color);
     card.person.textContent = model.letter;
+    card.ringBox.style.setProperty('--c', model.color);
+    if (card.shownPicture !== model.picture) {
+      card.shownPicture = model.picture;
+      // By property, never as markup.
+      if (model.picture) card.picture.src = model.picture;
+    }
+    this._showFace(card);
+    const ring = model.ring;
+    // Not `hidden`: that is no property of an svg element.
+    const display = (el, on) => (on ? el.removeAttribute('display') : el.setAttribute('display', 'none'));
+    display(card.track, Boolean(ring));
+    display(card.arc, Boolean(ring) && ring.share > 0);
+    if (ring) {
+      card.ringBox.setAttribute('role', 'img');
+      card.ringBox.setAttribute('aria-label', ring.label);
+      // pathLength 100: the dash is the share left.
+      if (ring.share > 0) card.arc.setAttribute('stroke-dasharray', `${Math.round(ring.share * 1000) / 10} 100`);
+    } else {
+      card.ringBox.removeAttribute('role');
+      card.ringBox.removeAttribute('aria-label');
+    }
+    card.badge.hidden = !ring?.locked;
     card.name.textContent = model.name;
     // A lock never says it by colour alone: the symbol and the word.
     card.locked.hidden = !model.locked;
@@ -1169,7 +1293,7 @@ export class TodayView {
     card.lockedQuip.hidden = !model.lockedQuip;
 
     card.number.textContent = model.balance.number;
-    card.unit.textContent = model.balance.unit;
+    card.balance.setAttribute('aria-label', model.balance.label);
 
     card.left.hidden = !model.timeLeft;
     if (model.timeLeft) {
@@ -1245,6 +1369,8 @@ export class TodayView {
     card.slider.max = String(slider.max);
     card.slider.value = String(slider.value);
     card.slider.disabled = slider.disabled;
+    // Without Nuces the nut beside the number is only an outline.
+    card.sliderNut.setAttribute('class', slider.disabled ? 'chosen off' : 'chosen');
     card.slider.setAttribute('aria-valuetext', slider.valueText);
     // The track left of the thumb in the accent colour (design.js).
     card.slider.style.setProperty('--filled', `${slider.fill}%`);
