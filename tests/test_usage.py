@@ -81,6 +81,14 @@ def _local(text: str) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=dt_util.get_default_time_zone())
 
 
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(request):
+    """``recorder_mock`` must be set up before ``hass``, so it goes first."""
+    if "recorder_mock" in request.fixturenames:
+        request.getfixturevalue("recorder_mock")
+    request.getfixturevalue("enable_custom_integrations")
+
+
 @pytest.fixture
 async def zurich(hass: HomeAssistant) -> None:
     await hass.config.async_set_time_zone(TZ)
@@ -465,3 +473,104 @@ async def test_diagnostics_and_logs_name_nothing(
     for secret in (APP[0], APP[1], "com.example.call", "dev-", "child-a", "child-s"):
         assert secret not in dumped
         assert secret not in logged
+
+
+# -- the days the recorder still has ------------------------------------------
+
+
+async def _past(hass, freezer, moment, *apps) -> None:
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    freezer.move_to(_local(moment))
+    _set(hass, ACCOUNT["dev-blue"], *apps)
+    await async_wait_recording_done(hass)
+
+
+async def test_the_recorders_past_days_are_taken_over_once(
+    recorder_mock, hass: HomeAssistant, zurich, family, freezer
+) -> None:
+    other = ("com.example.read", "Reader", 3.0)
+    await _past(hass, freezer, "2027-05-07 12:00", (APP[0], APP[1], 5.0))
+    await _past(hass, freezer, "2027-05-07 18:00", (APP[0], APP[1], 9.0), other)
+    await _past(hass, freezer, "2027-05-07 19:00", (APP[0], APP[1], 2.0))
+    # Between 00:00 and 00:05 it may still be the day before's value.
+    await _past(hass, freezer, "2027-05-08 00:02", (APP[0], APP[1], 99.0))
+    await _past(hass, freezer, "2027-05-08 10:00", (APP[0], APP[1], 7.0))
+    await _past(hass, freezer, "2027-05-09 10:00", (APP[0], APP[1], 1.5))
+    freezer.move_to(_local("2027-05-10 12:00"))
+    hass.states.async_remove(ACCOUNT["dev-blue"])
+    family.always = {"dev-blue": {"com.example.call"}}
+    family.usage = {"dev-blue": {"dev-blue": ACCOUNT["dev-blue"]}}
+
+    entry = _entry(hass, ALEX)
+    await _setup(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    kept = _kept(entry)["child-a"]
+    assert kept["days"]["2027-05-07"]["dev-blue"] == {APP[0]: 9.0, other[0]: 3.0}
+    assert kept["days"]["2027-05-08"]["dev-blue"] == {APP[0]: 7.0}
+    assert kept["days"]["2027-05-09"]["dev-blue"] == {APP[0]: 1.5}
+    assert kept["always"]["2027-05-08"] == ["com.example.call"]
+    assert kept["done"] == ["dev-blue"]
+
+    # A second setup reads nothing again.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    with patch(
+        "homeassistant.components.recorder.history.get_significant_states"
+    ) as read:
+        await _setup(hass, entry)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    read.assert_not_called()
+
+    # A device that appears later is read once.
+    family.usage = {
+        "dev-blue": {"dev-blue": ACCOUNT["dev-blue"], "dev-green": "sensor.green"}
+    }
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _kept(entry)["child-a"]["done"] == ["dev-blue", "dev-green"]
+
+
+async def test_without_the_recorder_nothing_is_read(
+    hass: HomeAssistant, zurich, family, freezer
+) -> None:
+    freezer.move_to(_local("2027-05-10 12:00"))
+    assert "recorder" not in hass.config.components
+    entry = _entry(hass, ALEX)
+    await _setup(hass, entry)
+    assert "done" not in _kept(entry).get("child-a", {})
+
+
+async def test_a_failing_read_marks_nothing_and_logs_no_app(
+    recorder_mock, hass: HomeAssistant, zurich, family, freezer, caplog
+) -> None:
+    freezer.move_to(_local("2027-05-10 12:00"))
+    _set(hass, ACCOUNT["dev-blue"], APP)
+    entry = _entry(hass, ALEX)
+    with patch(
+        "homeassistant.components.recorder.history.get_significant_states",
+        side_effect=OSError("disk"),
+    ):
+        await _setup(hass, entry)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert "done" not in _kept(entry)["child-a"]
+    # Only what Lares logs: the recorder logs its own queries.
+    logged = " ".join(
+        f"{record.getMessage()} {record.args}"
+        for record in caplog.records
+        if record.name.startswith("custom_components.lares")
+    )
+    assert "OSError" in logged
+    for secret in (APP[0], APP[1], "dev-", "child-a", "disk"):
+        assert secret not in logged
+
+    # Tried again at the next setup.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _setup(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sorted(_kept(entry)["child-a"]["done"]) == sorted(ALL)
