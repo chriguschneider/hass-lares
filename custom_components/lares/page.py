@@ -42,6 +42,8 @@ from homeassistant.helpers.dispatcher import (
 )
 from homeassistant.helpers.event import (
     TrackStates,
+    async_call_later,
+    async_track_state_change_event,
     async_track_state_change_filtered,
     async_track_time_interval,
 )
@@ -93,10 +95,14 @@ FRONTEND_DIR = Path(__file__).parent / "frontend"
 STATIC_URL_BASE = f"/{DOMAIN}_static"
 _STATIC_PATHS = f"{DOMAIN}_page_static_paths"
 _ICONS_URL = f"{DOMAIN}_page_icons_url"
-# Tablet values change without a booking; Family Link polls them about once a
-# minute (docs/upstream.md, "Cadence and limits"), so an open page gets the
-# view again as often.
+# Tablet values change without a booking. An open page follows the entities of
+# the devices it shows, and gets the view again once a minute besides, for the
+# time that runs down between two values (docs/upstream.md, "Cadence and
+# limits").
 TABLET_REFRESH = timedelta(minutes=1)
+# Seconds after the first change of a device before the view is sent: Family
+# Link writes the entities of a tablet one after the other (#167).
+DEVICE_SETTLE = 2.0
 # Without a value from any tablet for this long, the connection is a problem.
 CONNECTION_STALE = timedelta(minutes=15)
 
@@ -395,8 +401,8 @@ def ws_subscribe(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """The view now, after every change and every minute; ``None`` while Lares
-    is not loaded.
+    """The view now, after every change, after a change on a device this user
+    sees and every minute; ``None`` while Lares is not loaded.
 
     The view is worked out again for every change, so somebody who stops
     being a parent or a child gets the new one with the next message.
@@ -411,8 +417,51 @@ def ws_subscribe(
         if state["open"] and number == state["latest"]:
             connection.send_message(websocket_api.event_message(msg_id, view))
 
+    # The tablet entities followed now, and their listener.
+    followed: dict[str, Any] = {"ids": frozenset(), "remove": None, "later": None}
+
+    @callback
+    def device_fire(_now: datetime) -> None:
+        followed["later"] = None
+        if (store := _loaded_store(hass)) is not None:
+            changed(store)
+
+    @callback
+    def device_changed(_event: Event[EventStateChangedData]) -> None:
+        # Family Link writes several entities of a tablet at once: one view
+        # for all of them, and not more often than every DEVICE_SETTLE.
+        if followed["later"] is None:
+            followed["later"] = async_call_later(hass, DEVICE_SETTLE, device_fire)
+
+    @callback
+    def follow(store: LaresStore | None) -> None:
+        """Follow the entities of the devices this user sees, as they are now:
+        a device chosen or removed, or an entity that appeared, is picked up
+        with the next view."""
+        ids: frozenset[str] = frozenset()
+        if store is not None:
+            adapter = get_adapter(hass)
+            ids = frozenset(
+                entity_id
+                for child in store.family.visible_children(user_id)
+                for device_id in child.tablets
+                for entity_id in adapter.entities(hass, device_id)
+            )
+        if ids == followed["ids"]:
+            return
+        if followed["remove"] is not None:
+            followed["remove"]()
+            followed["remove"] = None
+        followed["ids"] = ids
+        if ids:
+            followed["remove"] = async_track_state_change_event(
+                hass, sorted(ids), device_changed
+            )
+
     @callback
     def changed(store: LaresStore | None) -> None:
+        if state["open"]:
+            follow(store)
         state["latest"] += 1
         hass.async_create_task(send(store, state["latest"]), eager_start=True)
 
@@ -443,6 +492,12 @@ def ws_subscribe(
         remove()
         remove_tick()
         remove_persons.async_remove()
+        if followed["later"] is not None:
+            followed["later"]()
+            followed["later"] = None
+        if followed["remove"] is not None:
+            followed["remove"]()
+            followed["remove"] = None
 
     connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)

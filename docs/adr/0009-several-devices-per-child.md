@@ -26,3 +26,7 @@ A child has exactly one tablet (`CONF_TABLET`). Family Link often knows more tha
 - A release on one device does not move to another; locking one device leaves the others open. The page says the state of each.
 - An older version of Lares does not read `tablets`: after going back, devices have to be chosen again. Accounts are not affected.
 - The old key `tablet` of the views and of `setup/child/save` goes once the page no longer uses it.
+
+## Amendment 2027-01-02 (#167)
+
+The old key `tablet` went with #136: the views carry `tablets` only, and `setup/child/save` stores `tablets` and drops a `tablet` it finds. The apps of the account that went with it (the adapter's `apps()`) are gone too; the apps of a day come from the kept app times (ADR-0010). An open page now follows the entities of the devices its user sees and gets a new view at most once in 2 s after one of them changed, besides the one of every minute; a child still gets only its own. Decided by: owner (#167).

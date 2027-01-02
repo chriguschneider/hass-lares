@@ -9,9 +9,19 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- An open page shows a change on a tablet within seconds: locked or unlocked, time added or used up, also when it happened in the Family Link app. Before, it could take up to a minute. A child still sees only their own. Requires restart.
+
 ### Fixed
 
 - Finishing the setup with several waiting children loads Lares only once, so the page no longer waits for a second load. A child renamed while Lares loads again is no longer missed. Requires restart.
+- The small chart of the week on *Today* stays when loading it again fails, instead of giving way to the screen time for five minutes. Requires restart.
+- When Family Link starts after Lares, the app times are read within seconds instead of after five minutes. Requires restart.
+
+### Under the hood
+
+- Code nobody used any more is gone: the apps of the account in the tablet adapter and the outline nut of the page.
 
 ## [v0.1.0-beta.4] — 2027-01-02
 

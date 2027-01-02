@@ -17,7 +17,6 @@ from custom_components.lares.tablets import (
     LOCK_UNKNOWN,
     TABLET_LOCKED,
     UNKNOWN,
-    AppsReading,
     Tablet,
     TabletError,
     TabletReading,
@@ -40,7 +39,10 @@ class FakeTablets:
     connected: bool = True
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
-    app_readings: dict[str, AppsReading] = field(default_factory=dict)
+    # Device -> the entity IDs ``read`` uses, for an open page to follow.
+    watched: dict[str, list[str]] = field(default_factory=dict)
+    # More entity IDs of the integration, besides those named elsewhere here.
+    owned: set[str] = field(default_factory=set)
     # Device -> the devices of its account with their screen time sensor.
     usage: dict[str, dict[str, str]] = field(default_factory=dict)
     # Device -> the entity ID of its own screen time sensor.
@@ -89,10 +91,17 @@ class FakeTablets:
     def last_value(self, hass: HomeAssistant) -> datetime | None:
         return self.reported if self.connected else None
 
-    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
-        if not self.connected:
-            return None
-        return self.app_readings.get(device_id)
+    def owns(self, hass: HomeAssistant, entity_id: str) -> bool:
+        named = {
+            *(e for ids in self.watched.values() for e in ids),
+            *(e for devices in self.usage.values() for e in devices.values()),
+            *self.screen_entities.values(),
+        }
+        return entity_id in self.owned or entity_id in named
+
+    def entities(self, hass: HomeAssistant, device_id: str) -> list[str]:
+        # Registry lookups, so also while disconnected.
+        return list(self.watched.get(device_id, []))
 
     def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
         return dict(self.usage.get(device_id, {})) if self.connected else {}

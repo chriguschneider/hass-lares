@@ -22,8 +22,11 @@ from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any
 
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_added_domain,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -44,6 +47,8 @@ KEEP_DAYS = 800
 SAVE_DELAY = 900
 # Also picks up new devices and changed assignments.
 POLL_INTERVAL = timedelta(minutes=5)
+# Seconds after an entity of the tablets appeared before looking again.
+ADDED_SETTLE = 2.0
 # Readings before this may still be those of the day before (ADR-0010).
 QUIET_UNTIL = time(0, 5)
 
@@ -122,6 +127,8 @@ class UsageRecorder:
         self._targets: dict[str, list[tuple[str, str]]] = {}
         self._unsub_states: CALLBACK_TYPE | None = None
         self._unsub_poll: CALLBACK_TYPE | None = None
+        self._unsub_added: CALLBACK_TYPE | None = None
+        self._unsub_later: CALLBACK_TYPE | None = None
         self._pruned: date | None = None
         self._backfill_task: asyncio.Task[None] | None = None
         # (child_id, device_id) whose read failed; tried again at the next setup.
@@ -165,6 +172,9 @@ class UsageRecorder:
         self._unsub_poll = async_track_time_interval(
             self.hass, self._async_poll, POLL_INTERVAL
         )
+        self._unsub_added = async_track_state_added_domain(
+            self.hass, MATCH_ALL, self._async_state_added
+        )
         self._refresh()
 
     async def async_unload(self) -> None:
@@ -174,6 +184,12 @@ class UsageRecorder:
         if self._unsub_poll is not None:
             self._unsub_poll()
             self._unsub_poll = None
+        if self._unsub_added is not None:
+            self._unsub_added()
+            self._unsub_added = None
+        if self._unsub_later is not None:
+            self._unsub_later()
+            self._unsub_later = None
         if self._unsub_states is not None:
             self._unsub_states()
             self._unsub_states = None
@@ -208,6 +224,22 @@ class UsageRecorder:
 
     @callback
     def _async_poll(self, _now: datetime) -> None:
+        self._refresh()
+
+    @callback
+    def _async_state_added(self, event: Event) -> None:
+        """An entity of the tablets' integration appeared: it loaded after
+        Lares, or got a new device. Looked at within seconds, not at the next
+        poll; the entities of one load come together, so one look for all."""
+        if self._unsub_later is not None or event.data["entity_id"] in self._targets:
+            return
+        if not get_adapter(self.hass).owns(self.hass, event.data["entity_id"]):
+            return
+        self._unsub_later = async_call_later(self.hass, ADDED_SETTLE, self._async_added)
+
+    @callback
+    def _async_added(self, _now: datetime) -> None:
+        self._unsub_later = None
         self._refresh()
 
     def _find_targets(self) -> dict[str, list[tuple[str, str]]]:

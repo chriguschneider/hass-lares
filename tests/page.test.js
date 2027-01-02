@@ -34,6 +34,7 @@ import {
   needsModel,
   chartModel,
   chartTarget,
+  weekAfterError,
   letterOf,
   statusModel,
   clampNuces,
@@ -1648,6 +1649,31 @@ describe('today: the view in a page', () => {
     expect(calls.length).toBe(2);
   });
 
+  it('keeps the last chart when loading it again fails (#167)', async () => {
+    let at = 0;
+    const view = parentView([alex()]);
+    const today = new TodayView(new FakeElement('section'), send, { memory: {}, navigate: () => {}, icon: '/icon.svg', now: () => at });
+    today.update(view, en, 'en', { active: true });
+    answers[0].resolve(WEEK);
+    await settle();
+    const heights = (chart) => chart.children[0].children.map((d) => d.children[0].children[0].style.height);
+    const before = heights(chartOf(today, 'Alex'));
+    // Five minutes later the next try fails: the chart stays, the fact stays hidden.
+    at = 6 * 60 * 1000;
+    today.update({ ...view }, en, 'en', { active: true });
+    expect(calls.length).toBe(2);
+    answers[1].reject(new Error('no'));
+    await settle();
+    expect(chartOf(today, 'Alex').hidden).toBe(false);
+    expect(heights(chartOf(today, 'Alex'))).toEqual(before);
+    const facts = cardOf(today, 'Alex').children.find((el) => el.className === 'facts');
+    expect(facts.children.map((el) => el.hidden)).toEqual([false, true]);
+    // The helper: the last answer, else none.
+    expect(weekAfterError(WEEK)).toBe(WEEK);
+    expect(weekAfterError(undefined)).toBeNull();
+    expect(weekAfterError(null)).toBeNull();
+  });
+
   it('opens the statistics of the child when the chart is pressed', async () => {
     const memory = {};
     const today = openAt(parentView([alex(), mia()]), { memory });
@@ -2195,7 +2221,7 @@ describe('today: the view in a page', () => {
     expect(sliderOf(today, 'Alex')).toBeUndefined();
   });
 
-  it('draws no small nut beside the number of the slider, and the outline nut only when told', () => {
+  it('draws no small nut beside the number of the slider', () => {
     const today = mount(parentView([alex({ balance: 0 }), mia()]));
     const chosen = (name) => everything(spendIn(today, name)).find((el) => /chosen/.test(el.getAttribute?.('class') ?? ''));
     expect(chosen('Alex')).toBeUndefined();
@@ -2210,7 +2236,7 @@ describe('today: the view in a page', () => {
       ['#ff9800', '#8a5200', '7', 'round'],
       ['#f3dcb4', '#8a5200', '7', 'round'],
     ]);
-    expect(nut('x', true).getAttribute('class')).toBe('x off');
+    expect(drawn.getAttribute('class')).toBe('x');
     expect(decodeURIComponent(NUT_THUMB)).toContain('#ff9800');
   });
 

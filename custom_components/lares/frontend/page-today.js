@@ -345,6 +345,15 @@ export function screenWeekMessage() {
 }
 
 /**
+ * The chart after a failed ``lares/screen_week``: the last answer stays, so a
+ * chart that was there does not give way to the fact line until the next try.
+ * Without one, null: no chart, the screen time stays a fact.
+ */
+export function weekAfterError(previous) {
+  return previous && Array.isArray(previous.days) ? previous : null;
+}
+
+/**
  * Where a press on the chart leads: the statistics of the child, whose address
  * decides the child (page-statistics.js, statisticsAddress).
  */
@@ -1533,9 +1542,8 @@ export class TodayView {
         this._render();
       },
       () => {
-        // No chart; the screen time stays where it was.
         this._weekLoading = false;
-        this._state = { ...this._state, screenWeek: null };
+        this._state = { ...this._state, screenWeek: weekAfterError(this._state.screenWeek) };
         this._render();
       },
     );

@@ -29,7 +29,7 @@ from custom_components.lares.const import (
     SUBENTRY_CHILD,
 )
 from custom_components.lares.diagnostics import async_get_config_entry_diagnostics
-from custom_components.lares.usage import STORAGE_KEY
+from custom_components.lares.usage import ADDED_SETTLE, STORAGE_KEY
 
 TZ = "Europe/Zurich"
 # Alex has the tablet blue; green is a second device of the same account, not
@@ -279,6 +279,71 @@ async def test_values_survive_unload_and_setup(
     hass.states.async_remove(ACCOUNT["dev-blue"])
     await _setup(hass, entry)
     assert _kept(entry)["child-a"]["days"]["2027-05-10"]["dev-blue"] == {APP[0]: 12.5}
+
+
+async def test_a_tablets_integration_loaded_later_is_read_within_seconds(
+    hass: HomeAssistant, zurich, tablets, freezer
+) -> None:
+    """Family Link loads after Lares: not 5 minutes without app times (#167)."""
+    freezer.move_to(_local("2027-05-10 12:00"))
+    entry = _entry(hass, ALEX)
+    await _setup(hass, entry)
+    assert "child-a" not in _kept(entry)
+
+    # Now its devices and entities are there, one after the other.
+    tablets.usage = {"dev-blue": dict(ACCOUNT)}
+    _set(hass, ACCOUNT["dev-blue"], APP)
+    _set(hass, ACCOUNT["dev-green"], APP)
+    # Not of the tablets' integration: no second look for it.
+    hass.states.async_set("light.kitchen", "on")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=ADDED_SETTLE))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert set(_kept(entry)["child-a"]["days"]["2027-05-10"]) == {
+        "dev-blue",
+        "dev-green",
+    }
+
+
+async def test_an_unrelated_entity_does_not_make_it_look_again(
+    hass: HomeAssistant, zurich, family, freezer
+) -> None:
+    freezer.move_to(_local("2027-05-10 12:00"))
+    entry = _entry(hass, ALEX)
+    await _setup(hass, entry)
+    recorder = entry.runtime_data.usage
+    with patch.object(recorder, "_refresh") as refresh:
+        hass.states.async_set("light.kitchen", "on")
+        # A sensor it follows already is read by its own listener.
+        _set(hass, ACCOUNT["dev-blue"], APP)
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(seconds=ADDED_SETTLE))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    refresh.assert_not_called()
+    assert _kept(entry)["child-a"]["days"]["2027-05-10"]["dev-blue"] == {APP[0]: 12.5}
+
+
+async def test_unload_while_a_look_is_due_leaves_nothing_behind(
+    hass: HomeAssistant, zurich, tablets, freezer
+) -> None:
+    freezer.move_to(_local("2027-05-10 12:00"))
+    entry = _entry(hass, ALEX)
+    await _setup(hass, entry)
+    recorder = entry.runtime_data.usage
+    tablets.usage = {"dev-blue": dict(ACCOUNT)}
+    _set(hass, ACCOUNT["dev-blue"], APP)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    with patch.object(recorder, "_refresh") as refresh:
+        freezer.tick(timedelta(seconds=ADDED_SETTLE))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        _set(hass, "sensor.other_time", APP)
+        await hass.async_block_till_done()
+    refresh.assert_not_called()
 
 
 def _stored(children: Any) -> dict[str, Any]:

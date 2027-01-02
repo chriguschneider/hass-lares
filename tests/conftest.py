@@ -68,6 +68,22 @@ def tablets(hass) -> FakeTablets:
     return fake
 
 
+def state_listeners(hass) -> int:
+    """Every listener on states: on the bus, and the callbacks of the trackers
+    of Home Assistant that share one bus listener between them."""
+    from homeassistant.helpers import event
+
+    keyed = 0
+    for key in (
+        event._TRACK_STATE_CHANGE_DATA,  # noqa: SLF001
+        event._TRACK_STATE_ADDED_DOMAIN_DATA,  # noqa: SLF001
+        event._TRACK_STATE_REMOVED_DOMAIN_DATA,  # noqa: SLF001
+    ):
+        if (data := hass.data.get(key)) is not None:
+            keyed += sum(len(jobs) for jobs in data.callbacks.values())
+    return hass.bus.async_listeners().get("state_changed", 0) + keyed
+
+
 @pytest.fixture
 def mock_upstream() -> Iterator[None]:
     """Replace every upstream call the integration makes.

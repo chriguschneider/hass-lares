@@ -43,8 +43,6 @@ from . import (
     TIME_LEFT_UNKNOWN,
     UNKNOWN,
     UNLOCK_IN_BEDTIME,
-    App,
-    AppsReading,
     Tablet,
     TabletError,
     TabletReading,
@@ -95,8 +93,16 @@ KEY_RESTRICTION = "device_next_restriction"
 # Attribute of KEY_RESTRICTION (upstream.md).
 ATTR_BEDTIME_ACTIVE = "bedtime_active"
 # Sensors of the account of the child, reached through via_device_id.
-KEY_ACCOUNT_SCREEN_TIME = "screen_time"
 KEY_ALWAYS_ALLOWED = "always_allowed_apps"
+
+# Everything ``read`` takes from a tablet; keep the two together.
+_READ = (
+    (Platform.SENSOR, KEY_BONUS),
+    (Platform.SENSOR, KEY_TIME_LEFT),
+    (Platform.SENSOR, KEY_SCREEN_TIME),
+    (Platform.SENSOR, KEY_RESTRICTION),
+    (Platform.SWITCH, None),
+)
 
 _MINUTES_PER_UNIT = {
     UnitOfTime.SECONDS: 1 / 60,
@@ -260,45 +266,6 @@ def _packages(value: object) -> set[str] | None:
     }
 
 
-def _apps(screen: State | None, allowed: State | None) -> AppsReading | None:
-    """Apps of the two sensors of the account (upstream.md, "Entities of the
-    account"). Unknown unless both can be read: without the list of always
-    allowed apps nothing could be put into its group."""
-    screen = _usable(screen)
-    allowed = _usable(allowed)
-    if screen is None or allowed is None:
-        return None
-    listed = screen.attributes.get("apps")
-    if not isinstance(listed, list):
-        return None
-    always = _packages(allowed.attributes.get("apps"))
-    if always is None:
-        return None
-    apps = []
-    for item in listed:
-        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
-            continue
-        minutes = item.get("minutes")
-        if isinstance(minutes, bool) or not isinstance(minutes, int | float):
-            continue
-        if minutes <= 0:
-            continue
-        apps.append(
-            App(
-                name=item["name"],
-                # Less than a minute counts as one, so no used app shows 0.
-                minutes=max(1, round(minutes)),
-                always_allowed=item.get("package") in always,
-            )
-        )
-    apps.sort(key=lambda app: -app.minutes)
-    return AppsReading(
-        apps=tuple(apps),
-        truncated=screen.attributes.get("truncated") is True
-        or allowed.attributes.get("truncated") is True,
-    )
-
-
 def _used_apps(state: State | None) -> list[UsedApp] | None:
     """The attribute ``apps`` of device_daily_screen_time (docs/upstream.md,
     "Screen time and apps of one device")."""
@@ -389,18 +356,6 @@ class FamilyLinkAdapter:
             return None
         return _packages(state.attributes.get("apps"))
 
-    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
-        device = dr.async_get(hass).async_get(device_id)
-        if device is None or device.via_device_id is None:
-            return None
-        entities = _device_entities(hass, device.via_device_id)
-
-        def state(key: str) -> State | None:
-            entity = _find(entities, Platform.SENSOR, key)
-            return hass.states.get(entity.entity_id) if entity else None
-
-        return _apps(state(KEY_ACCOUNT_SCREEN_TIME), state(KEY_ALWAYS_ALLOWED))
-
     def available(self, hass: HomeAssistant) -> bool:
         return bool(_entries(hass))
 
@@ -439,6 +394,18 @@ class FamilyLinkAdapter:
         if device is None:
             return None
         return device.name_by_user or device.name
+
+    def owns(self, hass: HomeAssistant, entity_id: str) -> bool:
+        entity = er.async_get(hass).async_get(entity_id)
+        return entity is not None and entity.platform == FAMILY_LINK_DOMAIN
+
+    def entities(self, hass: HomeAssistant, device_id: str) -> list[str]:
+        found = _device_entities(hass, device_id)
+        return [
+            entity.entity_id
+            for domain, key in _READ
+            if (entity := _find(found, domain, key)) is not None
+        ]
 
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         if dr.async_get(hass).async_get(device_id) is None:

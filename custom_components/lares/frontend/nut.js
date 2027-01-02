@@ -25,12 +25,11 @@ const PARTS = [
 
 /**
  * The nut as an svg of the class `cls`, hidden from screen readers: whoever
- * shows it says what it means. `off` is the outline nut, drawn in the colour
- * of the secondary text by style.js (class `off`).
+ * shows it says what it means.
  */
-export function nut(cls, off = false) {
+export function nut(cls) {
   const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', off ? `${cls} off` : cls);
+  svg.setAttribute('class', cls);
   svg.setAttribute('viewBox', VIEW_BOX);
   svg.setAttribute('aria-hidden', 'true');
   for (const part of PARTS) {

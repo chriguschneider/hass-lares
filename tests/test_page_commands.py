@@ -27,7 +27,7 @@ from custom_components.lares.const import (
 from custom_components.lares.page import SIGNAL_FAMILY_CHANGED
 from custom_components.lares.store import LaresStore
 
-from .conftest import Users
+from .conftest import Users, state_listeners
 
 
 def _child(child_id: str, name: str, user_id: str | None) -> ConfigSubentryData:
@@ -558,7 +558,7 @@ async def test_unsubscribe_leaves_no_person_listener(
     hass: HomeAssistant, entry, users: Users, connect
 ) -> None:
     def listeners() -> int:
-        return hass.bus.async_listeners().get("state_changed", 0)
+        return state_listeners(hass)
 
     before = listeners()
     client = await connect(users.robin)
