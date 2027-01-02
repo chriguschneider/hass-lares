@@ -164,7 +164,7 @@ export class Bars {
     this.el.addEventListener('blur', () => this.leave());
   }
 
-  update({ label, columns = [], stack, side, average, now, labels = [], missing = [], read, rest } = {}) {
+  update({ label, columns = [], stack, side, average, now, labels = [], missing = [], read, rest, colors = SERIES_COLORS } = {}) {
     const stacked = !side || Boolean(stack);
     const lists = columns.map((c) =>
       [c].flat().slice(0, stacked ? MAX_STACK : undefined).map((v) => (isNumber(v) ? v : null)),
@@ -202,7 +202,7 @@ export class Bars {
         if (stacked) column.className = 'column pile';
         series.forEach((value, s) => {
           const bar = element('i');
-          bar.style.setProperty('--c', SERIES_COLORS[s % SERIES_COLORS.length]);
+          bar.style.setProperty('--c', colors[s % colors.length]);
           if (value === null) {
             // A bar that is not known hatches alone (side by side), or the
             // whole pile when all of it is unknown.

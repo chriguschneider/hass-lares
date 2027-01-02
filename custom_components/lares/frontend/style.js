@@ -938,4 +938,128 @@ h3.sub {
   background: var(--primary-color);
   box-shadow: inset 0 0 0 5px var(--card-background-color), 0 0 0 2px var(--primary-color);
 }
+/* Statistics of one child (page-statistics.js). Two thirds and one third
+   while they fit side by side, else one below the other; names shrink and break, rows may wrap. The heat
+   grid, its cells and the photo are the classes of design.js. */
+.stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: flex-start;
+  margin-top: var(--s3);
+}
+.stats-grid > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.stats-grid > .two-thirds {
+  flex: 2 1 384px;
+}
+.stats-grid > .third {
+  flex: 1 1 192px;
+}
+.statistics > .period {
+  margin-top: var(--s3);
+}
+.statistics .chips {
+  min-width: 0;
+}
+.chip {
+  min-width: 0;
+}
+.chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chip .face > .person {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+.statistics .stat {
+  min-width: 0;
+}
+.statistics .stat > span {
+  min-width: 0;
+}
+.released {
+  margin: var(--s2) 0 0;
+}
+.released .small {
+  display: block;
+}
+.values {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--secondary-text-color);
+  font-variant-numeric: tabular-nums;
+}
+.values > span {
+  min-width: 0;
+}
+.no-data {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  margin-top: var(--s3);
+  border-radius: 8px;
+  color: var(--secondary-text-color);
+}
+.no-data > span {
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--card-background-color);
+}
+.device-shares {
+  display: grid;
+  gap: 12px;
+}
+.device-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.device-name {
+  flex: 1 1 100px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-share > .value {
+  flex: none;
+  font-weight: 600;
+}
+.device-share > .bar {
+  flex: 1 1 100%;
+}
+.stats-grid .heat {
+  grid-template-columns: auto repeat(24, minmax(0, 1fr));
+}
+.heat .hour,
+.heat .day-name {
+  min-width: 0;
+  white-space: nowrap;
+}
+.heat .hour {
+  overflow: visible;
+}
+.heat button.cell {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.heat button.cell.unknown-area {
+  background-color: transparent;
+}
+.heat button.cell:focus-visible {
+  outline-offset: 1px;
+}
+.stats-failed {
+  margin-top: var(--s3);
+}
 `;

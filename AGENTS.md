@@ -158,7 +158,7 @@ custom_components/lares/
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
 │   ├── lares-page.js    # the page: plain ES modules, no build step
-│   ├── page-today.js, page-activity.js, page-setup.js
+│   ├── page-today.js, page-activity.js, page-setup.js, page-statistics.js
 │   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
 │   ├── setup-steps.js, setup-humour.js, first-time.js, quips.js
 │   ├── nut.js           # the hazelnut and its data URL, the only fixed colours

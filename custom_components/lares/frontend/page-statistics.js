@@ -1,0 +1,638 @@
+// The statistics of one child (ADR-0010): screen time over a period, the
+// devices, and when on a device. Not yet a tab.
+//
+// statisticsModel() decides everything that is shown from the answer of
+// `lares/statistics`; StatisticsView asks, drops late answers and puts the
+// model into the DOM. Unknown is never 0: an unknown value is hatched or a dash.
+
+import { Placeholder, EmptyState, button, element, personLetter } from './blocks.js';
+import { emptyOrFirstTime } from './first-time.js';
+import { Bars, PERIODS, periodLine } from './stats-blocks.js';
+import { asLocale, childColor, formatMinutes, letterOf } from './page-today.js';
+import { fill } from './texts.js';
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+export const DEFAULT_PERIOD = 'week';
+// The hours a day shows at least; any hour with minutes widens it.
+export const DAY_FROM = 6;
+export const DAY_TO = 22;
+export const WEEKDAYS = 7;
+export const HOURS = 24;
+// A chart of the hours of the week: where a level starts, in minutes.
+export const HEAT_STEPS = [1, 10, 20, 30];
+
+// -- words and dates -----------------------------------------------------------
+
+const utc = (iso) => {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+};
+const format = (locale, options) => new Intl.DateTimeFormat(asLocale(locale).language, { ...options, timeZone: 'UTC' });
+
+/** Monday is 0. */
+export function weekdayName(index, locale, style = 'long') {
+  return format(locale, { weekday: style }).format(new Date(Date.UTC(2024, 0, 1 + index)));
+}
+
+/** "1 h 10", "1 h", "8 min"; a dash for unknown, never 0. */
+export function bigNumber(minutes, texts) {
+  const t = texts.stats;
+  if (!isNum(minutes)) return t.noValue;
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return fill(t.bigM, { m });
+  return m === 0 ? fill(t.bigH, { h }) : fill(t.bigHM, { h, m });
+}
+
+/** The title between the arrows of the period line. */
+export function periodTitle(answer, texts, locale) {
+  const t = texts.stats;
+  if (!answer) return '';
+  const { period, rolling, start, end } = answer;
+  if (rolling && period === 'month') return t.last30;
+  if (rolling && period === 'year') return t.last12;
+  if (period === 'day') return format(locale, { weekday: 'short', day: 'numeric', month: 'long' }).format(utc(start));
+  if (period === 'week') {
+    const f = format(locale, { day: 'numeric', month: 'short' });
+    return f.formatRange ? f.formatRange(utc(start), utc(end)) : `${f.format(utc(start))} – ${f.format(utc(end))}`;
+  }
+  if (period === 'month') return format(locale, { month: 'long', year: 'numeric' }).format(utc(start));
+  return format(locale, { year: 'numeric' }).format(utc(start));
+}
+
+/** The sentence after the number: "a day on average, 8 min less than …". */
+export function sentence(answer, entry, texts, locale) {
+  const t = texts.stats;
+  const { period, offset } = answer;
+  const base = period === 'day' ? (offset === 0 ? t.soFarToday : t.onThisDay) : t.perDay;
+  if (!isNum(entry.average) || !isNum(entry.before)) return `${base}, ${t.nothingToCompare}`;
+  const weekday = period === 'week' && offset === 0 && isNum(answer.now) ? weekdayName(answer.now, locale) : null;
+  const key = `${period}${offset === 0 && (period !== 'week' || weekday) ? '0' : ''}`;
+  const ref = fill(t.ref[key], { weekday });
+  const diff = Math.round(entry.average) - Math.round(entry.before);
+  const how = diff === 0 ? t.same : diff < 0 ? t.less : t.more;
+  return `${base}, ${fill(how, { diff: formatMinutes(Math.abs(diff), texts), ref })}`;
+}
+
+// -- the chart -----------------------------------------------------------------
+
+/** The hours a day shows: 6 to 22, widened to any hour with minutes. */
+export function dayHours(minutes) {
+  let from = DAY_FROM;
+  let to = DAY_TO;
+  minutes.forEach((m, hour) => {
+    if (isNum(m) && m > 0) {
+      from = Math.min(from, hour);
+      to = Math.max(to, hour);
+    }
+  });
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+function columnNames(answer, at, texts, locale) {
+  const { period, columns } = answer;
+  const t = texts.stats;
+  return at.map((i) => {
+    const c = columns[i];
+    if (period === 'day') {
+      return { short: String(c), long: fill(t.hourRange, { from: c, to: c + 1 }) };
+    }
+    if (period === 'year') {
+      const d = utc(`${c}-01`);
+      return {
+        short: format(locale, { month: 'short' }).format(d),
+        long: format(locale, { month: 'long', year: 'numeric' }).format(d),
+      };
+    }
+    const d = utc(c);
+    const long = format(locale, period === 'week' ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long' });
+    // A month has too many days for a label each: every fifth.
+    const short =
+      period === 'week' ? format(locale, { weekday: 'short' }).format(d) : at.indexOf(i) % 5 === 0 ? String(d.getUTCDate()) : '';
+    return { short, long: long.format(d) };
+  });
+}
+
+/**
+ * What the bars of the box need. A column is stacked (*other*, *always allowed
+ * apps*) only where the server knows both; else it is one bar in one colour.
+ */
+export function chartModel(answer, entry, texts, locale) {
+  const t = texts.stats;
+  const minutes = entry.minutes ?? [];
+  const always = entry.always_allowed ?? [];
+  const at = answer.period === 'day' ? dayHours(minutes) : minutes.map((_, i) => i);
+  const names = columnNames(answer, at, texts, locale);
+  let stacked = false;
+  const columns = at.map((i) => {
+    const total = minutes[i];
+    if (isNum(total) && isNum(always[i])) {
+      stacked = true;
+      const allowed = Math.min(Math.max(always[i], 0), total);
+      return [total - allowed, allowed];
+    }
+    return [isNum(total) ? total : null];
+  });
+  const missing = at.flatMap((i, c) => (isNum(minutes[i]) ? [] : [c]));
+  const first = at[0] ?? 0;
+  const now = isNum(answer.now) ? (answer.period === 'day' ? answer.now - first : answer.now) : undefined;
+  const average = answer.period !== 'day' && isNum(entry.average) ? entry.average : undefined;
+  const bigAverage = bigNumber(entry.average, texts);
+  const rest = { number: bigAverage, text: sentence(answer, entry, texts, locale) };
+  return {
+    label: t.screenTime,
+    columns,
+    stacked,
+    colors: ['var(--accent)', 'var(--present)'],
+    average,
+    now: now !== undefined && now >= 0 && now < at.length ? now : undefined,
+    labels: names.map((n) => n.short),
+    missing,
+    rest,
+    read: (c) => {
+      const i = at[c];
+      const value = minutes[i];
+      const label = names[c].long;
+      if (!isNum(value)) return { number: t.noValue, text: `${label}: ${t.noData}` };
+      const allowed = columns[c].length === 2 ? columns[c][1] : null;
+      return {
+        number: bigNumber(value, texts),
+        text: allowed === null ? label : fill(t.readAllowed, { label, allowed: formatMinutes(allowed, texts) }),
+      };
+    },
+    // A week also shows every day as a row below the bars.
+    values: answer.period === 'week' ? minutes.map((m) => (isNum(m) ? bigNumber(m, texts) : t.noValue)) : null,
+    legend: [
+      ...(stacked
+        ? [
+            { text: t.legendOther, color: 'var(--accent)' },
+            { text: t.legendAllowed, color: 'var(--present)' },
+          ]
+        : []),
+      ...(average !== undefined ? [{ text: t.legendAverage, color: 'var(--primary-text-color)', dashed: true }] : []),
+    ],
+    hourNote: answer.period === 'day',
+  };
+}
+
+// -- devices and the hours of the week ------------------------------------------
+
+/** Per device its share of the screen time; only with two or more devices. */
+export function devicesModel(entry, texts) {
+  const devices = Array.isArray(entry.devices) ? entry.devices : [];
+  if (devices.length < 2) return null;
+  const sum = devices.reduce((s, d) => s + (isNum(d.minutes) ? d.minutes : 0), 0);
+  return devices.map((d) => {
+    const known = isNum(d.minutes);
+    const share = known && sum > 0 ? d.minutes / sum : 0;
+    const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim() : texts.today.tablet;
+    return {
+      name,
+      share,
+      percent: known ? fill(texts.stats.percent, { n: Math.round(share * 100) }) : texts.stats.noValue,
+      time: known ? formatMinutes(d.minutes, texts) : texts.stats.noValue,
+    };
+  });
+}
+
+/** 0 for no minutes, 1 to 4 for 1–9, 10–19, 20–29, 30 and more; null unknown. */
+export function heatLevel(minutes) {
+  if (!isNum(minutes)) return null;
+  if (minutes < HEAT_STEPS[0]) return 0;
+  return HEAT_STEPS.filter((step) => minutes >= step).length;
+}
+
+/** The grid weekday x hour, or null for a day or without any known hour. */
+export function heatModel(answer, entry, texts, locale) {
+  const grid = entry.heat;
+  if (answer.period === 'day' || !Array.isArray(grid) || grid.length !== WEEKDAYS) return null;
+  const t = texts.stats;
+  const rows = grid.map((row, weekday) => {
+    const name = weekdayName(weekday, locale);
+    return {
+      weekday: name,
+      short: weekdayName(weekday, locale, 'short'),
+      cells: Array.from({ length: HOURS }, (_, hour) => {
+        const minutes = isNum(row?.[hour]) ? row[hour] : null;
+        const when = `${name}, ${fill(t.hourRange, { from: hour, to: hour + 1 })}`;
+        const value = minutes === null ? t.noData : formatMinutes(minutes, texts);
+        return {
+          minutes,
+          level: heatLevel(minutes),
+          when,
+          value,
+          label: fill(t.heatLabel, { weekday: name, hours: fill(t.hourRange, { from: hour, to: hour + 1 }), value }),
+        };
+      }),
+    };
+  });
+  if (!rows.some((row) => row.cells.some((c) => c.minutes !== null))) return null;
+  return { rows };
+}
+
+/** The cell a key moves to in the grid, or null for a key that does not move. */
+export function heatMove(key, row, col) {
+  const to = {
+    ArrowLeft: [row, col - 1],
+    ArrowRight: [row, col + 1],
+    ArrowUp: [row - 1, col],
+    ArrowDown: [row + 1, col],
+    Home: [row, 0],
+    End: [row, HOURS - 1],
+  }[key];
+  if (!to) return null;
+  return [Math.min(WEEKDAYS - 1, Math.max(0, to[0])), Math.min(HOURS - 1, Math.max(0, to[1]))];
+}
+
+// -- the whole view ------------------------------------------------------------
+
+export const INITIAL_STATE = Object.freeze({ period: DEFAULT_PERIOD, offset: 0, child: null });
+
+/** The children a parent can choose from; a child sees no chips. */
+export function chipsModel(view) {
+  const children = view?.children ?? [];
+  if (view?.parent !== true || children.length < 2) return [];
+  return children.map((child) => ({
+    id: child.id,
+    name: child.name,
+    letter: letterOf(child.name),
+    color: childColor(child.color),
+    picture: typeof child.picture === 'string' && child.picture ? child.picture : null,
+  }));
+}
+
+/** The child asked for: the chosen one while it exists, else the first. */
+export function chosenChild(view, chosen) {
+  const children = view?.children ?? [];
+  return (children.find((c) => c.id === chosen) ?? children[0])?.id ?? null;
+}
+
+/** The command for the state. */
+export function statisticsMessage(state) {
+  return { type: 'lares/statistics', period: state.period, offset: state.offset, ...(state.child ? { child: state.child } : {}) };
+}
+
+/**
+ * Everything the view shows. ``answer`` is undefined while loading and null
+ * after a failure; ``view`` is the view of the family.
+ */
+export function statisticsModel(view, state, answer, texts, locale) {
+  const t = texts.stats;
+  const line = {
+    period: state.period,
+    title: periodTitle(answer, texts, locale),
+    back: Boolean(answer?.back),
+    next: state.offset < 0,
+    chips: chipsModel(view).map((chip) => ({ ...chip, pressed: chip.id === state.child })),
+  };
+  if (view === undefined) return { loading: true, line };
+  if (view === null) return { empty: { text: texts.today.notLoaded }, line };
+  if (!(view.children ?? []).length) return { empty: { text: texts.today.noChildren }, line };
+  if (answer === undefined) return { loading: true, line };
+  if (answer === null) return { failed: t.failed, line };
+  const entry = (answer.children ?? []).find((c) => c.child === state.child) ?? answer.children?.[0];
+  if (!entry) return { failed: t.failed, line };
+  const none = !(entry.minutes ?? []).some(isNum);
+  const nuces = entry.nuces;
+  const released = isNum(nuces?.minutes_released) && nuces.minutes_released > 0 ? nuces.minutes_released : null;
+  return {
+    line,
+    none,
+    noData: t.noData,
+    screen: {
+      title: t.screenTime,
+      number: bigNumber(entry.average, texts),
+      sentence: sentence(answer, entry, texts, locale),
+      chart: none ? null : chartModel(answer, entry, texts, locale),
+      released: released === null ? null : { text: fill(t.released, { minutes: formatMinutes(released, texts) }), note: t.releasedNote },
+    },
+    devices: none ? null : devicesModel(entry, texts) && { title: t.devices, items: devicesModel(entry, texts) },
+    heat:
+      answer.period === 'day'
+        ? null
+        : { title: t.heatTitle, hint: t.heatHint, grid: none ? null : heatModel(answer, entry, texts, locale) },
+  };
+}
+
+// -- the DOM ---------------------------------------------------------------------
+
+/**
+ * The view in a container. ``callWS`` sends a command and resolves with its
+ * result or rejects, as ``hass.callWS`` does. ``options``: ``navigate`` and
+ * ``icon`` for the empty state, ``memory`` an object that outlives the view.
+ * ``update(view, texts, locale, extra)`` takes the view of the family.
+ */
+export class StatisticsView {
+  constructor(container, callWS, options = {}) {
+    this._callWS = callWS;
+    this._memory = options.memory ?? {};
+    const saved = this._memory.statistics ?? {};
+    this._state = {
+      period: PERIODS.includes(saved.period) ? saved.period : DEFAULT_PERIOD,
+      offset: Number.isInteger(saved.offset) && saved.offset <= 0 ? saved.offset : 0,
+      child: typeof saved.child === 'string' ? saved.child : null,
+    };
+    this._answer = undefined;
+    this._asked = null;
+    this._seq = 0;
+    this._title = '';
+    this._words = null;
+
+    this.root = element('div', 'view statistics');
+    this._placeholder = new Placeholder(['box', 'box']);
+    this._empty = new EmptyState(options.icon, options.navigate, callWS);
+    this._chips = element('div', 'chips');
+    this._chips.setAttribute('role', 'group');
+    this._line = periodLine({
+      period: this._state.period,
+      left: this._chips,
+      onPeriod: (period) => this._go({ period, offset: 0 }),
+      onStep: (step) => this._go({ offset: Math.min(0, this._state.offset + step) }),
+    });
+    this._buildBoxes();
+    this.root.append(this._placeholder.el, this._empty.el, this._line.el, this._failed, this._grid);
+    container.append(this.root);
+  }
+
+  _buildBoxes() {
+    this._failed = element('div', 'box stats-failed');
+    this._failedText = element('p');
+    const retry = button('button', () => this._ask(true));
+    this._failed.append(this._failedText, retry);
+    this._retry = retry;
+
+    this._grid = element('div', 'stats-grid');
+    // Screen time
+    this._screen = element('section', 'box two-thirds');
+    this._screenTitle = element('h2');
+    const stat = element('div', 'stat');
+    this._number = element('span', 'number');
+    this._sentence = element('span');
+    stat.append(this._number, this._sentence);
+    this._released = element('p', 'released');
+    this._releasedText = element('span');
+    this._releasedNote = element('span', 'small');
+    this._released.append(this._releasedText, this._releasedNote);
+    this._bars = new Bars({ number: this._number, sentence: this._sentence });
+    this._values = element('div', 'values');
+    this._legend = element('div', 'legend');
+    this._hourNote = element('p', 'small');
+    this._noData = element('div', 'no-data unknown-area');
+    this._noDataText = element('span');
+    this._noData.append(this._noDataText);
+    this._screen.append(this._screenTitle, stat, this._released, this._noData, this._bars.el, this._values, this._legend, this._hourNote);
+    // Devices
+    this._devices = element('section', 'box third');
+    this._devicesTitle = element('h2');
+    this._devicesList = element('div', 'device-shares');
+    this._devices.append(this._devicesTitle, this._devicesList);
+    // When on a device
+    this._heat = element('section', 'box wide');
+    this._heatTitle = element('h2');
+    this._heatGrid = element('div', 'heat');
+    this._heatGrid.setAttribute('role', 'group');
+    this._readout = element('p', 'readout');
+    this._readout.setAttribute('aria-live', 'polite');
+    this._heatNoData = element('div', 'no-data unknown-area');
+    this._heatNoDataText = element('span');
+    this._heatNoData.append(this._heatNoDataText);
+    this._heat.append(this._heatTitle, this._heatNoData, this._heatGrid, this._readout);
+    this._grid.append(this._screen, this._devices, this._heat);
+  }
+
+  /** ``extra``: ``active`` (false while another tab shows) and ``prefix``. */
+  update(view, texts, locale, extra = {}) {
+    this._view = view;
+    this._texts = texts;
+    this._locale = locale;
+    this._prefix = extra.prefix;
+    const child = chosenChild(view, this._state.child);
+    if (child !== this._state.child) this._state = { ...this._state, child };
+    if (extra.active !== false) this._ask(false);
+    this._render();
+  }
+
+  _go(change) {
+    this._state = { ...this._state, ...change };
+    this._ask(false);
+    this._render();
+  }
+
+  _choose(child) {
+    if (child !== this._state.child) this._go({ child });
+  }
+
+  // Asks when the question changed (or ``again``); a late answer to an older
+  // question is dropped.
+  async _ask(again) {
+    const children = this._view?.children ?? [];
+    if (!children.length) return;
+    const message = statisticsMessage(this._state);
+    const key = JSON.stringify(message);
+    if (!again && key === this._asked) return;
+    this._asked = key;
+    const mine = ++this._seq;
+    this._answer = undefined;
+    this._memory.statistics = { ...this._state };
+    this._render();
+    let answer;
+    try {
+      answer = await this._callWS(message);
+    } catch {
+      answer = null;
+    }
+    if (mine !== this._seq) return;
+    this._answer = answer ?? null;
+    this._render();
+  }
+
+  _render() {
+    if (!this._texts) return;
+    this._memory.statistics = { ...this._state };
+    const model = statisticsModel(this._view, this._state, this._answer, this._texts, this._locale);
+    this._model = model;
+    this._placeholder.show(Boolean(model.loading), this._texts.loading);
+    this._empty.show(emptyOrFirstTime(model, this._view, this._texts, this._prefix));
+    const shown = !model.empty;
+    this._line.el.hidden = !shown;
+    if (shown) this._renderLine(model.line);
+    this._failed.hidden = !model.failed;
+    if (model.failed) {
+      this._failedText.textContent = model.failed;
+      this._retry.textContent = this._texts.tryAgain;
+    }
+    this._grid.hidden = !model.screen;
+    if (model.screen) this._renderBoxes(model);
+    this.root.setAttribute('aria-busy', String(Boolean(model.loading)));
+  }
+
+  _renderLine(line) {
+    if (line.title || this._answer !== undefined) this._title = line.title;
+    this._line.update({ period: line.period, title: this._title, back: line.back, next: line.next });
+    this._chips.hidden = !line.chips.length;
+    this._chips.setAttribute('aria-label', this._texts.stats.children);
+    const key = JSON.stringify(line.chips.map(({ pressed, ...chip }) => chip));
+    if (key !== this._chipsKey) {
+      this._chipsKey = key;
+      this._chipButtons = line.chips.map((chip) => {
+        const el = button('chip', () => this._choose(chip.id));
+        el.dataset.value = chip.id;
+        const face = element('span', 'face');
+        face.setAttribute('aria-hidden', 'true');
+        face.style.setProperty('--c', chip.color);
+        const letter = personLetter(chip.letter, chip.color);
+        face.append(letter);
+        if (chip.picture) {
+          const img = element('img');
+          img.alt = '';
+          img.src = chip.picture;
+          // A photo that fails to load leaves the letter.
+          img.addEventListener('error', () => img.remove());
+          face.append(img);
+        }
+        const name = element('span', 'chip-name');
+        name.textContent = chip.name;
+        el.append(face, name);
+        return el;
+      });
+      this._chips.replaceChildren(...this._chipButtons);
+    }
+    line.chips.forEach((chip, i) => this._chipButtons[i].setAttribute('aria-pressed', String(chip.pressed)));
+  }
+
+  _renderBoxes(model) {
+    const { screen } = model;
+    this._screenTitle.textContent = screen.title;
+    this._released.hidden = !screen.released;
+    if (screen.released) {
+      this._releasedText.textContent = screen.released.text;
+      this._releasedNote.textContent = screen.released.note;
+    }
+    const chart = screen.chart;
+    this._noData.hidden = Boolean(chart);
+    this._bars.el.hidden = !chart;
+    this._values.hidden = !chart?.values;
+    this._legend.hidden = !chart?.legend.length;
+    this._hourNote.hidden = !chart?.hourNote;
+    if (!chart) {
+      // Never zeros: one hatched area in place of the chart.
+      this._number.textContent = screen.number;
+      this._sentence.textContent = screen.sentence;
+      this._noDataText.textContent = model.noData;
+    } else {
+      this._bars.update({ ...chart, stack: true });
+      if (chart.values) {
+        this._values.replaceChildren(
+          ...chart.values.map((value) => {
+            const cell = element('span');
+            cell.textContent = value;
+            return cell;
+          }),
+        );
+      }
+      this._legend.replaceChildren(
+        ...chart.legend.map((item) => {
+          const entry = element('span');
+          const swatch = element('i', item.dashed ? 'line dashed' : '');
+          swatch.style.setProperty('--k', item.color);
+          const text = element('span');
+          text.textContent = item.text;
+          entry.append(swatch, text);
+          return entry;
+        }),
+      );
+      this._hourNote.textContent = chart.hourNote ? this._texts.stats.hourNote : '';
+    }
+
+    this._devices.hidden = !model.devices;
+    if (model.devices) {
+      this._devicesTitle.textContent = model.devices.title;
+      this._devicesList.replaceChildren(
+        ...model.devices.items.map((item) => {
+          const row = element('div', 'device-share');
+          const name = element('span', 'device-name');
+          name.textContent = item.name;
+          const value = element('span', 'value');
+          value.textContent = `${item.percent} · ${item.time}`;
+          const bar = element('div', 'bar');
+          const fillBar = element('i');
+          fillBar.style.width = `${Math.round(item.share * 100)}%`;
+          bar.append(fillBar);
+          row.append(name, value, bar);
+          return row;
+        }),
+      );
+    }
+
+    this._heat.hidden = !model.heat;
+    if (model.heat) this._renderHeat(model.heat, model.noData);
+  }
+
+  _renderHeat(heat, noData) {
+    this._heatTitle.textContent = heat.title;
+    this._heatNoData.hidden = Boolean(heat.grid);
+    this._heatGrid.hidden = !heat.grid;
+    this._readout.hidden = !heat.grid;
+    if (!heat.grid) {
+      this._heatNoDataText.textContent = noData;
+      return;
+    }
+    const key = JSON.stringify(heat.grid);
+    if (key !== this._heatKey) {
+      this._heatKey = key;
+      this._readout.textContent = heat.hint;
+      this._cells = heat.grid.rows.map((row, r) => row.cells.map((cell, c) => this._cell(cell, r, c)));
+      this._at = this._at ?? [0, 0];
+      this._heatGrid.style.setProperty('--hours', String(HOURS));
+      const nodes = [];
+      // Hours on top, then a row per weekday: its name and 24 cells.
+      nodes.push(element('span'));
+      for (let hour = 0; hour < HOURS; hour += 1) {
+        const tick = element('span', 'hour');
+        tick.setAttribute('aria-hidden', 'true');
+        tick.textContent = hour % 6 === 0 ? String(hour) : '';
+        nodes.push(tick);
+      }
+      heat.grid.rows.forEach((row, r) => {
+        const name = element('span', 'day-name');
+        name.setAttribute('aria-hidden', 'true');
+        name.textContent = row.short;
+        nodes.push(name, ...this._cells[r]);
+      });
+      this._heatGrid.replaceChildren(...nodes);
+      this._rove(...this._at);
+    }
+    this._heatGrid.setAttribute('aria-label', heat.title);
+  }
+
+  _cell(cell, row, col) {
+    const el = button(`cell${cell.level === null ? ' unknown-area' : cell.level ? ` l${cell.level}` : ''}`, () => this._read(row, col, true));
+    el.setAttribute('aria-label', cell.label);
+    el.dataset.level = String(cell.level);
+    el.addEventListener('focus', () => this._read(row, col, false));
+    el.addEventListener('keydown', (event) => {
+      const to = heatMove(event.key, row, col);
+      if (!to) return;
+      event.preventDefault?.();
+      this._rove(...to);
+      this._cells[to[0]][to[1]].focus();
+    });
+    return el;
+  }
+
+  // Roving tabindex: one cell is in the tab order, the rest by arrow keys.
+  _rove(row, col) {
+    this._at = [row, col];
+    this._cells.forEach((cells, r) => cells.forEach((el, c) => el.setAttribute('tabindex', r === row && c === col ? '0' : '-1')));
+  }
+
+  _read(row, col, focus) {
+    const cell = this._model?.heat?.grid?.rows[row]?.cells[col];
+    if (!cell) return;
+    this._rove(row, col);
+    if (focus) this._cells[row][col].focus();
+    this._readout.textContent = `${cell.when}: ${cell.value}`;
+  }
+}
