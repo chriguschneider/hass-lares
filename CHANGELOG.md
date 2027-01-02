@@ -31,6 +31,10 @@ release notes.
   and Lock sit in the line of the tablet as round buttons. Bedtime and screen
   time are one line at the bottom of the card. Screen readers and a tooltip
   still get the full words. Requires restart.
+- A new user, tablet or number of Nuces per day for a child takes effect
+  without reloading Lares, so an open page keeps its view; only adding,
+  removing or renaming a child reloads. The dialog now also refuses a user who
+  is switched off and a tablet that is gone. Requires restart.
 
 ## [v0.1.0-beta.1] — 2027-01-01
 
