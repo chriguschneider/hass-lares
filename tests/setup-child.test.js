@@ -212,6 +212,16 @@ describe('child: the page', () => {
     expect(switches(stored.page).map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')])).toEqual([['not found right now for Mia', 'true']]);
   });
 
+  it('says so when every device belongs to another child, in both languages', async () => {
+    const taken = [{ id: 'd-mia', name: 'Tab Mia', child: 'mia' }];
+    const { page } = await mount({ tablets: taken });
+    expect(switches(page)).toEqual([]);
+    expect(page._devices.hidden).toBe(false);
+    expect(text(page)).toContain('Family Link has no free device.');
+    const german = await mount({ tablets: taken, texts: de, locale: 'de' });
+    expect(text(german.page)).toContain('In Family Link ist kein Gerät frei.');
+  });
+
   it('shows no device row before the list of devices has loaded', async () => {
     const slow = new SetupView(new FakeElement('div'), async (msg) => {
       if (msg.type === 'lares/setup') return DATA;
