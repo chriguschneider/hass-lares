@@ -457,6 +457,25 @@ h2 .quip {
   border-top: 0;
 }
 /* Read by screen readers, not seen: "+1 Nux" for the "+1" shown. */
+/* Statistics (stats-blocks.js): Later is the arrow of Earlier turned around;
+   the average is a dashed line in the text colour; the chart takes the focus. */
+.pager .symbol.flip {
+  transform: scaleX(-1);
+}
+.bars > .area > .average {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--v);
+  border-top: 2px dashed var(--primary-text-color);
+  pointer-events: none;
+}
+.bars:focus-visible {
+  outline-offset: 2px;
+}
+.bars .column {
+  cursor: pointer;
+}
 .sr {
   position: absolute;
   width: 1px;
