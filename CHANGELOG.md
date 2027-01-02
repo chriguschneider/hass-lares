@@ -9,6 +9,17 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Setup step by step: four questions (*Who is in control?*, *Who are the
+  children?*, *Which device belongs to whom?*, *What applies to everybody?*)
+  lead a new family through the setup, at the top of Setup next to the
+  overview. Every step is saved at once, so you can stop at any time and go on
+  later, also on another device; the children you choose wait until *Finish*,
+  and only then get their first Nuces. A parent of a family without any child
+  sees *Lares does not know your family yet* on Today and Activity, with
+  *Step by step* and *Do it myself*. Requires restart.
+
 ### Changed
 
 - The rules for everybody moved into Setup, and the tab *Rules* is gone: the

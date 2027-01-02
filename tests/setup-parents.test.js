@@ -80,7 +80,8 @@ describe('parents: the page', () => {
     const setup = new SetupView(new FakeElement('div'), callWS, { navigate: (action) => led.push(action) });
     setup.update(view, texts, locale, true, ROUTE);
     await settle();
-    const page = setup._parents;
+    // Without a parent the first of the steps is the page (#91).
+    const page = view.access === 'setup' ? setup._steps._parents : setup._parents;
     return { setup, page, sent, led };
   };
   const all = (page) => [...page.root.visible()];
@@ -265,7 +266,8 @@ describe('parents: the page', () => {
     });
 
     it('shows what the server says after the button: the view turns into a parent view', async () => {
-      const { setup, page } = await mount({ users: NONE, view: SETUP_VIEW });
+      const { setup } = await mount({ users: NONE, view: SETUP_VIEW });
+      const page = setup._parents;
       setup.update(VIEW, en, 'en', true, ROUTE);
       await settle();
       expect(setup._page).toBe('parents');

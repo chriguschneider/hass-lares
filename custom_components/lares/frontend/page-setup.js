@@ -29,9 +29,11 @@ import {
   errorText,
   letterOf,
 } from './page-today.js';
+import { STEP_COUNT, storedStep } from './first-time.js';
 import { ChildPage } from './setup-child.js';
 import { ParentsPage } from './setup-parents.js';
 import { RulesPage, rulesSummary } from './setup-rules.js';
+import { StepsPage } from './setup-steps.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -43,6 +45,9 @@ export function setupMessage() {
 
 // A pattern is a list of segments; ":name" takes whatever stands there.
 export const SETUP_PAGES = [
+  { name: 'overview', pattern: ['overview'] },
+  // /start/1 to /start/4 and /start/done: the steps (#91)
+  { name: 'start', pattern: ['start', ':step'] },
   { name: 'parents', pattern: ['parents'] },
   { name: 'child', pattern: ['child', ':id'] },
   { name: 'look', pattern: ['child', ':id', 'look'] },
@@ -64,6 +69,8 @@ export function resolveSetupPath(path) {
     const fits = page.pattern.every((part, i) =>
       part.startsWith(':') ? ((params[part.slice(1)] = segments[i]), true) : part === segments[i],
     );
+    // Only the four steps and the end are pages; any other address is none.
+    if (fits && page.name === 'start' && !new RegExp(`^([1-${STEP_COUNT}]|done)$`).test(params.step)) continue;
     if (fits) return { page: page.name, params, canonical: segments };
   }
   return { page: 'overview', params: {}, canonical: [] };
@@ -193,7 +200,25 @@ export class SetupView {
     this._boxes = element('div', 'columns');
     this._overview.append(this._boxes);
 
+    // At the top of the overview and the steps: how to set up.
+    this._ways = element('div', 'ways');
+    this._choice = element('div', 'choice');
+    this._choice.setAttribute('role', 'radiogroup');
+    this._overviewWay = button('', () => this._choose('overview'));
+    this._stepsWay = button('', () => this._choose('start'));
+    for (const radio of [this._overviewWay, this._stepsWay]) radio.setAttribute('role', 'radio');
+    this._choice.append(this._overviewWay, this._stepsWay);
+    this._choice.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault?.();
+      const toSteps = event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'End';
+      this._choose(toSteps ? 'start' : 'overview');
+    });
+    this._ways.append(this._choice);
+    this.root.append(this._ways);
+
     this._parents = new ParentsPage(this.root, callWS, options);
+    this._steps = new StepsPage(this.root, callWS, options);
     this._child = new ChildPage(this.root, callWS, options);
     this._rules = new RulesPage(this.root, callWS, options);
     this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
@@ -205,15 +230,31 @@ export class SetupView {
    * changes. `route`: `{ prefix, path }` as Home Assistant sends it.
    */
   update(view, texts, locale, active, route) {
-    const resolved = resolveSetupPath(route?.path ?? '/setup');
+    let resolved = resolveSetupPath(route?.path ?? '/setup');
     const changed = view !== this._view || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._active = active;
     this._base = setupPath(route?.prefix);
-    // Without a parent the parents are the only page, whatever the address.
-    const page = view?.access === 'setup' ? 'parents' : resolved.page;
+    // While the setup is not done, the bare address opens the steps at the
+    // stored step; /setup/overview is the overview. Replaced, so back does not
+    // return to it.
+    const bare = resolved.page === 'overview' && resolved.canonical.length === 0;
+    if (active && bare && view?.parent === true && view.setup?.done === false) {
+      const step = storedStep(view);
+      resolved = { page: 'start', params: { step: String(step) }, canonical: ['start', String(step)] };
+      if (this._redirected !== route?.path) {
+        this._redirected = route?.path;
+        this._navigate?.({ path: `${this._base}/start/${step}`, replace: true });
+      }
+    }
+    // Without a parent the first step is the only page, whatever the address.
+    let page = resolved.page;
+    if (view?.access === 'setup') {
+      page = 'start';
+      resolved = { page, params: { step: '1' }, canonical: ['start', '1'] };
+    }
     const before = this._page;
     this._params = resolved.params;
     this._page = active ? page : null;
@@ -223,13 +264,35 @@ export class SetupView {
     if (active && changed && view?.parent === true) this._load();
     // A page opened from another one starts with the focus on its title; a
     // page that is only reloaded keeps the focus where it is.
-    if (before && this._page && before !== this._page) this._focusTitle(this._page);
+    if (before && this._page && before !== this._page) {
+      // The way chosen at the top keeps the focus on its own button.
+      if (this._keepFocus) this._focusWay();
+      else this._focusTitle(this._page);
+    }
+    this._keepFocus = false;
+  }
+
+  _focusWay() {
+    (this._page === 'start' ? this._stepsWay : this._overviewWay).focus?.();
+  }
+
+  // The choice at the top: the overview, or the steps at the stored step.
+  _choose(way) {
+    const path = way === 'start' ? `${this._base}/start/${storedStep(this._view)}` : `${this._base}/overview`;
+    const current = this._page === 'start' ? 'start' : 'overview';
+    if (way === current) {
+      this._focusWay();
+      return;
+    }
+    this._keepFocus = true;
+    this._navigate?.({ path });
   }
 
   _focusTitle(page) {
     if (page === 'parents') this._parents.focusTitle();
     else if (page === 'child' || page === 'look') this._child.focusTitle();
     else if (page === 'nux' || page === 'limit') this._rules.focusTitle();
+    else if (page === 'start') this._steps.focusTitle();
     else this._overviewTitle?.focus?.();
   }
 
@@ -302,9 +365,30 @@ export class SetupView {
       page: this._page,
       base: this._base,
     });
-    const overviewShown = !model.parentsOnly && !parentsPage && !childShown && !rulesPage;
-    this._placeholder.show(overviewShown && Boolean(model.loading), texts.loading);
-    this._empty.show(!parentsPage && !childPage && !rulesPage && !model.parentsOnly ? (model.empty ?? null) : null);
+    // The steps: the first needs nothing but the view, the others the data of
+    // Setup; without a parent the first is the only page.
+    const setupOnly = view?.access === 'setup';
+    const stepsPage =
+      this._page === 'start' &&
+      (setupOnly || view?.parent === true || (view === null && this._steps.alive));
+    const stepKey = setupOnly ? '1' : this._params?.step;
+    this._steps.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(stepsPage),
+      step: stepKey,
+      data: this._state.data,
+      base: this._base,
+      admin: setupOnly ? view.admin === true : this._state.data?.admin === true,
+      reload: () => this._load(),
+    });
+    const stepsWait = stepsPage && stepKey !== '1' && this._state.data === undefined;
+    const other = parentsPage || childPage || rulesPage || stepsPage;
+    const overviewShown = !model.parentsOnly && !other;
+    this._placeholder.show((overviewShown && Boolean(model.loading)) || Boolean(stepsWait), texts.loading);
+    this._empty.show(!other && !model.parentsOnly ? (model.empty ?? null) : null);
+    this._renderWays(texts, view, stepsPage, overviewShown && Boolean(model.family));
     this._error.hidden = !(overviewShown && model.error);
     if (overviewShown && model.error) {
       this._what.textContent = model.error.what;
@@ -320,6 +404,23 @@ export class SetupView {
     if (key === this._overviewKey) return;
     this._overviewKey = key;
     this._boxes.replaceChildren(this._familyBox(model.family), this._rulesBox(model.rules), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
+  }
+
+  // The choice at the top of the overview and of the steps.
+  _renderWays(texts, view, stepsPage, overview) {
+    const show = view?.parent === true && view?.access !== 'setup' && (stepsPage || overview);
+    this._ways.hidden = !show;
+    this._choice.setAttribute('aria-label', texts.steps.waysLabel);
+    const radios = [
+      [this._overviewWay, texts.steps.overview, !stepsPage],
+      [this._stepsWay, texts.steps.stepByStep, stepsPage],
+    ];
+    for (const [radio, text, on] of radios) {
+      radio.textContent = text;
+      radio.setAttribute('aria-checked', String(Boolean(on)));
+      // Roving tabindex: Tab enters the group at the one that is on.
+      radio.tabIndex = on ? 0 : -1;
+    }
   }
 
   _box(title) {

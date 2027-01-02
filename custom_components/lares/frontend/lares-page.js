@@ -249,7 +249,7 @@ export class LaresPage extends Base {
   // Assistant.
   _lead(action) {
     if (action?.tab) this._open(action.tab, false);
-    else if (action?.path) navigate(action.path, false);
+    else if (action?.path) navigate(action.path, action.replace === true);
   }
 
   _build() {
@@ -332,11 +332,12 @@ export class LaresPage extends Base {
     // Lares reloads (null) a parent's bookmark must survive.
     const setupOnly = isSetupOnly(this._view);
     if (setupOnly) {
-      // Without a parent every address leads to the parents.
-      if (tab !== 'setup' || resolveSetupPath(this._route?.path).page !== 'parents') {
+      // Without a parent every address leads to the first step.
+      const at = resolveSetupPath(this._route?.path);
+      if (tab !== 'setup' || at.page !== 'start' || at.params.step !== '1') {
         tab = 'setup';
         this._tab = tab;
-        navigate(setupPath(this._route?.prefix, 'parents'), true);
+        navigate(setupPath(this._route?.prefix, 'start', '1'), true);
       }
     } else if (this._view && !hasNoAccess(this._view) && !visibleTabs(this._view).includes(tab)) {
       tab = DEFAULT_TAB;
@@ -376,8 +377,9 @@ export class LaresPage extends Base {
     this._activity.root.hidden = tab !== 'activity';
     // Without a parent the other tabs have nothing to show and ask nothing.
     if (!setupOnly) {
-      this._today.update(this._view, texts, locale, { since });
-      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
+      const prefix = this._route?.prefix;
+      this._today.update(this._view, texts, locale, { since, prefix });
+      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, prefix);
     }
     this._setup.root.hidden = tab !== 'setup';
     this._setup.update(this._view, texts, locale, tab === 'setup', this._route);

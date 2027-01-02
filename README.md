@@ -45,7 +45,10 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
 - **Setup**: for parents only, children (with their Nuces per day), tablets,
   parents, the Family Link connection and the rules for everybody: what a Nux
   is worth, which uses are on, and the most tablet time a day. Every row works
-  at once and applies to later bookings.
+  at once and applies to later bookings. A new family is led through four
+  questions, *Step by step* (parents, children, devices, rules); the choice at
+  the top of Setup switches between them and the overview, and every step is
+  saved at once, so you can stop and go on later.
 
 Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Somebody who is neither a parent nor
