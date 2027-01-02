@@ -19,6 +19,13 @@ release notes.
   and only then get their first Nuces. A parent of a family without any child
   sees *Lares does not know your family yet* on Today and Activity, with
   *Step by step* and *Do it myself*. Requires restart.
+- Add a child on the page: *Add a child* in the Setup overview now leads every
+  parent (no longer only administrators, and no longer to Home Assistant)
+  through three steps: *Which child is it?* (a user of Home Assistant, or
+  without a user of their own), *Which device does Mia have?* and *What applies
+  to Mia?*. The child waits, with no account and no Nuces, until *Finish*; in
+  between it stands pale at the end of *Family*, *not finished yet*, and *Do not
+  add Mia* removes it again. Requires restart.
 
 ### Changed
 
