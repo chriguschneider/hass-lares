@@ -42,38 +42,21 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
 - **Today**: each child's balance and time left, and for parents the buttons
   to give, take, spend, stop and lock.
 - **Activity**: every booking with who made it, the week, and the apps used today.
-- **Setup**: for parents only, children (with their Nuces per day), tablets,
-  parents, the Family Link connection and the rules for everybody: what a Nux
-  is worth, which uses are on, and the most tablet time a day. Every row works
-  at once and applies to later bookings. A new family is led through four
-  questions, *Step by step* (parents, children, devices, rules); the choice at
-  the top of Setup switches between them and the overview, and every step is
-  saved at once, so you can stop and go on later. Children are added on the
-  page too: *Add a child* in the overview leads every parent through three
-  steps (which child, which device, what applies), and a child who is not
-  finished yet waits, pale, at the end of *Family*. The dialog of Home
-  Assistant still works.
+- **Setup**: for parents only. Parents, children, tablets and the rules for
+  everybody, as an overview or *Step by step*. Each change works at once.
 
 Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Somebody who is neither a parent nor
-a child (a wall tablet, or an administrator who is no parent) gets nothing of
-the family on the page, only a note; a parent can add them in Lares. Every change is a booking with the
-user who made it; nobody can edit or delete one, and after 400 days it is
-dropped while the balance stays. How it works, and why, is in the
-[decisions](docs/adr/).
+a child (a wall tablet, or an administrator who is no parent) sees nothing of
+the family, only a note. Every change is a booking with the user who made it;
+nobody can edit or delete one, and after 400 days it is dropped while the
+balance stays. How it works, and why, is in the [decisions](docs/adr/).
 
-**Who has *Lares* in the sidebar.** Parents, children, and an administrator
-while no parent is chosen yet. Lares hides the entry for everybody else, once,
-in the list that *Edit sidebar* writes too, and gives it back when that person
-becomes a parent or a child, or when Lares is removed. **This is no
-protection**: the address `/lares` still opens and shows only the note. To have
-the entry again anyway, open *Edit sidebar* (hold the title of the sidebar)
-and show *Lares*; Lares does not hide it a second time. For somebody who never
-used *Edit sidebar*, it is hidden after their browser has loaded Home Assistant
-once with the new version. Lares as the page somebody starts with stays in the
-sidebar.
+*Lares* is in the sidebar only for whom the page is. To have the entry anyway,
+open *Edit sidebar* and show it. Hiding it is no protection: the address still
+opens, and shows only the note.
 
-![The tab Today: a box per child with its Nuces, the time left on the tablet and the buttons for parents](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
+![The tab Today: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
 
 ## Installation
 
@@ -106,9 +89,8 @@ Everything is set in **Setup** on the page of Lares, step by step or one by one:
 - **Rules**: under *Rules for everybody*.
 
 The dialog of Home Assistant (Settings → Devices & services → Lares) is the
-other way to choose parents and add children.
-
-- **Page in the sidebar**: an option, on by default.
+other way to choose parents and add children. Its option *Page in the sidebar*
+switches the page off.
 
 ## Actions for parents
 
