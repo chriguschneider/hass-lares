@@ -657,6 +657,66 @@ async def test_bookings_come_in_pages(history, users: Users, connect) -> None:
     assert len(set(ids)) == 6
 
 
+async def test_bookings_until_include_the_whole_local_day(
+    hass: HomeAssistant, history, store: LaresStore, users: Users, connect
+) -> None:
+    await hass.config.async_set_time_zone("Europe/Zurich")
+    # 23:30 on the 5th in Zurich, and 00:30 on the 6th.
+    for booking_id, hour in (("late", 22), ("next", 23)):
+        store.ledger.book(
+            "alex",
+            1,
+            "given",
+            now=datetime(2027, 1, 5, hour, 30, tzinfo=UTC),
+            user=users.robin.id,
+            booking_id=booking_id,
+        )
+    client = await connect(users.robin)
+
+    answer = await _send(client, type="lares/bookings", until="2027-01-05")
+
+    bookings = answer["result"]["bookings"]
+    ids = [b["id"] for b in bookings]
+    assert ids[0] == "late"
+    assert ids[-2:] == ["daily:2027-01-05", "daily:2027-01-04"]
+    assert [b["kind"] for b in bookings] == [
+        "given",
+        "tablet",
+        "given",
+        "daily",
+        "daily",
+    ]
+    assert answer["result"]["more"] is False
+
+    # Pages work the same way.
+    seen: list[str] = []
+    cursor = None
+    for _ in range(3):
+        more = {"before": cursor} if cursor else {}
+        page = await _send(
+            client, type="lares/bookings", until="2027-01-05", limit=2, **more
+        )
+        seen += [b["id"] for b in page["result"]["bookings"]]
+        cursor = page["result"]["cursor"]
+    assert seen == ids
+    assert page["result"]["more"] is False
+
+    # A child: its own only; a sibling is not found.
+    sam = await connect(users.sam)
+    answer = await _send(sam, type="lares/bookings", until="2027-01-05")
+    assert [b["id"] for b in answer["result"]["bookings"]] == [
+        "daily:2027-01-05",
+        "daily:2027-01-04",
+    ]
+    lines = [line for b in answer["result"]["bookings"] for line in b["lines"]]
+    assert {line["child"] for line in lines} == {"sam"}
+    refused = await _send(sam, type="lares/bookings", child="alex", until="2027-01-05")
+    assert refused["error"]["code"] == "not_found"
+
+    wrong = await _send(client, type="lares/bookings", until="yesterday")
+    assert wrong["error"]["code"] == "invalid_format"
+
+
 async def test_bookings_without_a_loaded_entry(
     hass: HomeAssistant, entry, users: Users, connect
 ) -> None:

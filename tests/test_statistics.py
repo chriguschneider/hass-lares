@@ -1,7 +1,8 @@
-"""The screen time of the last seven days, from the recorder (ADR-0010)."""
+"""Screen time, apps and Nuces of the statistics (ADR-0010)."""
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -702,3 +703,255 @@ async def test_without_the_recorder_everything_is_null(
             assert child["before"] is None
             assert all(d["minutes"] is None for d in child["devices"])
             assert child["heat"] == ([] if period == "day" else [[None] * 24] * 7)
+
+
+# -- apps and Nuces (#132) ----------------------------------------------------
+
+VIDEO = "com.example.video"
+GAME = "com.example.game"
+CALL = "com.example.call"
+NAMES = {VIDEO: "Video", GAME: "Game", CALL: "Call"}
+
+
+def _keep(family: MockConfigEntry, child_id: str, days, always=None) -> None:
+    """Put kept app times in place, in the shape of ``lares.usage``."""
+    usage = family.runtime_data.usage
+    usage._children[child_id] = {  # noqa: SLF001
+        "names": dict(NAMES),
+        "days": days,
+        "always": always or {},
+    }
+
+
+def _clear_bookings(family: MockConfigEntry, child_id: str) -> Any:
+    ledger = family.runtime_data.ledger
+    ledger.bookings = [b for b in ledger.bookings if b["child"] != child_id]
+    ledger._ids = {b["id"] for b in ledger.bookings}  # noqa: SLF001
+    ledger.accounts[child_id].balance = 0
+    return ledger
+
+
+async def test_apps_over_two_devices_and_several_days(
+    hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    days = {
+        # Before the week: the first kept day.
+        "2027-05-02": {"dev-blue": {VIDEO: 14}},
+        "2027-05-04": {"dev-blue": {VIDEO: 30, CALL: 6}, "dev-green": {VIDEO: 10}},
+        "2027-05-05": {"dev-blue": {}, "dev-green": {GAME: 20}},
+        # Only recorded, not chosen for Alex: it does not count.
+        "2027-05-06": {"dev-other": {VIDEO: 99}},
+        "2027-04-01": {"dev-other": {GAME: 50}},
+    }
+    _keep(family, "alex", days, {"2027-05-04": [CALL]})
+
+    answer = await _stats(await connect(users.robin), period="week", offset=-1)
+
+    result = answer["result"]
+    alex = result["children"][0]
+    assert alex["apps_since"] == "2027-05-02"
+    # The week before has one kept day of seven: no change.
+    assert alex["apps"] == [
+        {"name": "Video", "minutes": 40, "always_allowed": False, "change": None},
+        {"name": "Game", "minutes": 20, "always_allowed": False, "change": None},
+        {"name": "Call", "minutes": 6, "always_allowed": True, "change": None},
+    ]
+    # A kept day before the start is a step back.
+    assert result["back"] is True
+    # Without the recorder nothing is known of the screen time.
+    assert alex["always_allowed"] == [None] * 7
+
+    # Every day of the week before kept, one of them empty.
+    for n in range(26, 31):
+        days[f"2027-04-{n}"] = {"dev-green": {VIDEO: 7}}
+    days["2027-05-01"] = {"dev-blue": {}}
+    days["2027-05-02"] = {"dev-blue": {VIDEO: 7, GAME: 7}}
+
+    answer = await _stats(await connect(users.robin), period="week", offset=-1)
+
+    alex = answer["result"]["children"][0]
+    assert alex["apps_since"] == "2027-04-26"
+    # Per kept day: 40 / 2 against 42 / 7, 20 / 2 against 7 / 7, 6 / 2 against 0.
+    assert [(a["name"], a["change"]) for a in alex["apps"]] == [
+        ("Video", 14),
+        ("Game", 9),
+        ("Call", 3),
+    ]
+
+
+async def test_without_kept_apps_there_are_none(
+    hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    answer = await _stats(await connect(users.robin), period="month", offset=0)
+
+    for child in answer["result"]["children"]:
+        assert child["apps"] == []
+        assert child["apps_since"] is None
+        assert child["always_allowed"] == [None] * 30
+
+
+async def test_always_allowed_never_exceeds_the_screen_time(
+    recorder_mock, hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    await _record(
+        hass,
+        BLUE,
+        {
+            OLD: 0.0,
+            "2027-05-04 10:00": 30.0,
+            "2027-05-05 10:00": 50.0,
+            "2027-05-07 10:00": 60.0,
+        },
+    )
+    days = {
+        # More kept than the recorder counted.
+        "2027-05-04": {"dev-blue": {CALL: 45, VIDEO: 10}},
+        "2027-05-05": {"dev-blue": {VIDEO: 20}},
+        # Kept, but no screen time is known.
+        "2027-05-06": {"dev-blue": {CALL: 5}},
+        "2027-05-07": {"dev-green": {CALL: 4}},
+    }
+    always = {d: [CALL] for d in ("2027-05-04", "2027-05-06", "2027-05-07")}
+    _keep(family, "alex", days, always)
+    client = await connect(users.robin)
+
+    week = (await _stats(client, period="week", offset=-1))["result"]["children"][0]
+
+    assert week["minutes"] == [None, 30, 20, None, 10, None, None]
+    assert week["always_allowed"] == [None, 30, 0, None, 4, None, None]
+
+    year = (await _stats(client, period="year", offset=0))["result"]["children"][0]
+
+    # May: the mean of 30, 0 and 4 over the three known days.
+    assert year["minutes"][-1] == 20
+    assert year["always_allowed"] == [None] * 11 + [11]
+
+    day = (await _stats(client, period="day", offset=-6))["result"]["children"][0]
+    assert day["minutes"][10] == 30
+    assert day["always_allowed"] == [None] * 24
+
+    # A known day without kept apps: the month is not split.
+    del days["2027-05-07"]
+    year = (await _stats(client, period="year", offset=0))["result"]["children"][0]
+    assert year["always_allowed"][-1] is None
+
+
+def _bookings(family: MockConfigEntry, users: Users) -> None:
+    """Alex's account from the 4th on; it is Monday the 10th."""
+    ledger = _clear_bookings(family, "alex")
+    robin, kim = users.robin.id, users.kim.id
+    ledger.book("alex", 3, "daily", now=_at("2027-05-04 00:00"))
+    ledger.book("alex", 4, "given", now=_at("2027-05-05 09:00"), user=robin)
+    ledger.book("alex", -2, "tablet", now=_at("2027-05-05 10:00"), user=kim, value=5)
+    # The Nux is worth 10 minutes now.
+    ledger.book("alex", -1, "tablet", now=_at("2027-05-06 10:00"), user=kim, value=10)
+    ledger.book("alex", -1, "taken", now=_at("2027-05-06 18:00"), user=robin)
+    ledger.book(
+        "alex", -1, "pocket_money", now=_at("2027-05-07 23:30"), user=kim, value=0.5
+    )
+    ledger.book("alex", 2, "given", now=_at("2027-05-10 08:00"), user=robin)
+
+
+async def test_the_nuces_of_a_week_back(
+    hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    _bookings(family, users)
+
+    answer = await _stats(await connect(users.robin), period="week", offset=-1)
+
+    # Nothing before Monday the 3rd: no step back.
+    assert answer["result"]["back"] is False
+    nuces = answer["result"]["children"][0]["nuces"]
+    assert nuces == {
+        "received": 7,
+        "taken": 1,
+        "tablet": 3,
+        "pocket_money": 1,
+        # 2 of 5 minutes and 1 of 10.
+        "minutes_released": 20,
+        # 4 now, less the 2 given on the 10th.
+        "balance": 2,
+        # The 3rd is before the first booking.
+        "in": [None, 3, 4, 0, 0, 0, 0],
+        "out": [None, 0, 2, 1, 1, 0, 0],
+        "stand": [None, 3, 5, 3, 2, 2, 2],
+    }
+
+
+async def test_the_nuces_of_this_week_a_day_and_a_year(
+    hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    _bookings(family, users)
+    client = await connect(users.robin)
+
+    week = await _stats(client, period="week", offset=0)
+
+    assert week["result"]["back"] is True
+    nuces = week["result"]["children"][0]["nuces"]
+    assert nuces["balance"] == 4
+    assert nuces["in"] == [2] + [None] * 6
+    assert nuces["out"] == [0] + [None] * 6
+    assert nuces["stand"] == [4] + [None] * 6
+
+    day = await _stats(client, period="day", offset=-4)
+
+    nuces = day["result"]["children"][0]["nuces"]
+    assert (nuces["received"], nuces["tablet"], nuces["balance"]) == (0, 1, 3)
+    assert nuces["minutes_released"] == 10
+    assert (nuces["in"], nuces["out"], nuces["stand"]) == ([], [], [])
+
+    before = await _stats(client, period="day", offset=-7)
+    assert before["result"]["children"][0]["nuces"]["balance"] is None
+
+    year = await _stats(client, period="year", offset=0)
+
+    nuces = year["result"]["children"][0]["nuces"]
+    assert nuces["in"] == [None] * 11 + [9]
+    assert nuces["out"] == [None] * 11 + [4]
+    assert nuces["stand"] == [None] * 11 + [4]
+    assert nuces["received"] == 9
+
+
+async def test_the_balance_of_today_without_bookings(
+    hass: HomeAssistant, users: Users, family, connect
+) -> None:
+    _clear_bookings(family, "sam")
+
+    answer = await _stats(
+        await connect(users.robin), period="week", offset=0, child="sam"
+    )
+
+    nuces = answer["result"]["children"][0]["nuces"]
+    assert nuces["balance"] == 0
+    assert nuces["in"] == [0] + [None] * 6
+    assert nuces["stand"] == [0] + [None] * 6
+
+
+async def test_a_child_sees_only_its_own_apps_and_nothing_is_logged(
+    hass: HomeAssistant, users: Users, family, connect, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    _keep(family, "alex", {"2027-05-10": {"dev-blue": {VIDEO: 30}}})
+    _keep(family, "sam", {"2027-05-10": {"dev-red": {GAME: 10}}})
+    client = await connect(users.sam)
+
+    answer = await _stats(client, period="day", offset=0)
+
+    assert [c["child"] for c in answer["result"]["children"]] == ["sam"]
+    assert answer["result"]["children"][0]["apps"][0]["name"] == "Game"
+    assert "Video" not in repr(answer)
+    refused = await _stats(client, period="day", offset=0, child="alex")
+    assert refused["error"]["code"] == "not_found"
+
+    robin = await _stats(await connect(users.robin), period="day", offset=0)
+    assert [c["apps"][0]["name"] for c in robin["result"]["children"][:2]] == [
+        "Video",
+        "Game",
+    ]
+    # Home Assistant's own websocket debug log carries every answer; Lares
+    # logs none of it.
+    ours = [
+        r.getMessage() for r in caplog.records if r.name.startswith("custom_components")
+    ]
+    for name in (*NAMES.values(), *NAMES):
+        assert not any(name in message for message in ours)
