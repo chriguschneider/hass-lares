@@ -24,6 +24,7 @@ from custom_components.lares.const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
     CONF_USER_ID,
+    CONF_WAITING,
     DOMAIN,
     SUBENTRY_CHILD,
 )
@@ -43,9 +44,18 @@ def _child(child_id: str, name: str, nuces: int = 6) -> ConfigSubentryData:
     )
 
 
+def _seed(hass_storage: dict[str, Any], accounts: dict[str, Any]) -> None:
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"version": STORAGE_VERSION, "accounts": accounts, "bookings": []},
+    }
+
+
 @pytest.fixture
-async def family_entry(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
-    """Robin is a parent; Alex gets 6 Nuces a day, Sam 4. Not set up yet."""
+async def fresh_entry(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    """Robin is a parent; Alex gets 6 Nuces a day, Sam 4. No accounts yet."""
     await hass.config.async_set_time_zone(TZ)
     freezer.move_to("2027-01-05 12:00:00+01:00")
     entry = MockConfigEntry(
@@ -56,6 +66,20 @@ async def family_entry(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     )
     entry.add_to_hass(hass)
     return entry
+
+
+@pytest.fixture
+async def family_entry(fresh_entry: MockConfigEntry, hass_storage):
+    """The same family with accounts that exist already, at 0 and credited up
+    to today: what most tests start from."""
+    _seed(
+        hass_storage,
+        {
+            "alex": {"balance": 0, "last_daily": "2027-01-05"},
+            "sam": {"balance": 0, "last_daily": "2027-01-05"},
+        },
+    )
+    return fresh_entry
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -78,17 +102,113 @@ async def test_only_sensors(hass: HomeAssistant) -> None:
     assert PLATFORMS == [Platform.SENSOR]
 
 
-async def test_new_accounts_start_at_zero(
-    hass: HomeAssistant, family_entry: MockConfigEntry, hass_storage
+async def test_new_accounts_start_with_the_first_nuces(
+    hass: HomeAssistant, fresh_entry: MockConfigEntry, hass_storage
 ) -> None:
-    await _setup(hass, family_entry)
+    await _setup(hass, fresh_entry)
 
     stored = _stored(hass_storage)
     assert stored["accounts"] == {
-        "alex": {"balance": 0, "last_daily": "2027-01-05"},
-        "sam": {"balance": 0, "last_daily": "2027-01-05"},
+        "alex": {"balance": 6, "last_daily": "2027-01-05"},
+        "sam": {"balance": 4, "last_daily": "2027-01-05"},
     }
+    # One booking a child, with the usual ID of the day.
+    assert sorted(b["id"] for b in stored["bookings"]) == [
+        "daily:alex:2027-01-05",
+        "daily:sam:2027-01-05",
+    ]
+    assert {b["kind"] for b in stored["bookings"]} == {"daily"}
+
+
+async def test_first_nuces_once_a_day_even_after_a_restart(
+    hass: HomeAssistant,
+    fresh_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    # 23:59: the first Nuces of the 5th, and a restart credits nothing more.
+    freezer.move_to("2027-01-05 23:59:00+01:00")
+    await _setup(hass, fresh_entry)
+    assert fresh_entry.runtime_data.ledger.balance("alex") == 6
+    assert await hass.config_entries.async_reload(fresh_entry.entry_id)
+    await hass.async_block_till_done()
+    assert fresh_entry.runtime_data.ledger.balance("alex") == 6
+
+    # 00:01: the next day, one more, never two.
+    freezer.move_to("2027-01-06 00:01:00+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert fresh_entry.runtime_data.ledger.balance("alex") == 12
+
+
+async def test_no_first_booking_without_daily_nuces(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage
+) -> None:
+    await hass.config.async_set_time_zone(TZ)
+    freezer.move_to("2027-01-05 12:00:00+01:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: ["robin-id"]},
+        subentries_data=[_child("alex", "Alex", 0)],
+    )
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+
+    stored = _stored(hass_storage)
+    assert stored["accounts"] == {"alex": {"balance": 0, "last_daily": "2027-01-05"}}
     assert stored["bookings"] == []
+
+
+async def test_waiting_child_has_nothing_until_it_starts(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage,
+) -> None:
+    await hass.config.async_set_time_zone(TZ)
+    freezer.move_to("2027-01-05 12:00:00+01:00")
+    mia = ConfigSubentryData(
+        data={CONF_USER_ID: None, CONF_NUCES_PER_DAY: 5, CONF_WAITING: True},
+        subentry_id="mia",
+        subentry_type=SUBENTRY_CHILD,
+        title="Mia",
+        unique_id=None,
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: ["robin-id"]},
+        subentries_data=[_child("alex", "Alex", 6), mia],
+    )
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+
+    # Two midnights and a restart.
+    await _midnight(hass, freezer, "2027-01-06")
+    await _midnight(hass, freezer, "2027-01-07")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert set(_stored(hass_storage)["accounts"]) == {"alex"}
+    assert {b["child"] for b in _stored(hass_storage)["bookings"]} == {"alex"}
+    assert _balance_entity(hass, "mia") is None
+    assert "mia" not in entry.runtime_data.family.children
+    assert "mia" in entry.runtime_data.family.waiting
+    assert (
+        dr.async_get(hass).async_get_device_by_identifier(
+            (DOMAIN, "mia"), entry.entry_id
+        )
+        is None
+    )
+
+    # Finished on the third day: the Nuces of that day only, then one a day.
+    freezer.move_to("2027-01-07 12:00:00+01:00")
+    subentry = entry.subentries["mia"]
+    data = {k: v for k, v in subentry.data.items() if k != CONF_WAITING}
+    hass.config_entries.async_update_subentry(entry, subentry, data=data)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.ledger.balance("mia") == 5
+    await _midnight(hass, freezer, "2027-01-08")
+    assert entry.runtime_data.ledger.balance("mia") == 10
 
 
 async def test_booking_is_on_disk_before_the_answer(

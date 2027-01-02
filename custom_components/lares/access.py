@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -18,9 +18,13 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_SETUP_DONE,
+    CONF_SETUP_STEP,
     CONF_TABLET,
     CONF_USER_ID,
+    CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
+    SETUP_STEPS,
     SUBENTRY_CHILD,
 )
 from .tablets import get_adapter
@@ -56,11 +60,20 @@ class Family:
 
     parents: frozenset[str]
     children: Mapping[str, Child]
+    # Children that wait for the end of the setup (#85): no account, in no view
+    # and no command except the setup.
+    waiting: Mapping[str, Child] = field(default_factory=dict)
+    setup_done: bool = True
+    setup_step: int = 1
 
     @classmethod
     def from_entry(cls, entry: ConfigEntry) -> Family:
-        children = {
-            subentry_id: Child(
+        children: dict[str, Child] = {}
+        waiting: dict[str, Child] = {}
+        for subentry_id, subentry in entry.subentries.items():
+            if subentry.subentry_type != SUBENTRY_CHILD:
+                continue
+            child = Child(
                 child_id=subentry_id,
                 name=subentry.title,
                 user_id=subentry.data.get(CONF_USER_ID) or None,
@@ -72,12 +85,25 @@ class Family:
                     color if is_color(color := subentry.data.get(CONF_COLOR)) else None
                 ),
             )
-            for subentry_id, subentry in entry.subentries.items()
-            if subentry.subentry_type == SUBENTRY_CHILD
-        }
+            if subentry.data.get(CONF_WAITING) is True:
+                waiting[subentry_id] = child
+            else:
+                children[subentry_id] = child
+        done = entry.options.get(CONF_SETUP_DONE, True)
+        step = entry.options.get(CONF_SETUP_STEP, 1)
         return cls(
             parents=frozenset(entry.options.get(CONF_PARENTS, ())),
             children=children,
+            waiting=waiting,
+            # Unknown stored values fall back to done and step 1.
+            setup_done=done if isinstance(done, bool) else True,
+            setup_step=(
+                step
+                if isinstance(step, int)
+                and not isinstance(step, bool)
+                and 1 <= step <= SETUP_STEPS
+                else 1
+            ),
         )
 
     def is_parent(self, user_id: str | None) -> bool:
@@ -89,6 +115,16 @@ class Family:
         if user_id is None:
             return None
         for child in self.children.values():
+            if child.user_id == user_id:
+                return child
+        return None
+
+    def assigned(self, user_id: str | None) -> Child | None:
+        """The child this user is assigned to, waiting or not: a user is taken
+        from the day it is chosen, but only a started child gives access."""
+        if user_id is None:
+            return None
+        for child in (*self.children.values(), *self.waiting.values()):
             if child.user_id == user_id:
                 return child
         return None
@@ -128,8 +164,11 @@ class Family:
         """For a new child: the lowest colour no child shows; when all are
         shown, the number of children modulo 10. Duplicates are allowed."""
         shown = {self.shown_color(child_id) for child_id in self.children}
+        shown |= {
+            child.color for child in self.waiting.values() if child.color is not None
+        }
         free = [color for color in range(COLORS) if color not in shown]
-        return free[0] if free else len(self.children) % COLORS
+        return free[0] if free else (len(self.children) + len(self.waiting)) % COLORS
 
 
 async def async_access(hass: HomeAssistant, family: Family, user_id: str | None) -> str:
@@ -176,7 +215,11 @@ async def async_check_child(
     stored for this child already may stay, also while it cannot be chosen
     (the integration behind the tablet is away, the user switched off).
     """
-    stored = family.children.get(child_id) if child_id is not None else None
+    stored = (
+        family.children.get(child_id) or family.waiting.get(child_id)
+        if child_id is not None
+        else None
+    )
     if not name.strip():
         return CONF_NAME, "no_name"
     if (
@@ -191,7 +234,7 @@ async def async_check_child(
             return CONF_USER_ID, "unknown_user"
         if family.is_parent(user_id):
             return CONF_USER_ID, "child_is_parent"
-        owner = family.child_of(user_id)
+        owner = family.assigned(user_id)
         if owner is not None and owner.child_id != child_id:
             return CONF_USER_ID, "user_taken"
     if tablet is not None:
@@ -202,7 +245,7 @@ async def async_check_child(
             return CONF_TABLET, "unknown_tablet"
         if any(
             other.tablet == tablet and other.child_id != child_id
-            for other in family.children.values()
+            for other in (*family.children.values(), *family.waiting.values())
         ):
             return CONF_TABLET, "tablet_taken"
     return None

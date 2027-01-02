@@ -11,6 +11,12 @@ release notes.
 
 ### Changed
 
+- A new child has its first Nuces at once: the daily Nuces of the day it is
+  added or starts are booked right away, and the next ones at midnight, also
+  for children added in the dialog. Accounts that exist are not touched. Behind
+  the scenes a child can now wait until the setup is finished (no account, no
+  sensor, in no view), and the page's setup remembers where its steps stand.
+  Requires restart.
 - Setup shows what belongs to whom: the boxes *Family* (parents, and a row per
   child with its tablet), *Connections* (Family Link, or that Lares works
   without it) and *This page*. Parents are chosen on the new page

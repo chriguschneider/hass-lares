@@ -132,6 +132,7 @@ async def test_a_parent_sees_everything_and_the_parents(
         "rules": RULES,
         "parents": ["Kim", "Robin"],
         "connection_problem": False,
+        "setup": {"done": True, "step": 1, "waiting": 0},
     }
     _assert_no_user_id(hass, answer)
 

@@ -12,7 +12,10 @@ from .access import Family
 from .actions import async_setup_actions
 from .const import (
     CONF_PARENTS,
+    CONF_SETUP_DONE,
+    CONF_SETUP_STEP,
     CONF_SHOW_PAGE,
+    CONF_WAITING,
     DEFAULT_SHOW_PAGE,
     RULE_OPTIONS,
 )
@@ -58,6 +61,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     entry.runtime_data = store
 
     setup = _setup_key(entry)
+    # Several changes at once (finishing the setup) start one listener task
+    # each; only the first may reload.
+    reloading = False
 
     async def _async_update_listener(
         hass: HomeAssistant, entry: LaresConfigEntry
@@ -65,11 +71,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
         # The rules, the parents and what a child has change on the page, and
         # an open page must not lose its view for that: they are taken in place.
         # Anything else reloads the entry, so changed options take effect.
+        nonlocal reloading
         if _setup_key(entry) == setup:
             entry.runtime_data.async_set_rules(
                 Family.from_entry(entry), Rules.from_entry(entry)
             )
             return
+        if reloading:
+            return
+        reloading = True
         await hass.config_entries.async_reload(entry.entry_id)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -94,7 +104,8 @@ def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]
     options = {
         k: v
         for k, v in entry.options.items()
-        if k not in RULE_OPTIONS and k != CONF_PARENTS
+        if k not in RULE_OPTIONS
+        and k not in (CONF_PARENTS, CONF_SETUP_DONE, CONF_SETUP_STEP)
     }
     # Saving the dialog writes the default explicitly; that is no change.
     options.setdefault(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE)
@@ -104,5 +115,7 @@ def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]
     children = {
         subentry_id: (subentry.subentry_type, subentry.title)
         for subentry_id, subentry in entry.subentries.items()
+        # A waiting child has no device and no sensor, so it never reloads.
+        if not subentry.data.get(CONF_WAITING)
     }
     return options, children
