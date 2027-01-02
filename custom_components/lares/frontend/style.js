@@ -618,4 +618,33 @@ h3.sub {
   gap: var(--s2);
   margin-top: var(--s3);
 }
+
+/* Setup, step by step: the choice at the top, the marks, one box per step. */
+.setup > .ways {
+  margin-bottom: var(--s3);
+}
+.guide {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.guide .box > h2:focus,
+.guide .status:focus {
+  outline: none;
+}
+.guide .step .rows,
+.guide .end-of-steps .rows {
+  min-width: 0;
+}
+.guide .end-of-steps {
+  display: grid;
+  gap: var(--s3);
+}
+.guide .row.problem .small {
+  color: var(--error-color);
+  font-weight: 600;
+}
+.guide .step-of {
+  text-align: center;
+}
 `;

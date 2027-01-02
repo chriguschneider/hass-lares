@@ -1,0 +1,501 @@
+// Setup step by step and the first time (#91): where the addresses lead, what
+// each step sends, and the box of the first time, in Node.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { firstTimeModel, storedStep } from '../custom_components/lares/frontend/first-time.js';
+import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
+import { SetupView, resolveSetupPath } from '../custom_components/lares/frontend/page-setup.js';
+import { TodayView } from '../custom_components/lares/frontend/page-today.js';
+import { DONE, doneRows, marksModel, parseStep } from '../custom_components/lares/frontend/setup-steps.js';
+import { STYLE } from '../custom_components/lares/frontend/style.js';
+import { TEXTS } from '../custom_components/lares/frontend/texts.js';
+import { FakeElement, fakeDocument, shown } from './fake-dom.js';
+
+const en = TEXTS.en;
+const de = TEXTS.de;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const USERS = [
+  { id: 'id-kim', name: 'Kim', role: 'parent', child: null, you: false },
+  { id: 'id-robin', name: 'Robin', role: 'parent', child: null, you: true },
+  { id: 'id-alex', name: 'Alex', role: null, child: null, you: false },
+  { id: 'id-sam', name: 'Sam', role: null, child: null, you: false },
+  { id: 'id-mia', name: 'Mia', role: null, child: null, you: false },
+];
+const TABLETS = [
+  { id: 't1', name: 'Tablet A', child: null },
+  { id: 't2', name: 'Tablet B', child: null },
+];
+const VIEW = (setup = { done: false, step: 1, waiting: 0 }, extra = {}) => ({
+  access: 'parent',
+  parent: true,
+  children: [],
+  nux: { minutes: 5, money: 0.25, currency: 'CHF' },
+  rules: { tablet: true, pocket_money: true, tablet_limit: null },
+  setup,
+  ...extra,
+});
+const DATA = (children = [], connection = { available: true, tablets: 2, last_value: null, problem: false }) => ({
+  parents: ['Kim', 'Robin'],
+  children,
+  admin: true,
+  connection,
+});
+
+describe('steps: the addresses', () => {
+  it('knows the four steps, the end, and the overview by name', () => {
+    expect(resolveSetupPath('/setup/start/2')).toMatchObject({ page: 'start', params: { step: '2' }, canonical: ['start', '2'] });
+    expect(resolveSetupPath('/setup/start/done')).toMatchObject({ page: 'start', params: { step: 'done' } });
+    expect(resolveSetupPath('/setup/overview')).toMatchObject({ page: 'overview', canonical: ['overview'] });
+    // Anything else is no page: the bare address, which decides by itself.
+    expect(resolveSetupPath('/setup/start/5')).toMatchObject({ page: 'overview', canonical: [] });
+    expect(resolveSetupPath('/setup/start/0').page).toBe('overview');
+    expect(resolveSetupPath('/setup/start').page).toBe('overview');
+    expect(parseStep('3')).toBe(3);
+    expect(parseStep('done')).toBe(DONE);
+    expect(parseStep('7')).toBeNull();
+  });
+
+  it('stores the step only while the setup is not done', () => {
+    expect(storedStep(VIEW({ done: false, step: 3, waiting: 1 }))).toBe(3);
+    expect(storedStep(VIEW({ done: true, step: 3, waiting: 0 }))).toBe(1);
+    expect(storedStep(VIEW(undefined, { setup: undefined }))).toBe(1);
+    expect(storedStep(VIEW({ done: false, step: 9, waiting: 0 }))).toBe(4);
+  });
+
+  it('marks done steps, the current one and the ones to come', () => {
+    expect(marksModel(2, en).map((m) => m.state)).toEqual(['done', 'current', 'todo', 'todo']);
+    expect(marksModel(DONE, en).map((m) => m.state)).toEqual(['done', 'done', 'done', 'done']);
+    expect(marksModel(1, de).map((m) => m.name)).toEqual(['Eltern', 'Kinder', 'Geräte', 'Regeln']);
+  });
+});
+
+describe('the first time: the box', () => {
+  it('is for a parent without any child, waiting ones included', () => {
+    const first = firstTimeModel(VIEW(), en, '/lares');
+    expect(first).toMatchObject({
+      title: 'Lares does not know your family yet',
+      text: 'Four steps. You can stop at any time and go on later.',
+      action: { text: 'Step by step', path: '/lares/setup/start/1' },
+      second: { text: 'Do it myself', send: { type: 'lares/setup/finish' }, then: { path: '/lares/setup/overview' } },
+    });
+    const german = firstTimeModel(VIEW(), de, '/lares');
+    expect(german.title).toBe('Lares kennt deine Familie noch nicht');
+    expect(german.action.text).toBe('Schritt für Schritt');
+    expect(german.second.text).toBe('Selber einrichten');
+  });
+
+  it('with waiting children says the setup is not finished, and only goes on', () => {
+    const waiting = firstTimeModel(VIEW({ done: false, step: 3, waiting: 2 }), en, '/lares');
+    expect(waiting.title).toBe('The setup is not finished yet');
+    expect(waiting.action).toEqual({ text: 'Go on', path: '/lares/setup/start/3' });
+    expect(waiting.second).toBeUndefined();
+    expect(firstTimeModel(VIEW({ done: false, step: 3, waiting: 2 }), de, '/lares').action.text).toBe('Weitermachen');
+  });
+
+  it('is never there with a child, for a child, for anybody else, or for access setup', () => {
+    expect(firstTimeModel(VIEW(undefined, { children: [{ id: 'a', name: 'Alex' }] }), en, '/lares')).toBeNull();
+    expect(firstTimeModel({ access: 'child', parent: false, children: [] }, en, '/lares')).toBeNull();
+    expect(firstTimeModel({ access: 'none', parent: false, children: [] }, en, '/lares')).toBeNull();
+    expect(firstTimeModel({ access: 'setup', parent: false, children: [], admin: true }, en, '/lares')).toBeNull();
+    expect(firstTimeModel(null, en, '/lares')).toBeNull();
+    expect(firstTimeModel(undefined, en, '/lares')).toBeNull();
+  });
+
+  it('is in the right place in an installation that is set up: only without a child', () => {
+    expect(firstTimeModel(VIEW({ done: true, step: 1, waiting: 0 }), en, '/lares').action.path).toBe('/lares/setup/start/1');
+    expect(
+      firstTimeModel(VIEW({ done: true, step: 1, waiting: 0 }, { children: [{ id: 'a', name: 'Alex' }] }), en, '/lares'),
+    ).toBeNull();
+  });
+});
+
+describe('the first time and the steps in the page', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const all = (el) => [...shown(el)];
+  const words = (el) => all(el).map((c) => c.textContent).filter(Boolean);
+  const button = (el, text) => all(el).find((c) => c.tagName === 'BUTTON' && c.textContent === text);
+
+  it('shows the box on Today and on Activity, and Do it myself finishes then opens the overview', async () => {
+    for (const View of [TodayView, ActivityView]) {
+      const sent = [];
+      const led = [];
+      const view = new (View)(new FakeElement('div'), async (msg) => sent.push(msg) && {}, { navigate: (a) => led.push(a), icon: '/icon.svg' });
+      if (View === TodayView) view.update(VIEW(), en, 'en', { prefix: '/lares' });
+      else view.update(VIEW(), en, 'en', true, 1, '/lares');
+      const box = all(view.root).find((c) => c.className === 'empty box');
+      expect(box.hidden).toBe(false);
+      expect(words(box)).toEqual([
+        'Lares does not know your family yet',
+        'Four steps. You can stop at any time and go on later.',
+        'Step by step',
+        'Do it myself',
+      ]);
+      button(box, 'Step by step').click();
+      expect(led.at(-1)).toEqual({ text: 'Step by step', path: '/lares/setup/start/1' });
+      expect(sent.filter((m) => m.type === 'lares/setup/finish')).toEqual([]);
+      button(box, 'Do it myself').click();
+      await settle();
+      expect(sent.filter((m) => m.type === 'lares/setup/finish')).toEqual([{ type: 'lares/setup/finish' }]);
+      expect(led.at(-1)).toEqual({ path: '/lares/setup/overview' });
+    }
+  });
+
+  it('shows the box of a setup that is not finished, with Go on only', () => {
+    const today = new TodayView(new FakeElement('div'), async () => ({}), { navigate: () => {}, icon: '/icon.svg' });
+    today.update(VIEW({ done: false, step: 2, waiting: 1 }), en, 'en', { prefix: '/lares' });
+    const box = all(today.root).find((c) => c.className === 'empty box');
+    expect(words(box)).toEqual(['The setup is not finished yet', 'Go on']);
+  });
+
+  it('shows no box with a child, and the old sentence for a child', () => {
+    const today = new TodayView(new FakeElement('div'), async () => ({}), { navigate: () => {}, icon: '/icon.svg' });
+    today.update({ access: 'child', parent: false, children: [] }, en, 'en', { prefix: '/lares' });
+    const box = all(today.root).find((c) => c.className === 'empty box');
+    expect(words(box)).toEqual([en.today.noChildren, en.today.openSettings]);
+  });
+
+  // -- the steps -------------------------------------------------------------
+
+  const mount = async ({ view = VIEW(), path = '/setup/start/1', users = USERS, tablets = TABLETS, data = DATA(), fail = null, texts = en } = {}) => {
+    const sent = [];
+    const led = [];
+    let current = data;
+    let currentUsers = users;
+    const callWS = async (msg) => {
+      sent.push(msg);
+      if (fail?.(msg)) throw { error: { code: 'user_taken' } };
+      if (msg.type === 'lares/setup') return current;
+      if (msg.type === 'lares/setup/users') return { users: currentUsers };
+      if (msg.type === 'lares/setup/tablets') return { tablets };
+      if (msg.type === 'lares/setup/child/add') {
+        const id = `c-${msg.user_id}`;
+        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: true, nuces_per_day: 6, tablet: null, color: 0 }] };
+        currentUsers = currentUsers.map((u) => (u.id === msg.user_id ? { ...u, role: 'child', child: id } : u));
+        return { child: id };
+      }
+      if (msg.type === 'lares/setup/child/remove') {
+        current = { ...current, children: current.children.filter((c) => c.id !== msg.child) };
+        currentUsers = currentUsers.map((u) => (u.child === msg.child ? { ...u, role: null, child: null } : u));
+        return {};
+      }
+      if (msg.type === 'lares/setup/finish') return { children: current.children.filter((c) => c.waiting).map((c) => c.id) };
+      return {};
+    };
+    const setup = new SetupView(new FakeElement('div'), callWS, { navigate: (action) => led.push(action), icon: '/icon.svg' });
+    const route = { prefix: '/lares', path };
+    const open = (nextView = view, nextPath = path) => setup.update(nextView, texts, 'en', true, { prefix: '/lares', path: nextPath });
+    open();
+    await settle();
+    return { setup, sent, led, open, steps: setup._steps, route };
+  };
+  const commands = (sent) => sent.map((m) => m.type).filter((t) => !['lares/setup', 'lares/setup/users', 'lares/setup/tablets'].includes(t));
+
+  it('opens the steps at the stored step while the setup is not done, and the overview afterwards', async () => {
+    const { led } = await mount({ view: VIEW({ done: false, step: 3, waiting: 1 }), path: '/setup' });
+    expect(led).toContainEqual({ path: '/lares/setup/start/3', replace: true });
+    const done = await mount({ view: VIEW({ done: true, step: 3, waiting: 0 }, { children: [{ id: 'a', name: 'Alex', color: 0, balance: 0 }] }), path: '/setup', data: DATA([{ id: 'a', name: 'Alex' }]) });
+    expect(done.led).toEqual([]);
+    expect(done.setup._page).toBe('overview');
+    // Asked for by name, the overview stays while the setup is not done.
+    const overview = await mount({ view: VIEW({ done: false, step: 3, waiting: 1 }), path: '/setup/overview', data: DATA([{ id: 'a', name: 'Alex' }]) });
+    expect(overview.led).toEqual([]);
+    expect(overview.setup._page).toBe('overview');
+  });
+
+  it('follows the address: a reload in the middle, and the back button', async () => {
+    const { setup, steps, open } = await mount({ path: '/setup/start/3', view: VIEW({ done: false, step: 3, waiting: 0 }) });
+    expect(steps._step).toBe(3);
+    open(VIEW({ done: false, step: 3, waiting: 0 }), '/setup/start/2');
+    await settle();
+    expect(steps._step).toBe(2);
+    expect(setup._page).toBe('start');
+  });
+
+  it('has a choice at the top: Overview or Step by step, as a radio group', async () => {
+    const { setup, led } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    expect(setup._ways.hidden).toBe(false);
+    expect(setup._choice.getAttribute('role')).toBe('radiogroup');
+    expect(setup._overviewWay.textContent).toBe('Overview');
+    expect(setup._stepsWay.textContent).toBe('Step by step');
+    expect(setup._stepsWay.getAttribute('aria-checked')).toBe('true');
+    expect(setup._overviewWay.getAttribute('aria-checked')).toBe('false');
+    setup._overviewWay.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/overview' });
+    setup._stepsWay.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/overview' });
+  });
+
+  it('marks the steps, says where it stands, and puts the focus on the question', async () => {
+    const { steps, open } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    const marks = steps._marks.children;
+    expect(steps._marks.getAttribute('aria-label')).toBe('Steps');
+    expect(marks.map((li) => li.getAttribute('aria-current'))).toEqual([null, 'step', null, null]);
+    expect(marks[0].className).toBe('done');
+    expect(marks[0].children[0].tagName).toBe('BUTTON');
+    expect(marks[1].children[0].tagName).toBe('SPAN');
+    expect(marks.map((li) => li.children[0].children[1].textContent)).toEqual(['Parents', 'Children', 'Devices', 'Rules']);
+    expect(steps._of.textContent).toBe('Step 2 of 4');
+    expect(steps._title.textContent).toBe('Who are the children?');
+    expect(STYLE).toContain('.guide');
+    open(VIEW({ done: false, step: 3, waiting: 0 }), '/setup/start/3');
+    await settle();
+    expect(globalThis.document.activeElement).toBe(steps._title);
+    expect(steps._of.textContent).toBe('Step 3 of 4');
+  });
+
+  it('step 1 sends nothing before the button, then the parents and the next step', async () => {
+    const { sent, led, steps } = await mount();
+    expect(steps._parents._controlTitle.textContent).toBe('Who is in control?');
+    expect(steps._parents._sentence.textContent).toBe('Only they may book, lock and set up.');
+    expect(steps._saved.textContent).toBe(en.steps.savedAtOnce);
+    expect(commands(sent)).toEqual([]);
+    const use = [...shown(steps.root)].find((c) => c.textContent === 'Use Kim and Robin');
+    use.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/parents')).toEqual([{ type: 'lares/setup/parents', parents: ['id-kim', 'id-robin'] }]);
+    expect(sent.filter((m) => m.type === 'lares/setup/step')).toEqual([{ type: 'lares/setup/step', step: 2 }]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/2' });
+  });
+
+  it('step 2 adds a waiting child per user switched on, and again adds nobody twice', async () => {
+    const { sent, led, steps, open } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    const rows = [...shown(steps._body)].filter((c) => c.getAttribute('role') === 'switch');
+    expect(rows.map((s) => s.getAttribute('aria-label'))).toEqual(['Child: Alex', 'Child: Sam', 'Child: Mia']);
+    expect(rows.map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+    rows[0].click();
+    rows[1].click();
+    rows[2].click();
+    expect(steps._main.getAttribute('aria-disabled')).toBe('false');
+    const main = () => [...shown(steps._main)].map((c) => c.textContent).join('');
+    expect(main()).toBe('Use 3 children');
+    steps._main.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/child/add')).toEqual([
+      { type: 'lares/setup/child/add', name: 'Alex', user_id: 'id-alex', waiting: true },
+      { type: 'lares/setup/child/add', name: 'Sam', user_id: 'id-sam', waiting: true },
+      { type: 'lares/setup/child/add', name: 'Mia', user_id: 'id-mia', waiting: true },
+    ]);
+    expect(sent.filter((m) => m.type === 'lares/setup/step')).toEqual([{ type: 'lares/setup/step', step: 3 }]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/3' });
+    // Back to the step and through again: nobody is added twice.
+    open(VIEW({ done: false, step: 3, waiting: 3 }), '/setup/start/3');
+    await settle();
+    open(VIEW({ done: false, step: 3, waiting: 3 }), '/setup/start/2');
+    await settle();
+    steps._main.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/child/add')).toHaveLength(3);
+    expect(sent.filter((m) => m.type === 'lares/setup/child/remove')).toEqual([]);
+  });
+
+  it('step 2 with an active child, a waiting one, and one switched off again', async () => {
+    const data = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 },
+    ]);
+    const users = USERS.map((u) =>
+      u.id === 'id-alex' ? { ...u, role: 'child', child: 'c-alex' } : u.id === 'id-sam' ? { ...u, role: 'child', child: 'c-sam' } : u,
+    );
+    const { sent, steps } = await mount({ path: '/setup/start/2', users, data, view: VIEW({ done: false, step: 2, waiting: 1 }) });
+    const switches = [...shown(steps._body)].filter((c) => c.getAttribute('role') === 'switch');
+    expect(switches.map((s) => s.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false']);
+    // The active child cannot be switched off here.
+    switches[0].click();
+    expect(steps._selected.get('id-alex')).toBe(true);
+    const small = [...shown(steps._body)].map((c) => c.textContent);
+    expect(small).toContain('is a child already, change on the page of the child');
+    expect(small).toContain('waits until you finish');
+    // The waiting one can, and it is removed with the button.
+    const again = [...shown(steps._body)].filter((c) => c.getAttribute('role') === 'switch');
+    again[1].click();
+    steps._main.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/child/remove')).toEqual([{ type: 'lares/setup/child/remove', child: 'c-sam' }]);
+    expect(sent.filter((m) => m.type === 'lares/setup/child/add')).toEqual([]);
+  });
+
+  it('step 2 says at the row that something was refused, keeps the first child, and goes on when pressed again', async () => {
+    let refuse = true;
+    const { sent, led, steps } = await mount({
+      path: '/setup/start/2',
+      view: VIEW({ done: false, step: 2, waiting: 0 }),
+      fail: (msg) => refuse && msg.type === 'lares/setup/child/add' && msg.user_id === 'id-sam',
+    });
+    const switches = () => [...shown(steps._body)].filter((c) => c.getAttribute('role') === 'switch');
+    switches()[0].click();
+    switches()[1].click();
+    switches()[2].click();
+    steps._main.click();
+    await settle();
+    // The second of three failed: the first stays, the step stays.
+    expect(sent.filter((m) => m.type === 'lares/setup/child/add').map((m) => m.user_id)).toEqual(['id-alex', 'id-sam']);
+    expect(led).toEqual([]);
+    expect([...shown(steps._body)].map((c) => c.textContent)).toContain('This user belongs to another child already.');
+    expect(steps._main.dataset.busy).toBe('false');
+    refuse = false;
+    steps._main.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/child/add').map((m) => m.user_id)).toEqual(['id-alex', 'id-sam', 'id-sam', 'id-mia']);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/3' });
+  });
+
+  it('is busy while a button works', async () => {
+    const { steps } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    [...shown(steps._body)].find((c) => c.getAttribute('role') === 'switch').click();
+    steps._main.click();
+    expect(steps._main.dataset.busy).toBe('true');
+    expect(steps._main.getAttribute('aria-disabled')).toBe('true');
+    await settle();
+    expect(steps._main.dataset.busy).toBe('false');
+  });
+
+  it('shows names of users as text, never as markup', async () => {
+    const users = [...USERS, { id: 'id-x', name: '<b>Eve</b>', role: null, child: null, you: false }];
+    const { steps } = await mount({ path: '/setup/start/2', users, view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    const found = [...shown(steps._body)].find((c) => c.textContent === '<b>Eve</b>');
+    expect(found).toBeDefined();
+    expect(found.children).toEqual([]);
+  });
+
+  it('step 3 sends only what changed, and Back sends nothing', async () => {
+    const data = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: 't2', color: 1 },
+    ]);
+    const { sent, led, steps } = await mount({ path: '/setup/start/3', data, view: VIEW({ done: false, step: 3, waiting: 2 }) });
+    expect(steps._title.textContent).toBe('Which device belongs to whom?');
+    expect(steps._sentence.textContent).toBe('Read from Family Link.');
+    const selects = [...shown(steps._body)].filter((c) => c.tagName === 'SELECT');
+    expect(selects.map((s) => s.getAttribute('aria-label'))).toEqual(['Tablet of Alex', 'Tablet of Sam']);
+    // Sam's tablet is not offered to Alex twice.
+    expect(selects[0].children.map((o) => o.textContent)).toEqual(['None', 'Tablet A']);
+    steps._back.click();
+    expect(commands(sent)).toEqual([]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/2' });
+    selects[0].value = '1';
+    selects[0].listeners.change[0]();
+    steps._main.click();
+    await settle();
+    expect(commands(sent)).toEqual(['lares/setup/child/save', 'lares/setup/step']);
+    expect(sent.find((m) => m.type === 'lares/setup/child/save')).toEqual({ type: 'lares/setup/child/save', child: 'c-alex', tablet: 't1' });
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/4' });
+  });
+
+  it('step 3 without Family Link says Lares works without it, and without tablets that none was found', async () => {
+    const children = [{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 }];
+    const without = await mount({ path: '/setup/start/3', data: DATA(children, { available: false, tablets: 0, last_value: null, problem: false }), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
+    expect(words(without.steps._box)).toContain(en.steps.noFamilyLink);
+    expect([...shown(without.steps._body)].filter((c) => c.tagName === 'SELECT')).toEqual([]);
+    const none = await mount({ path: '/setup/start/3', data: DATA(children), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
+    expect(words(none.steps._box)).toContain(en.steps.noTablets);
+    none.steps._main.click();
+    await settle();
+    expect(commands(none.sent)).toEqual(['lares/setup/step']);
+  });
+
+  it('step 4 asks for the Nuces a day only while children wait, and finishes with its commands', async () => {
+    const waiting = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablet: null, color: 1 },
+    ]);
+    const { sent, led, steps } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 2 }) });
+    expect(steps._title.textContent).toBe('What applies to everybody?');
+    expect(steps._sentence.textContent).toBe('Nothing is credited before you finish.');
+    expect(words(steps._body)).toContain('Nuces a day');
+    steps._back.click();
+    expect(commands(sent)).toEqual([]);
+    steps._main.click();
+    await settle();
+    expect(commands(sent)).toEqual(['lares/rules', 'lares/setup/child/save', 'lares/setup/child/save', 'lares/setup/finish']);
+    expect(sent.find((m) => m.type === 'lares/rules')).toEqual({ type: 'lares/rules', minutes: 5, money: 0.25, tablet_limit: null });
+    expect(sent.filter((m) => m.type === 'lares/setup/child/save')).toEqual([
+      { type: 'lares/setup/child/save', child: 'c-alex', nuces_per_day: 6 },
+      { type: 'lares/setup/child/save', child: 'c-sam', nuces_per_day: 6 },
+    ]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/done' });
+  });
+
+  it('step 4 without waiting children has no Nuces a day and sends no child', async () => {
+    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 }]);
+    const { sent, steps } = await mount({ path: '/setup/start/4', data: started, view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] }) });
+    expect(words(steps._body)).not.toContain('Nuces a day');
+    steps._main.click();
+    await settle();
+    expect(commands(sent)).toEqual(['lares/rules', 'lares/setup/finish']);
+  });
+
+  it('step 4 says it at the row when refused, and stays', async () => {
+    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: null, color: 0 }]);
+    const { led, steps } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 1 }), fail: (m) => m.type === 'lares/rules' });
+    steps._main.click();
+    await settle();
+    expect(led).toEqual([]);
+    expect(steps._answer.textContent).toBe('This user belongs to another child already.');
+  });
+
+  it('the end says Lares is set up, with the real number, and what is set', async () => {
+    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: 't1', color: 0 }]);
+    const { steps, open, led, setup } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 1 }) });
+    steps._main.click();
+    await settle();
+    open(VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 6 }] }), '/setup/start/done');
+    await settle();
+    expect(steps._statusTitle.textContent).toBe('Lares is set up');
+    expect(steps._statusLine.textContent).toBe('Every child has its first 6 Nuces. The next ones come at midnight.');
+    expect(steps._of.hidden).toBe(true);
+    const rows = doneRows(waiting, VIEW(), en, 'en');
+    expect(rows.map((r) => r.name)).toEqual(['Parents', 'Children', 'Devices', 'Rules']);
+    expect(rows[0].value).toBe('Kim, Robin');
+    expect(rows[1].value).toBe('Alex');
+    expect(rows[2].value).toBe('Alex');
+    const changes = [...shown(steps._setRows)].filter((c) => c.textContent === 'Change');
+    expect(changes).toHaveLength(4);
+    changes[1].click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/start/2' });
+    const today = [...shown(steps._end)].find((c) => c.textContent === 'Go to Today');
+    today.click();
+    expect(led.at(-1)).toEqual({ tab: 'today' });
+    expect(setup._page).toBe('start');
+  });
+
+  it('leaves the sentence out when no child started or the number is 0', async () => {
+    const started = DATA([{ id: 'c-alex', name: 'Alex', waiting: false, nuces_per_day: 0, tablet: null, color: 0 }]);
+    const { steps, open } = await mount({ path: '/setup/start/4', data: started, view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] }) });
+    steps._main.click();
+    await settle();
+    open(VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c-alex', name: 'Alex', color: 0, balance: 0 }] }), '/setup/start/done');
+    await settle();
+    expect(steps._statusLine.hidden).toBe(true);
+  });
+
+  it('for access setup starts at step 1 whatever the address, and shows only that', async () => {
+    const view = { access: 'setup', parent: false, children: [], admin: true };
+    const { setup, steps, sent } = await mount({ view, path: '/setup/start/3', data: DATA() });
+    expect(setup._page).toBe('start');
+    expect(steps._step).toBe(1);
+    expect(setup._ways.hidden).toBe(true);
+    expect(sent.map((m) => m.type)).not.toContain('lares/setup');
+    expect(sent.map((m) => m.type)).toContain('lares/setup/users');
+  });
+
+  it('never shows the steps to a child or to anybody else', async () => {
+    const child = await mount({ view: { access: 'child', parent: false, children: [{ id: 'a', name: 'Alex' }] }, path: '/setup/start/2' });
+    expect(child.steps.root.hidden).toBe(true);
+    const none = await mount({ view: { access: 'none', parent: false, children: [] }, path: '/setup/start/2' });
+    expect(none.steps.root.hidden).toBe(true);
+    expect(none.sent).toEqual([]);
+  });
+
+  it('speaks German', async () => {
+    const { steps } = await mount({ path: '/setup/start/2', texts: de, view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    expect(steps._title.textContent).toBe('Wer sind die Kinder?');
+    expect(steps._of.textContent).toBe('Schritt 2 von 4');
+    expect(steps._marks.getAttribute('aria-label')).toBe('Schritte');
+  });
+});

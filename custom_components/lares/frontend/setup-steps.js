@@ -102,7 +102,7 @@ export class StepsPage {
     this._finished = null;
     this._requests = 0;
 
-    this.root = element('div', 'view setup-page steps-page');
+    this.root = element('div', 'view setup-page guide');
     this._marks = element('ol', 'steps');
     this._parents = new ParentsPage(this.root, callWS, options);
 
