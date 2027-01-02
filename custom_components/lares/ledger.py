@@ -24,7 +24,8 @@ KINDS_OUT = frozenset({KIND_TAKEN, KIND_TABLET, KIND_POCKET_MONEY})
 KINDS_SPEND = frozenset({KIND_TABLET, KIND_POCKET_MONEY})
 KINDS = KINDS_IN | KINDS_OUT
 
-KEEP_BOOKINGS = timedelta(days=400)
+# A year and the one before can be shown (ADR-0010).
+KEEP_BOOKINGS = timedelta(days=800)
 STORAGE_VERSION = 1
 
 
@@ -62,7 +63,7 @@ class Account:
 
 
 class Ledger:
-    """Accounts per child, and the bookings of the last 400 days."""
+    """Accounts per child, and the bookings of the last 800 days."""
 
     def __init__(self) -> None:
         self.accounts: dict[str, Account] = {}
@@ -228,7 +229,7 @@ class Ledger:
         )
 
     def prune(self, now: datetime) -> None:
-        """Drop bookings older than 400 days; balances stay as they are."""
+        """Drop bookings older than 800 days; balances stay as they are."""
         cutoff = _utc(now) - KEEP_BOOKINGS
         kept = [b for b in self.bookings if datetime.fromisoformat(b["time"]) >= cutoff]
         if len(kept) != len(self.bookings):

@@ -454,10 +454,25 @@ async def test_a_week_back_with_two_devices(
     assert mia == {
         "child": "mia",
         "minutes": [None] * 7,
+        "always_allowed": [None] * 7,
         "average": None,
         "before": None,
         "devices": [],
         "heat": [[None] * 24] * 7,
+        "apps": [],
+        "apps_since": None,
+        # Nothing is booked for her before today: last week is unknown.
+        "nuces": {
+            "received": 0,
+            "taken": 0,
+            "tablet": 0,
+            "pocket_money": 0,
+            "minutes_released": 0,
+            "balance": None,
+            "in": [None] * 7,
+            "out": [None] * 7,
+            "stand": [None] * 7,
+        },
     }
 
 

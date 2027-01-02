@@ -49,7 +49,7 @@ Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Somebody who is neither a parent nor
 a child (a wall tablet, or an administrator who is no parent) sees nothing of
 the family, only a note. Every change is a booking with the user who made it;
-nobody can edit or delete one, and after 400 days it is dropped while the
+nobody can edit or delete one, and after 800 days it is dropped while the
 balance stays. How it works, and why, is in the [decisions](docs/adr/).
 
 *Lares* is in the sidebar only for whom the page is. To have the entry anyway,
@@ -77,7 +77,8 @@ For every child with a tablet, Lares keeps how long each app was used per
 day and device: package, name and minutes, and which apps were always allowed
 that day, from every device of the child's Family Link account except one given
 to another child. It stays in Home Assistant (`.storage/lares.usage`), for 800
-days; it is never logged, and diagnostics only count it.
+days; it is never logged, and diagnostics only count it. The names of the apps
+go only to a parent and to the child itself.
 
 Removing a child deletes their account, bookings and app times, removing the
 integration deletes all of them.
