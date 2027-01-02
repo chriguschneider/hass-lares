@@ -9,22 +9,31 @@ release notes.
 
 ## [Unreleased]
 
-### Added
+## [v0.1.0-beta.4] — 2027-01-02
 
-- Statistics has a chip *All* for parents with two or more children, and `/lares/statistics` opens it. A tile per child leads to the child; the screen time of all children is drawn on one scale (a week side by side with a table of the values, the other periods a small chart per child, gaps hatched); one line per child shows the Nuces received, used for tablet time and pocket money, and saved; the five most used apps of all children say who used them. Requires restart.
+![The tab Statistics of Lares: screen time of all children side by side for a week, and what each of them did with their Nuces](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/statistics.png)
 
-### Changed
+**Statistics instead of a plain list.** See how long each child was on a device by day, week, month or year, with which apps and at what time, and what happened to their Nuces. *All* compares the children side by side. For families who like to try a beta: in HACS, open *Need a different version?* and pick it.
 
-- The tab *Activity* is now *Statistics*: per child the screen time, the devices and apps, the account of Nuces and the latest five bookings up to the end of the period. *Show all* opens every booking of the child by day, with who made it and *Load more*. The address names the child (`/lares/statistics/alex`), so a bookmark opens that child; an old bookmark of *Activity* leads to *Statistics*, and the chart on *Today* opens the statistics of its child. The week and the apps of today of *Activity* are in the statistics now; requires restart.
-- Statistics is laid out in two columns on a wide screen and reads more easily: every day of a week is named below its bar with its time, a day still to come is empty and only a past day without data is hatched, the grid *When on a device* shows the hours 6 to 22 (and others that were used) with a legend, devices and apps have a symbol and their bar, the account names the balance of each day and what was taken away, and the latest bookings say *today* and *yesterday*. The sentence of a day says that it compares with all of yesterday. Requires restart.
+**What you need to do:** restart Home Assistant after the download. Accounts, children and rules stay as they are. The screen time goes back as far as Home Assistant knows it. The apps go back to when you installed beta 3, plus the days Home Assistant still had then (usually ten); coming from an older version, about ten days before this update.
 
-### Fixed
+### Details
 
-- Statistics asks again after a booking, a change in the family or at midnight, at most every 5 seconds, and keeps what it shows meanwhile. *Day*, *Week*, *Month* and *Year* follow the language of the page, a child without a device reads *No device*, the keyboard focus is no longer lost after *Show all*, the way back, *Try again* and the last *Load more*, and a list of more than 200 bookings stays as long as it was. Requires restart.
+#### Added
 
-### Under the hood
+- Statistics of a child: the screen time with the average and how it compares with the time before, each device, the hours of the week, the apps, the account of Nuces and the last bookings. A day without data is hatched and does not count in the average.
+- *All*, for parents with two or more children: a tile per child, the screen time of all on one scale, Nuces received, spent and saved, and the five most used apps with who used them.
+- *Show all* lists every booking by day, with who made it.
+- The address names the child, so a bookmark opens their statistics. A child sees only their own.
 
-- The commands `lares/week` and `lares/apps` and the old `tablet` field of the page (`lares/family`, `lares/setup`, `lares/setup/child/add` and `save`) are gone (ADR-0009); the page has used `tablets` and `lares/statistics` for some time.
+#### Changed
+
+- *Statistics* takes the place of *Activity*. An old bookmark of *Activity* leads there, and so does the small chart on *Today*.
+- Bookings are now listed per child; there is no longer one list of all children together.
+
+#### Under the hood
+
+- The commands `lares/week` and `lares/apps` and the old `tablet` field of the page are gone. Actions and sensors stay as they are.
 
 ## [v0.1.0-beta.3] — 2027-01-02
 
@@ -172,7 +181,8 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.3...master
+[Unreleased]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.4...master
+[v0.1.0-beta.4]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/chriguschneider/hass-lares/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/chriguschneider/hass-lares/releases/tag/v0.1.0-beta.1
