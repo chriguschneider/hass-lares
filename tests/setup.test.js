@@ -12,6 +12,7 @@ import {
   setupPath,
 } from '../custom_components/lares/frontend/page-setup.js';
 import { CHILD_COLORS, SETTINGS_PATH, needsModel, todayModel, INITIAL_STATE as TODAY } from '../custom_components/lares/frontend/page-today.js';
+import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
 
@@ -375,11 +376,15 @@ describe('setup: the overview in the DOM', () => {
     const alex = rows.find((row) => row.children[0].textContent === 'A');
     alex.click();
     expect(led.at(-1)).toEqual({ path: '/lares/setup/child/alex' });
-    const add = all(view).find((el) => el.textContent === 'Add a child' && el.tagName === 'BUTTON');
+    const add = all(view).find((el) => el.tagName === 'BUTTON' && el.children.at(-1)?.textContent === 'Add a child');
     add.click();
+    // A plus in front, and as wide as its words (#102).
+    expect(add.children[0].children[0].getAttribute('d')).toBe(SYMBOLS.plus);
+    expect(add.parentNode.className).toBe('actions fit');
     expect(led.at(-1)).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
     const quiet = all(view).find((el) => el.className === 'button plain');
     expect(quiet.textContent).toBe(en.today.openSettings);
+    expect(quiet.parentNode.className).toBe('actions fit');
   });
 
   it('gives another parent the page of a child too, and says who adds one', async () => {

@@ -32,6 +32,7 @@ import {
   cardFacts,
   childColor,
   givesNoValues,
+  needsModel,
   letterOf,
   statusModel,
   clampNuces,
@@ -408,9 +409,13 @@ describe('style', () => {
     expect(STYLE).not.toMatch(/height:\s*100%/);
     expect(STYLE).not.toMatch(/\[hidden\]/);
     expect(STYLE).not.toMatch(/range|slider-thumb|slider-runnable-track/);
-    expect(STYLE).not.toMatch(/data-busy|data-tone|data-chosen/);
+    // design.js hides only a direct child symbol of a busy button; the one rule
+    // here hides the span.what that holds ours (#102).
+    const ownStyle = STYLE.replace(/\.button\[data-busy="true"\] > \.what\s*{[^}]*}/, '').replace(/\.needs \.row > \.button\s*{[^}]*}/, '');
+    expect(STYLE).toMatch(/\.button\[data-busy="true"\] > \.what\s*{\s*display:\s*none;/);
+    expect(ownStyle).not.toMatch(/data-busy|data-tone|data-chosen/);
     expect(STYLE).not.toMatch(/\.design\b/);
-    expect(STYLE).not.toMatch(/margin(-inline|-left|-right)?:[^;]*auto|justify-self:\s*center|--edge|--page-width/);
+    expect(ownStyle).not.toMatch(/margin(-inline|-left|-right)?:[^;]*auto|justify-self:\s*center|--edge|--page-width/);
     expect(STYLE.match(/\.content\s*{[^}]*}/)).toBeNull();
   });
 
@@ -499,7 +504,7 @@ describe('today: texts and numbers', () => {
     expect(formatMinutes(65, en)).toBe('1 h 5 min');
     expect(formatMinutes(0, en)).toBe('0 min');
     expect(formatMinutes(null, en)).toBe('unknown');
-    expect(formatMinutes(65, TEXTS.de)).toBe('1 Std. 5 Min.');
+    expect(formatMinutes(65, TEXTS.de)).toBe('1 h 5 min');
   });
 
   it('names every reason of the server in both languages', () => {
@@ -599,7 +604,7 @@ describe('today: without a tablet', () => {
   it('shows time left, until when, screen time and bedtime with a tablet', () => {
     const facts = cardFacts(alex(), en, 'en');
     expect(facts.map((f) => f.key)).toEqual(['balance', 'timeLeft', 'screenTime', 'bedtime']);
-    expect(facts[1].value).toMatch(/^25 min left, until \d\d:\d\d/);
+    expect(facts[1].value).toMatch(/^25 min left, until \d?\d:\d\d/);
     expect(facts[2].value).toBe('1 h 5 min');
     expect(facts[3].value).toBe('unknown');
     const stopped = cardFacts(alex({ tablet: { ...alex().tablet, time_left: 0, ends_at: null } }), en, 'en');
@@ -621,9 +626,9 @@ describe('today: without a tablet', () => {
     expect(timeLeftText(at({ time_left: null, ends_at: evening, length: 30 }), en, locale)).toBe('unknown');
     const de = TEXTS.de;
     expect(timeLeftText(at({ time_left: 20, ends_at: evening, length: 30 }), de, 'de')).toBe(
-      '20 von 30 Min., bis 17:30',
+      '20 von 30 min, bis 17:30',
     );
-    expect(timeLeftText(at({ time_left: 25, ends_at: null }), de, 'de')).toBe('Noch 25 Min. vom Tageslimit');
+    expect(timeLeftText(at({ time_left: 25, ends_at: null }), de, 'de')).toBe('Noch 25 min vom Tageslimit');
     expect(timeLeftText(at({ time_left: 0, ends_at: null }), de, 'de')).toBe('keine Zeit offen');
     expect(timeLeftText(at({ time_left: null }), de, 'de')).toBe('unbekannt');
   });
@@ -737,7 +742,7 @@ describe('today: the status field', () => {
     expect(runningText([sam, alex()], TEXTS.de, { ...locale, language: 'de' })).toBe(
       `2 Tablets sind an, das erste endet um ${formatClock(ENDS, { ...locale, language: 'de' })}.`,
     );
-    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], TEXTS.de, 'de')).toBe('Ein Tablet ist an und hat noch 20 Min. Zeit.');
+    expect(runningText([alex({ tablet: { ...alex().tablet, time_left: 20 } })], TEXTS.de, 'de')).toBe('Ein Tablet ist an und hat noch 20 min Zeit.');
     // Without the number it needs, only the count; never a made-up time.
     expect(runningText([alex({ tablet: { ...alex().tablet, time_left: null } })], en, locale)).toBe('One tablet is on.');
     const nowhen = (c) => ({ ...c, tablet: { ...c.tablet, ends_at: 'soon' } });
@@ -904,7 +909,7 @@ describe('today: the formats of the user', () => {
     expect(usesAmPm({ language: 'en-US', time_format: 'language' })).toBe(true);
     expect(usesAmPm('de')).toBe(false);
     expect(formatClock(evening, { language: 'en-US', time_format: '24' })).toBe('17:30');
-    expect(formatClock(evening, { language: 'de', time_format: '12' })).toMatch(/^05:30\s?(PM|nachm\.)$/);
+    expect(formatClock(evening, { language: 'de', time_format: '12' })).toMatch(/^5:30\s?(PM|nachm\.)$/);
     expect(formatClock(evening, 'de')).toBe('17:30');
     const card = todayModel(
       parentView([alex({ tablet: { ...alex().tablet, ends_at: evening } })]),
@@ -1411,7 +1416,7 @@ describe('today: the view in a page', () => {
     running.tablet = { ...running.tablet, time_left: 20, length: 30, ends_at: evening, bedtime: new Date(2027, 0, 1, 20, 30).toISOString(), screen_time_today: 70 };
     for (const [tx, lang, no, word, at] of [
       [en, { language: 'en', time_format: '24' }, 'no time open', 'locked', '20 of 30 min, until 17:30'],
-      [TEXTS.de, { language: 'de', time_format: '24' }, 'keine Zeit offen', 'gesperrt', '20 von 30 Min., bis 17:30'],
+      [TEXTS.de, { language: 'de', time_format: '24' }, 'keine Zeit offen', 'gesperrt', '20 von 30 min, bis 17:30'],
     ]) {
       const today = mount({ ...parentView([running, mia()]), nux: NUX }, { texts: tx, lang });
       const card = cardOf(today, 'Alex');
@@ -1435,7 +1440,7 @@ describe('today: the view in a page', () => {
       ]);
       // Facts: bedtime, then screen time, with the value as it is.
       const facts = card.children.at(-1);
-      expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['20:30', '1 h 10 min'.replace('h', lang.language === 'de' ? 'Std.' : 'h').replace('min', lang.language === 'de' ? 'Min.' : 'min')]);
+      expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['20:30', '1 h 10 min']);
       expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual([tx.today.bedtime, tx.today.screenTime]);
       // Pocket money: the currency is in the label, not on the button.
       const money = useOf(card, tx, 'usePocketMoney');
@@ -1869,7 +1874,7 @@ describe('today: the view in a page', () => {
     expect(STYLE).toMatch(/\.pair \.button\s*{[^}]*min-width:\s*0;/);
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
-    expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text']);
+    expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.setup .row .text']);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });
 
@@ -1923,7 +1928,7 @@ describe('today: the view in a page', () => {
   });
 
   it('says on a busy use button what is going on, in every language, and turns a round one', async () => {
-    expect(en.today.working).toEqual({ release: 'Releasing', pay_out: 'Paying out' });
+    expect(en.today.working).toEqual({ release: 'Releasing', pay_out: 'Paying' });
     for (const tx of Object.values(TEXTS)) {
       expect(Object.keys(tx.today.working).sort()).toEqual(['pay_out', 'release']);
       for (const text of Object.values(tx.today.working)) expect(text).toBeTruthy();
@@ -1963,7 +1968,7 @@ describe('today: the view in a page', () => {
     const money = buttonNamed(today, 'Pocket money: €0.25');
     money.click();
     buttonNamed(today, 'Pay out').click();
-    expect(words(money)).toBe('Paying out');
+    expect(words(money)).toBe('Paying');
   });
 
   it('reserves no room for the busy words (#62)', () => {
@@ -2119,5 +2124,71 @@ describe('today: the view in a page', () => {
     const today = mount(parentView([alex({ name: '<img src=x onerror=alert(1)>' })]));
     const texts = [...today.root.visible()].map((el) => el.textContent);
     expect(texts).toContain('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('browser faults (#102)', () => {
+  const sleeping = '2023-01-01T03:20:00';
+  const evening2 = '2023-01-01T17:30:00';
+
+  it('keeps Needs you readable: the row wraps, the text keeps 150 px, the button goes to the end', () => {
+    expect(STYLE).toMatch(/\.needs \.row\s*{\s*flex-wrap:\s*wrap;/);
+    expect(STYLE).toMatch(/\.needs \.row > \.text\s*{\s*flex:\s*1 1 150px;/);
+    expect(STYLE).toMatch(/\.needs \.row > \.button\s*{\s*margin-left:\s*auto;/);
+  });
+
+  it('hides the symbol of a busy button that stands in span.what, and lets a use wrap', () => {
+    expect(STYLE).toMatch(/\.button\[data-busy="true"\] > \.what\s*{\s*display:\s*none;/);
+    expect(STYLE).toMatch(/\.pair \.button\s*{[^}]*white-space:\s*normal;/);
+    expect(STYLE).not.toMatch(/\.pair \.button\s*{[^}]*white-space:\s*nowrap;/);
+  });
+
+  it('says the same size and colour in the second line of the status field, and lets names break in Setup', () => {
+    expect(STYLE).toMatch(/\.status \.small\s*{\s*font-size:\s*inherit;\s*color:\s*inherit;/);
+    expect(STYLE).toMatch(/\.setup \.row \.text\s*{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/);
+    expect(STYLE).toMatch(/\.actions\.fit \.button\s*{\s*flex:\s*0 1 auto;/);
+  });
+
+  it('writes English times as 3:20 PM and keeps two digits on a 24 hour clock', () => {
+    expect(formatClock(sleeping, { language: 'en', time_format: '12' })).toMatch(/^3:20\s?PM$|^3:20\s?AM$/);
+    expect(formatClock(sleeping, { language: 'en', time_format: '12' })).not.toMatch(/^03/);
+    expect(formatClock(evening2, { language: 'en', time_format: '12' })).toMatch(/^5:30\s?PM$/);
+    expect(formatClock(sleeping, { language: 'en', time_format: '24' })).toBe('03:20');
+  });
+
+  it('writes German units as h and min, in both languages alike', () => {
+    expect(formatMinutes(70, TEXTS.de)).toBe('1 h 10 min');
+    expect(formatMinutes(120, TEXTS.de)).toBe('2 h');
+    expect(formatMinutes(25, TEXTS.de)).toBe('25 min');
+    expect(formatMinutes(70, TEXTS.en)).toBe('1 h 10 min');
+    expect(JSON.stringify(TEXTS.de)).not.toMatch(/Std\.|Min\./);
+  });
+
+  it('shortens the note of Lock and the words of a busy use in both languages', () => {
+    expect(TEXTS.en.today.lockEndsTime).toBe('Lock ends the time. The Nuces stay booked.');
+    expect(TEXTS.de.today.lockEndsTime).toBe('Sperren beendet die Zeit. Die Nuces bleiben gebucht.');
+    expect(TEXTS.en.today.working).toEqual({ release: 'Releasing', pay_out: 'Paying' });
+    expect(TEXTS.de.today.working).toEqual({ release: 'Gebe frei', pay_out: 'Zahle aus' });
+  });
+
+  it('does not say that nothing was booked when the tablet refused, in both languages', () => {
+    for (const tx of Object.values(TEXTS)) {
+      const text = errorText('tablet_refused', tx);
+      expect(text).not.toMatch(/Nothing was booked|Nichts wurde gebucht/);
+      expect(text).toBeTruthy();
+    }
+    expect(errorText('tablet_refused', TEXTS.en)).toBe('The tablet did not accept it.');
+    expect(errorText('tablet_refused', TEXTS.de)).toBe('Das Tablet hat es nicht angenommen.');
+  });
+
+  it('marks the Family Link row of Needs you with an exclamation mark in a neutral circle, not a child', () => {
+    const [item] = needsModel([], TEXTS.en, true);
+    expect(item.id).toBe('connection');
+    expect(item.symbol).toBe('exclamation-thick');
+    expect(item.letter).toBeUndefined();
+    expect(item.color).toBeUndefined();
+    const [child] = needsModel([alex({ tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null } })], TEXTS.en, false);
+    expect(child.symbol).toBeUndefined();
+    expect(child.letter).toBe('A');
   });
 });
