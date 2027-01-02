@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
 
 # Tests put a fake adapter here; see ``get_adapter``.
 DATA_ADAPTER = "lares_tablet_adapter"
@@ -51,7 +51,8 @@ UNKNOWN = TabletReading()
 
 @dataclass(frozen=True)
 class App:
-    """An app used today. Never stored, never logged (ADR-0002)."""
+    """An app used today, as the page shows it. Never logged (ADR-0002); only
+    ``usage.py`` keeps app times, from ``UsedApp`` (ADR-0010)."""
 
     name: str
     minutes: int
@@ -66,6 +67,18 @@ class AppsReading:
     apps: tuple[App, ...]
     truncated: bool = False
     """The tablet's list was cut, so it may miss apps."""
+
+
+@dataclass(frozen=True)
+class UsedApp:
+    """An app one device used today, as ``usage.py`` keeps it (ADR-0010).
+
+    Never logged, never in diagnostics (ADR-0002)."""
+
+    package: str
+    name: str
+    minutes: float
+    """Above 0, one decimal."""
 
 
 # Why adding time, stopping or locking failed; the same words are the error
@@ -111,6 +124,19 @@ class TabletAdapter(Protocol):
     def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
         """The apps used today; ``None`` (unknown, not "none") when the tablet
         does not say, so the page never shows 0 minutes for it."""
+
+    def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
+        """Every device of the account of ``device_id`` (itself included) that
+        reports its screen time, mapped to the entity ID of that sensor; empty
+        when there is none (ADR-0010)."""
+
+    def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
+        """The apps of a state of a sensor of ``usage_devices``; ``None`` when
+        it does not say."""
+
+    def always_allowed(self, hass: HomeAssistant, device_id: str) -> set[str] | None:
+        """The packages always allowed on the account of ``device_id``;
+        ``None`` when unknown."""
 
     async def async_add_time(
         self, hass: HomeAssistant, device_id: str, minutes: int

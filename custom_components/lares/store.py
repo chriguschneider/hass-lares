@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -24,6 +24,9 @@ from .access import Family
 from .const import DOMAIN
 from .ledger import STORAGE_VERSION, Ledger, LedgerError
 from .rules import Rules
+
+if TYPE_CHECKING:
+    from .usage import UsageRecorder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +51,8 @@ class LaresStore:
         self._lock = asyncio.Lock()
         self._listeners: list[Callable[[], None]] = []
         self._unsub_midnight: CALLBACK_TYPE | None = None
+        # The app times of the children, set by the setup (ADR-0010).
+        self.usage: UsageRecorder | None = None
 
     # -- lifecycle --------------------------------------------------------
 

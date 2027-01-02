@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
@@ -47,6 +48,7 @@ from . import (
     Tablet,
     TabletError,
     TabletReading,
+    UsedApp,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -297,8 +299,85 @@ def _apps(screen: State | None, allowed: State | None) -> AppsReading | None:
     )
 
 
+def _used_apps(state: State | None) -> list[UsedApp] | None:
+    """The attribute ``apps`` of device_daily_screen_time (docs/upstream.md,
+    "Screen time and apps of one device")."""
+    state = _usable(state)
+    if state is None:
+        return None
+    listed = state.attributes.get("apps")
+    if not isinstance(listed, list):
+        return None
+    used = []
+    for item in listed:
+        if not isinstance(item, dict):
+            continue
+        package = item.get("package")
+        minutes = item.get("minutes")
+        if not isinstance(package, str) or not package:
+            continue
+        if isinstance(minutes, bool) or not isinstance(minutes, int | float):
+            continue
+        if not math.isfinite(minutes) or minutes <= 0:
+            continue
+        name = item.get("name")
+        used.append(
+            UsedApp(
+                package=package,
+                # Upstream gives the package as name without a title.
+                name=name if isinstance(name, str) and name else package,
+                minutes=round(float(minutes), 1),
+            )
+        )
+    return used
+
+
 class FamilyLinkAdapter:
     """Reads, adds time to, stops and locks tablets through HAFamilyLink."""
+
+    def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
+        devices = dr.async_get(hass)
+        device = devices.async_get(device_id)
+        if device is None:
+            return {}
+        # The devices of one account hang below its device (upstream.md, "Two
+        # kinds of device"), so a second device is recorded before it is chosen.
+        if device.via_device_id is None:
+            candidates = [device]
+        else:
+            candidates = [
+                other
+                for other in devices.devices.values()
+                if other.via_device_id == device.via_device_id
+            ]
+        entities = er.async_get(hass)
+        found: dict[str, str] = {}
+        for candidate in candidates:
+            sensor = _find(
+                er.async_entries_for_device(entities, candidate.id),
+                Platform.SENSOR,
+                KEY_SCREEN_TIME,
+            )
+            if sensor is not None:
+                found[candidate.id] = sensor.entity_id
+        return found
+
+    def device_apps(self, hass: HomeAssistant, state: State) -> list[UsedApp] | None:
+        return _used_apps(state)
+
+    def always_allowed(self, hass: HomeAssistant, device_id: str) -> set[str] | None:
+        device = dr.async_get(hass).async_get(device_id)
+        if device is None or device.via_device_id is None:
+            return None
+        entity = _find(
+            _device_entities(hass, device.via_device_id),
+            Platform.SENSOR,
+            KEY_ALWAYS_ALLOWED,
+        )
+        state = _usable(hass.states.get(entity.entity_id) if entity else None)
+        if state is None:
+            return None
+        return _packages(state.attributes.get("apps"))
 
     def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
         device = dr.async_get(hass).async_get(device_id)

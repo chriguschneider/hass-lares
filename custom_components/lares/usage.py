@@ -1,0 +1,315 @@
+"""Keeps the app times of every child, device and day (ADR-0010).
+
+Per child, local date and device the largest minutes seen per package, the
+newest name per package, and the packages always allowed that day. A value
+only grows: an outage, an empty list or a value that jumps back changes
+nothing. Written to a ``Store`` of its own, at most 15 minutes after the first
+unsaved change, and on unload.
+
+Nothing here is logged or shown in diagnostics except counts and error types:
+no app name, package, device ID or child ID (ADR-0002).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .access import Family
+from .const import DOMAIN
+from .tablets import get_adapter
+
+_LOGGER = logging.getLogger(__name__)
+
+STORAGE_KEY = f"{DOMAIN}.usage"
+STORAGE_VERSION = 1
+KEEP_DAYS = 800
+# Seconds. Every call of async_delay_save moves the write back, so it is only
+# called when no save is pending.
+SAVE_DELAY = 900
+# Also picks up new devices and changed assignments.
+POLL_INTERVAL = timedelta(minutes=5)
+# Readings before this may still be those of the day before (ADR-0010).
+QUIET_UNTIL = time(0, 5)
+
+
+def _is_minutes(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_date(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_child(child: object) -> bool:
+    if not isinstance(child, dict):
+        return False
+    names, days, always = child.get("names"), child.get("days"), child.get("always")
+    if not isinstance(names, dict) or not isinstance(days, dict):
+        return False
+    if not isinstance(always, dict):
+        return False
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
+        return False
+    for day, devices in days.items():
+        if not _is_date(day) or not isinstance(devices, dict):
+            return False
+        for apps in devices.values():
+            if not isinstance(apps, dict) or not all(
+                isinstance(k, str) and _is_minutes(v) for k, v in apps.items()
+            ):
+                return False
+    for day, packages in always.items():
+        if not _is_date(day) or not isinstance(packages, list):
+            return False
+        if not all(isinstance(package, str) for package in packages):
+            return False
+    return True
+
+
+def parse(data: object) -> dict[str, dict[str, Any]] | None:
+    """The children of stored data; ``None`` when its shape is wrong."""
+    if not isinstance(data, dict):
+        return None
+    children = data.get("children")
+    if not isinstance(children, dict):
+        return None
+    if not all(_valid_child(child) for child in children.values()):
+        return None
+    return children
+
+
+def _new_child() -> dict[str, Any]:
+    return {"names": {}, "days": {}, "always": {}}
+
+
+class UsageRecorder:
+    """Records the app times of the children of one config entry."""
+
+    def __init__(self, hass: HomeAssistant, family: Callable[[], Family]) -> None:
+        self.hass = hass
+        # A callable: the family of the store changes in place.
+        self._family = family
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._children: dict[str, dict[str, Any]] = {}
+        self.enabled = False
+        self._pending = False
+        # entity_id -> [(child_id, device_id)]
+        self._targets: dict[str, list[tuple[str, str]]] = {}
+        self._unsub_states: CALLBACK_TYPE | None = None
+        self._unsub_poll: CALLBACK_TYPE | None = None
+        self._pruned: date | None = None
+
+    # -- lifecycle --------------------------------------------------------
+
+    async def async_load(self) -> None:
+        """Read what was kept and start recording. Never raises: Lares works
+        without app times."""
+        try:
+            data = await self._store.async_load()
+        except Exception as err:  # noqa: BLE001 - recording stays off
+            _LOGGER.warning(
+                "Kept app times cannot be read, none are recorded: %s",
+                type(err).__name__,
+            )
+            return
+        if data is None:
+            children: dict[str, dict[str, Any]] | None = {}
+        else:
+            children = parse(data)
+        if children is None:
+            # The file stays as it is for somebody to look at.
+            _LOGGER.warning("Kept app times have the wrong shape, none are recorded")
+            return
+        self._children = children
+        self.enabled = True
+
+        family = self._family()
+        known = set(family.children) | set(family.waiting)
+        changed = False
+        for child_id in list(self._children):
+            if child_id not in known:
+                del self._children[child_id]
+                changed = True
+        changed |= self._prune(self._today())
+        if changed:
+            self._schedule_save()
+
+        self._unsub_poll = async_track_time_interval(
+            self.hass, self._async_poll, POLL_INTERVAL
+        )
+        self._refresh()
+
+    async def async_unload(self) -> None:
+        if self._unsub_poll is not None:
+            self._unsub_poll()
+            self._unsub_poll = None
+        if self._unsub_states is not None:
+            self._unsub_states()
+            self._unsub_states = None
+        self._targets = {}
+        if self._pending:
+            # Cancels the delayed write and writes now.
+            await self._store.async_save(self._data())
+
+    async def async_remove(self) -> None:
+        """The integration is removed: the app times go with it."""
+        await self._store.async_remove()
+
+    # -- what is kept -----------------------------------------------------
+
+    @property
+    def children(self) -> dict[str, dict[str, Any]]:
+        """What is kept, in the shape of the store; not to be changed."""
+        return self._children
+
+    @property
+    def children_recorded(self) -> int:
+        return sum(1 for child in self._children.values() if child["days"])
+
+    @property
+    def days_recorded(self) -> int:
+        return sum(len(child["days"]) for child in self._children.values())
+
+    # -- recording --------------------------------------------------------
+
+    def _today(self) -> date:
+        return dt_util.as_local(dt_util.utcnow()).date()
+
+    @callback
+    def _async_poll(self, _now: datetime) -> None:
+        self._refresh()
+
+    def _find_targets(self) -> dict[str, list[tuple[str, str]]]:
+        family = self._family()
+        everyone = [*family.children.values(), *family.waiting.values()]
+        adapter = get_adapter(self.hass)
+        targets: dict[str, list[tuple[str, str]]] = {}
+        # Waiting children and children without a tablet record nothing.
+        for child in family.children.values():
+            if not child.tablet:
+                continue
+            others = {
+                other.tablet
+                for other in everyone
+                if other.child_id != child.child_id and other.tablet
+            }
+            devices = adapter.usage_devices(self.hass, child.tablet)
+            for device_id, entity_id in devices.items():
+                if device_id != child.tablet and device_id in others:
+                    continue
+                targets.setdefault(entity_id, []).append((child.child_id, device_id))
+        return targets
+
+    @callback
+    def _refresh(self) -> None:
+        """Find the devices again and read every one of them."""
+        if not self.enabled:
+            return
+        today = self._today()
+        if self._pruned != today and self._prune(today):
+            self._schedule_save()
+        targets = self._find_targets()
+        if set(targets) != set(self._targets):
+            if self._unsub_states is not None:
+                self._unsub_states()
+                self._unsub_states = None
+            if targets:
+                self._unsub_states = async_track_state_change_event(
+                    self.hass, list(targets), self._async_state_changed
+                )
+        self._targets = targets
+        for entity_id in targets:
+            self._read(entity_id, self.hass.states.get(entity_id))
+
+    @callback
+    def _async_state_changed(self, event: Event) -> None:
+        self._read(event.data["entity_id"], event.data.get("new_state"))
+
+    def _read(self, entity_id: str, state: State | None) -> None:
+        if state is None:
+            return
+        reported = dt_util.as_local(state.last_reported)
+        if reported.date() != self._today() or reported.time() < QUIET_UNTIL:
+            return
+        adapter = get_adapter(self.hass)
+        apps = adapter.device_apps(self.hass, state)
+        if apps is None:
+            return
+        day = reported.date().isoformat()
+        changed = False
+        for child_id, device_id in self._targets.get(entity_id, ()):
+            child = self._children.setdefault(child_id, _new_child())
+            kept = child["days"].setdefault(day, {})
+            if device_id not in kept:
+                # An empty list is a known day without apps.
+                kept[device_id] = {}
+                changed = True
+            device = kept[device_id]
+            for app in apps:
+                minutes = round(app.minutes, 1)
+                if minutes > device.get(app.package, 0):
+                    device[app.package] = minutes
+                    changed = True
+                if child["names"].get(app.package) != app.name:
+                    child["names"][app.package] = app.name
+                    changed = True
+            always = adapter.always_allowed(self.hass, device_id)
+            if always:
+                before = child["always"].get(day, [])
+                merged = sorted(set(before) | always)
+                if merged != before:
+                    child["always"][day] = merged
+                    changed = True
+        if changed:
+            self._schedule_save()
+
+    def _prune(self, today: date) -> bool:
+        """Drop days older than KEEP_DAYS and the names nobody uses."""
+        self._pruned = today
+        cutoff = (today - timedelta(days=KEEP_DAYS)).isoformat()
+        changed = False
+        for child in self._children.values():
+            for key in ("days", "always"):
+                for day in [d for d in child[key] if d <= cutoff]:
+                    del child[key][day]
+                    changed = True
+            used = {
+                package
+                for devices in child["days"].values()
+                for apps in devices.values()
+                for package in apps
+            }
+            for package in [p for p in child["names"] if p not in used]:
+                del child["names"][package]
+                changed = True
+        return changed
+
+    # -- saving -----------------------------------------------------------
+
+    def _schedule_save(self) -> None:
+        if self._pending:
+            return
+        self._pending = True
+        self._store.async_delay_save(self._data, SAVE_DELAY)
+
+    def _data(self) -> dict[str, Any]:
+        # Called when the write happens, serialised right away in the loop.
+        self._pending = False
+        return {"children": self._children}

@@ -113,6 +113,12 @@ async def test_diagnostics_hold_counts_and_settings_only(
             "taken": 1,
         },
     }
+    # No Family Link here: recording is on, with nothing recorded.
+    assert result["usage"] == {
+        "recording": True,
+        "children_recorded": 0,
+        "days_recorded": 0,
+    }
     dumped = json.dumps(result)
     for name in ("Alex", "Sam", "Mia", "Robin", "Kim"):
         assert name not in dumped
