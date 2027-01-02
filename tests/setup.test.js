@@ -24,8 +24,8 @@ const CONNECTION = { available: true, tablets: 2, last_value: '2027-01-05T11:58:
 const DATA = {
   parents: ['Kim', 'Robin'],
   children: [
-    { id: 'alex', name: 'Alex', own_user: true },
-    { id: 'mia', name: 'Mia', own_user: false },
+    { id: 'alex', name: 'Alex', own_user: true, tablet: 't1', tablets: ['t1'] },
+    { id: 'mia', name: 'Mia', own_user: false, tablet: null, tablets: [] },
   ],
   admin: true,
   connection: CONNECTION,
@@ -228,16 +228,20 @@ describe('setup: what is shown', () => {
     expect(german.thisPage.title).toBe('Diese Seite');
     expect(german.thisPage.who.name).toBe('Wer die Seite sieht');
     expect(german.thisPage.who.small).toBe('Eltern und Kinder');
-    expect(german.family.children.map((c) => c.small)).toEqual(['Tablet', 'kein Gerät']);
+    expect(german.family.children.map((c) => c.small)).toEqual(['1 Gerät', 'kein Gerät']);
     expect(german.family.add.text).toBe('Kind hinzufügen');
   });
 
   it('shows a row per child: letter in its colour, name, and what it has', () => {
     const { children, parents } = setupModel(VIEW, loaded(), en, 'en').family;
     expect(children.map((c) => [c.letter, c.name, c.small])).toEqual([
-      ['A', 'Alex', 'Tablet'],
+      ['A', 'Alex', '1 device'],
       ['M', 'Mia', 'no device'],
     ]);
+    // The count per child, from what is stored, lost devices too.
+    const two = { ...DATA, children: [{ ...DATA.children[0], tablets: ['t1', 't-gone'] }, DATA.children[1]] };
+    expect(setupModel(VIEW, loaded(two), en, 'en').family.children.map((c) => c.small)).toEqual(['2 devices', 'no device']);
+    expect(setupModel(VIEW, loaded(two), de, 'de').family.children.map((c) => c.small)).toEqual(['2 Geräte', 'kein Gerät']);
     expect(children[0].color).not.toBe(children[1].color);
     // The colours of the page of the parents (#116): one per position there.
     expect(parents.letters).toEqual([

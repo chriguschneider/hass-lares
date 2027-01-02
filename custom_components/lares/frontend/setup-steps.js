@@ -560,7 +560,8 @@ export class StepsPage {
     const groups = list.map((child) => {
       const taken = takenBy(child.id);
       const offered = offeredTablets(tablets, child.id).filter((tablet) => !taken.has(tablet.id));
-      return { child, rows: deviceRows(offered, this._chosen.get(child.id), t.notFound, loaded) };
+      // A lost device stays a row while it is stored, so it can be switched on again.
+      return { child, rows: deviceRows(offered, [...tabletsOf(child), ...this._chosen.get(child.id)], t.notFound, loaded) };
     });
     const key = JSON.stringify([groups.map((g) => [g.child.id, g.child.name, g.child.color, g.rows]), [...this._rowErrors], t.deviceFor]);
     if (key !== this._bodyKey) {
@@ -1201,7 +1202,8 @@ export class AddChildPage {
     this._note.hidden = !note;
     this._note.textContent = note;
     const list = available && (tablets.length > 0 || stored.length > 0);
-    const rows = list ? deviceRows(offeredTablets(tablets, child.id), stored, t.notFound, loaded) : [];
+    // A lost device stays a row while it is stored, so it can be switched on again.
+    const rows = list ? deviceRows(offeredTablets(tablets, child.id), [...tabletsOf(child), ...stored], t.notFound, loaded) : [];
     // Built anew only when the rows differ; the focus goes to the same switch.
     const key = JSON.stringify([rows, child.name, t.deviceFor]);
     if (key !== this._devicesKey) {

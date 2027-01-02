@@ -200,6 +200,10 @@ describe('the first time and the steps in the page', () => {
     return { setup, sent, led, open, steps: setup._steps, route };
   };
   const commands = (sent) => sent.map((m) => m.type).filter((t) => !['lares/setup', 'lares/setup/users', 'lares/setup/tablets'].includes(t));
+  const switchesOf = (page) => [...shown(page._body)].filter((c) => c.getAttribute('role') === 'switch');
+  const labels = (page) => switchesOf(page).map((c) => [c.getAttribute('aria-label'), c.getAttribute('aria-checked')]);
+  const switchOf = (page, label) => switchesOf(page).find((c) => c.getAttribute('aria-label') === label);
+  const flip = (page, label) => switchOf(page, label).click();
 
   it('opens the steps at the stored step while the setup is not done, and the overview afterwards', async () => {
     const { led } = await mount({ view: VIEW({ done: false, step: 3, waiting: 1 }), path: '/setup' });
@@ -507,20 +511,98 @@ describe('the first time and the steps in the page', () => {
     const { sent, led, steps } = await mount({ path: '/setup/start/3', data, view: VIEW({ done: false, step: 3, waiting: 2 }) });
     expect(steps._title.textContent).toBe('Which device belongs to whom?');
     expect(steps._sentence.textContent).toBe('Read from Family Link.');
-    const selects = [...shown(steps._body)].filter((c) => c.tagName === 'SELECT');
-    expect(selects.map((s) => s.getAttribute('aria-label'))).toEqual(['Tablet of Alex', 'Tablet of Sam']);
+    // Per child a row with letter and name, below it a switch per device;
     // Sam's tablet is not offered to Alex twice.
-    expect(selects[0].children.map((o) => o.textContent)).toEqual(['None', 'Tablet A']);
+    expect(labels(steps)).toEqual([
+      ['Tablet A for Alex', 'false'],
+      ['Tablet A for Sam', 'false'],
+      ['Tablet B for Sam', 'true'],
+    ]);
+    const rows = steps._body.children;
+    expect(rows.map((r) => r.children[0].className)).toEqual(['person', 'round', 'person', 'round', 'round']);
+    expect(rows[0].children[1].children[0].textContent).toBe('Alex');
     steps._back.click();
     expect(commands(sent)).toEqual([]);
     expect(led.at(-1)).toEqual({ path: '/lares/setup/start/2' });
-    selects[0].value = '1';
-    selects[0].listeners.change[0]();
+    flip(steps, 'Tablet A for Alex');
+    // Switched on for Alex: Sam is not offered it any more.
+    expect(labels(steps)).toEqual([
+      ['Tablet A for Alex', 'true'],
+      ['Tablet B for Sam', 'true'],
+    ]);
     steps._main.click();
     await settle();
+    // Only Alex changed: Sam is not sent.
     expect(commands(sent)).toEqual(['lares/setup/child/save', 'lares/setup/step']);
-    expect(sent.find((m) => m.type === 'lares/setup/child/save')).toEqual({ type: 'lares/setup/child/save', child: 'c-alex', tablet: 't1' });
+    expect(sent.find((m) => m.type === 'lares/setup/child/save')).toEqual({ type: 'lares/setup/child/save', child: 'c-alex', tablets: ['t1'] });
     expect(led.at(-1)).toEqual({ path: '/lares/setup/start/4' });
+  });
+
+  it('step 3 switches several devices for one child, in order, and never offers one twice', async () => {
+    const tablets = [...TABLETS, { id: 't3', name: 'Tablet C', child: null }];
+    const data = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: ['t3'], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 },
+    ]);
+    const { sent, steps } = await mount({ path: '/setup/start/3', data, tablets, view: VIEW({ done: false, step: 3, waiting: 2 }) });
+    flip(steps, 'Tablet B for Alex');
+    flip(steps, 'Tablet A for Sam');
+    const seen = labels(steps).map(([label]) => label);
+    for (const name of ['Tablet A', 'Tablet B', 'Tablet C']) {
+      expect(seen.filter((label) => label.startsWith(`${name} `)), name).toHaveLength(1);
+    }
+    expect(labels(steps)).toEqual([
+      ['Tablet B for Alex', 'true'],
+      ['Tablet C for Alex', 'true'],
+      ['Tablet A for Sam', 'true'],
+    ]);
+    steps._main.click();
+    await settle();
+    expect(sent.filter((m) => m.type === 'lares/setup/child/save')).toEqual([
+      { type: 'lares/setup/child/save', child: 'c-alex', tablets: ['t3', 't2'] },
+      { type: 'lares/setup/child/save', child: 'c-sam', tablets: ['t1'] },
+    ]);
+  });
+
+  it('step 3 keeps a lost device until it is switched off, and says a refusal at the name of the child', async () => {
+    const data = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: ['t-gone'], color: 0 }]);
+    const refused = await mount({
+      path: '/setup/start/3',
+      data,
+      view: VIEW({ done: false, step: 3, waiting: 1 }),
+      fail: (m) => m.type === 'lares/setup/child/save',
+    });
+    const { steps, led } = refused;
+    expect(labels(steps)).toEqual([
+      ['Tablet A for Alex', 'false'],
+      ['Tablet B for Alex', 'false'],
+      ['not found right now for Alex', 'true'],
+    ]);
+    flip(steps, 'not found right now for Alex');
+    // Still there until it is saved: it can be switched on again.
+    expect(labels(steps).at(-1)).toEqual(['not found right now for Alex', 'false']);
+    steps._main.click();
+    await settle();
+    expect(refused.sent.find((m) => m.type === 'lares/setup/child/save')).toEqual({ type: 'lares/setup/child/save', child: 'c-alex', tablets: [] });
+    expect(led).toEqual([]);
+    const head = steps._body.children[0];
+    expect(head.className).toBe('row setting problem');
+    expect(head.children[1].children[1].textContent).toBe(en.errors.user_taken);
+  });
+
+  it('step 3 keeps the focus on the same switch when the rows change, in German too', async () => {
+    const data = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: [], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 },
+    ]);
+    const { steps } = await mount({ path: '/setup/start/3', data, texts: de, view: VIEW({ done: false, step: 3, waiting: 2 }) });
+    const sw = switchOf(steps, 'Tablet A für Alex');
+    sw.focus();
+    sw.click();
+    // Sam lost Tablet A, so the rows were built anew.
+    expect(labels(steps).map(([label]) => label)).toEqual(['Tablet A für Alex', 'Tablet B für Alex', 'Tablet B für Sam']);
+    expect(globalThis.document.activeElement).toBe(switchOf(steps, 'Tablet A für Alex'));
+    expect(switchOf(steps, 'Tablet A für Alex')).not.toBe(sw);
   });
 
   it('step 3 without Family Link says Lares works without it, and without tablets that none was found', async () => {
@@ -530,7 +612,7 @@ describe('the first time and the steps in the page', () => {
     // "Read from Family Link" would contradict it.
     expect(words(without.steps._box)).not.toContain(en.steps.devicesSentence);
     expect(without.steps._sentence.hidden).toBe(true);
-    expect([...shown(without.steps._body)].filter((c) => c.tagName === 'SELECT')).toEqual([]);
+    expect(switchesOf(without.steps)).toEqual([]);
     const none = await mount({ path: '/setup/start/3', data: DATA(children), tablets: [], view: VIEW({ done: false, step: 3, waiting: 1 }) });
     expect(words(none.steps._box)).toContain(en.steps.noTablets);
     none.steps._main.click();
@@ -579,7 +661,7 @@ describe('the first time and the steps in the page', () => {
   });
 
   it('the end says Lares is set up, with the real number, and what is set', async () => {
-    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablet: 't1', color: 0 }]);
+    const waiting = DATA([{ id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: ['t1'], color: 0 }]);
     const { steps, open, led, setup } = await mount({ path: '/setup/start/4', data: waiting, view: VIEW({ done: false, step: 4, waiting: 1 }) });
     steps._main.click();
     await settle();
@@ -592,7 +674,7 @@ describe('the first time and the steps in the page', () => {
     expect(rows.map((r) => r.name)).toEqual(['Parents', 'Children', 'Devices', 'Rules']);
     expect(rows[0].value).toBe('Kim, Robin');
     expect(rows[1].value).toBe('Alex');
-    expect(rows[2].value).toBe('1 tablet');
+    expect(rows[2].value).toBe('1 device');
     const changes = [...shown(steps._setRows)].filter((c) => c.textContent === 'Change');
     expect(changes).toHaveLength(4);
     changes[1].click();
@@ -636,15 +718,17 @@ describe('the first time and the steps in the page', () => {
     expect(leads).toHaveLength(3);
   });
 
-  it('the look (#113): the end counts tablets, has grey Change buttons and Go to Today inside the box', async () => {
+  it('the look (#113): the end counts the devices of all children, has grey Change buttons and Go to Today inside the box', async () => {
     const one = (tablet) => ({ id: 'c', name: 'Alex', waiting: false, nuces_per_day: 6, tablet, color: 0 });
     const counts = (language, list) => doneRows(DATA(list), VIEW(), language, 'en')[2].value;
-    expect(counts(en, [])).toBe('no tablet');
-    expect(counts(en, [one('t1')])).toBe('1 tablet');
-    expect(counts(en, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 tablets');
-    expect(counts(de, [])).toBe('kein Tablet');
-    expect(counts(de, [one('t1')])).toBe('1 Tablet');
-    expect(counts(de, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 Tablets');
+    const several = [{ ...one(null), tablets: ['t1', 't2'] }, { ...one(null), id: 'd', tablets: [] }, { ...one(null), id: 'e', tablets: ['t3'] }];
+    expect(counts(en, [])).toBe('no device');
+    expect(counts(en, [one('t1')])).toBe('1 device');
+    expect(counts(en, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 devices');
+    expect(counts(en, several)).toBe('3 devices');
+    expect(counts(de, [])).toBe('kein Gerät');
+    expect(counts(de, [one('t1')])).toBe('1 Gerät');
+    expect(counts(de, several)).toBe('3 Geräte');
     const { steps } = await mount({
       path: '/setup/start/done',
       view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c', name: 'Alex', color: 0, balance: 0 }] }),
@@ -754,7 +838,7 @@ describe('adding a child: the page', () => {
         return { child: id };
       }
       if (msg.type === 'lares/setup/child/save') {
-        const fields = Object.fromEntries(Object.entries(msg).filter(([key]) => ['tablet', 'nuces_per_day'].includes(key)));
+        const fields = Object.fromEntries(Object.entries(msg).filter(([key]) => ['tablets', 'nuces_per_day'].includes(key)));
         current = { ...current, children: current.children.map((c) => (c.id === msg.child ? { ...c, ...fields } : c)) };
         return { child: msg.child };
       }
@@ -904,23 +988,75 @@ describe('adding a child: the page', () => {
   const WAITING = { id: 'c-id-mia', name: 'Mia', user_id: 'id-mia', waiting: true, nuces_per_day: 6, tablet: null, color: 0 };
   const USERS_MIA = USERS.map((u) => (u.id === 'id-mia' ? { ...u, role: 'child', child: 'c-id-mia' } : u));
 
-  it('step 2 sends the device with Next and only that', async () => {
+  const addSwitches = (add) => [...shown(add._body)].filter((c) => c.getAttribute('role') === 'switch');
+  const addSwitch = (add, label) => addSwitches(add).find((c) => c.getAttribute('aria-label') === label);
+
+  it('step 2 sends the devices with its button and only that', async () => {
     const { add, sent, led, follow } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING]), users: USERS_MIA });
     expect(add._title.textContent).toBe('Which device does Mia have?');
     expect(add._of.textContent).toBe('Step 2 of 3');
     expect(add._marks.children.map((li) => li.className)).toEqual(['done', '', '']);
     expect(add._marks.children[0].children[0].tagName).toBe('SPAN');
-    expect(add._select.select.getAttribute('aria-label')).toBe('Tablet of Mia');
-    add._select.select.value = '2';
-    add._select.select.listeners.change[0]();
-    expect(commands(sent)).toEqual([]);
+    expect(addSwitches(add).map((c) => [c.getAttribute('aria-label'), c.getAttribute('aria-checked')])).toEqual([
+      ['Tablet A for Mia', 'false'],
+      ['Tablet B for Mia', 'false'],
+    ]);
     expect(wordsOf(add._main)).toBe('Next');
+    addSwitch(add, 'Tablet B for Mia').click();
+    expect(wordsOf(add._main)).toBe('Use 1 device');
+    addSwitch(add, 'Tablet A for Mia').click();
+    expect(wordsOf(add._main)).toBe('Use 2 devices');
+    expect(commands(sent)).toEqual([]);
     add._main.click();
     await settle();
-    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablet: 't2' }]);
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablets: ['t2', 't1'] }]);
     expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/3' });
     await follow();
     expect(add._step).toBe(3);
+  });
+
+  it('step 2 says its button in German, and shows the switches again after Back from step 3', async () => {
+    const { add, open } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING]), users: USERS_MIA, texts: de });
+    expect(wordsOf(add._main)).toBe('Weiter');
+    addSwitch(add, 'Tablet A für Mia').click();
+    expect(wordsOf(add._main)).toBe('1 Gerät übernehmen');
+    addSwitch(add, 'Tablet B für Mia').click();
+    expect(wordsOf(add._main)).toBe('2 Geräte übernehmen');
+    open('/setup/add/c-id-mia/3');
+    await settle();
+    open('/setup/add/c-id-mia/2');
+    await settle();
+    expect(addSwitches(add).map((c) => c.getAttribute('aria-checked'))).toEqual(['true', 'true']);
+  });
+
+  it('step 2 keeps a stored device that is not found until it is switched off', async () => {
+    const lost = { ...WAITING, tablets: ['t-gone'] };
+    const { add, sent } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([lost]), users: USERS_MIA });
+    expect(addSwitch(add, 'not found right now for Mia').getAttribute('aria-checked')).toBe('true');
+    expect(wordsOf(add._main)).toBe('Use 1 device');
+    addSwitch(add, 'not found right now for Mia').click();
+    expect(wordsOf(add._main)).toBe('Next');
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablets: [] }]);
+  });
+
+  it('step 2 says a refusal below its button and stays', async () => {
+    const { add, led } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING]), users: USERS_MIA, fail: (m) => m.type === 'lares/setup/child/save' });
+    addSwitch(add, 'Tablet A for Mia').click();
+    add._main.click();
+    await settle();
+    expect(add._answer.textContent).toBe(en.errors.user_taken);
+    expect(led.filter((a) => a.path?.endsWith('/3'))).toEqual([]);
+  });
+
+  it('the end of adding names the devices in the stored order, a lost one as not found', async () => {
+    const done = { ...WAITING, waiting: false, tablets: ['t2', 't-gone', 't1'] };
+    const { add, open } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([done]), users: USERS_MIA, children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 0 }] });
+    add._doneFor = 'c-id-mia';
+    open('/setup/add/c-id-mia/done');
+    await settle();
+    expect(texts(add._setRows)).toContain('Tablet B, not found right now, Tablet A');
   });
 
   it('step 2 says so when there is no device to choose, and Next still works', async () => {
@@ -930,7 +1066,7 @@ describe('adding a child: the page', () => {
     expect(add._sentence.hidden).toBe(true);
     add._main.click();
     await settle();
-    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablet: null }]);
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablets: [] }]);
   });
 
   it('step 3 finishes this child only: its Nuces a day, then finish with its ID, then the end', async () => {

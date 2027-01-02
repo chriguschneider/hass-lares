@@ -559,7 +559,8 @@ export class ChildPage {
   // One switch per device; the rows are built anew only when the devices
   // offered change, and the focus stays on the same device then.
   _renderDevices(s, stored, name, t) {
-    const rows = deviceRows(offeredTablets(s.tablets ?? [], s.id), stored, t.notFound, s.tablets !== undefined);
+    // A lost device stays a row until the server no longer has it either.
+    const rows = deviceRows(offeredTablets(s.tablets ?? [], s.id), [...(s.known.tablets ?? []), ...stored], t.notFound, s.tablets !== undefined);
     const signature = JSON.stringify([rows, name, t.deviceFor]);
     if (signature !== this._deviceSignature) {
       this._deviceSignature = signature;
