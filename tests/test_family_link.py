@@ -126,6 +126,22 @@ def test_only_tablets_are_offered_not_accounts(
     ]
 
 
+def test_the_name_of_a_tablet_is_the_one_of_the_device_page(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    blue = _device(hass, family_link_entry, "Blue tablet")
+    green = _device(hass, family_link_entry, "Green tablet")
+    dr.async_get(hass).async_update_device(green.id, name_by_user="Alex's tablet")
+
+    adapter = FamilyLinkAdapter()
+    assert adapter.name(hass, blue.id) == "Blue tablet"
+    assert adapter.name(hass, green.id) == "Alex's tablet"
+    assert adapter.name(hass, "no-such-device") is None
+    # Gone from the registry: no name, not an ID in its place.
+    dr.async_get(hass).async_remove_device(blue.id)
+    assert adapter.name(hass, blue.id) is None
+
+
 MIN = {"unit_of_measurement": "min"}
 
 

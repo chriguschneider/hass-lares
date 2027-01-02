@@ -12,6 +12,7 @@ release notes.
 ### Added
 
 - A child can be given several devices, in the dialog and in the setup commands. Children that have one keep it without any step; the first device is still the one the page uses. Requires restart.
+- The actions release, stop, lock and unlock take an optional `tablet`, one of the child's devices; without it they act on the first one as before. Only one release per child runs at a time, also on two devices, and the daily limit counts the time of all of them. A release now also returns `tablet`, the device that got the time. Requires restart.
 - Lares now keeps, for every child with a tablet, how long each app was used per day and device, also on other devices of the same Family Link account, so that no day is missing once statistics arrive. Nothing of it is shown yet. It stays in Home Assistant, is kept 800 days, and goes with the child or the integration; diagnostics only count it. Requires restart.
 - The first time Lares keeps a device, it also takes over the app times of the past days that Home Assistant's recorder still has (10 days by default), so the days before the update are not lost. Without the recorder, nothing changes. Requires restart.
 

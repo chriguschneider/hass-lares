@@ -105,21 +105,25 @@ switches the page off.
 | `lares.give` | Adds Nuces to a child's account. |
 | `lares.take` | Takes Nuces away; the balance may go below 0. |
 | `lares.pay_out` | Spends Nuces as pocket money and returns the amount. Refused if the account holds less or pocket money is switched off in the rules. |
-| `lares.release` | Spends Nuces as time on the child's tablet and returns `nuces`, `minutes`, `balance`, `time_left` and `ends_at`. |
+| `lares.release` | Spends Nuces as time on one tablet of the child and returns `nuces`, `minutes`, `balance`, `time_left`, `ends_at` and `tablet`, the device that got the time. |
 | `lares.stop_tablet` | Ends all time given on the tablet today. No Nuces come back. |
-| `lares.lock_tablet` | Locks the tablet. **This ends the running time; the Nuces stay booked.** |
+| `lares.lock_tablet` | Locks the tablet. **This ends the running time; the Nuces stay booked.** The child's other tablets stay as they are. |
 | `lares.unlock_tablet` | Unlocks the tablet and puts the daily limit of today back. Refused during bedtime, and while bedtime or the daily limit is not known. |
 
 Each takes the `device_id` of the child and, except stop, lock and unlock,
-`nuces`, a whole number of 1 or more. A child, an administrator who is not a
-parent, and a call without a user are refused and nothing changes. The tablet
-actions need a tablet chosen for the child and Family Link. What happens on a
-tablet never changes the account afterwards.
+`nuces`, a whole number of 1 or more. The four tablet actions also take an
+optional `tablet`, one of the child's Family Link devices; without it they act
+on the child's first tablet. A device that is not the child's is refused. A
+child, an administrator who is not a parent, and a call without a user are
+refused and nothing changes. The tablet actions need a tablet chosen for the
+child and Family Link. What happens on a tablet never changes the account
+afterwards.
 
 A release books the Nuces only once the tablet shows more time left than before.
 It books nothing and says why when:
 
-- the account holds less, or another release for the child is under way;
+- the account holds less, or another release for the child is under way, also
+  on another of its tablets;
 - the tablet is locked;
 - the tablet has neither a daily limit nor a bonus, so no time left is known;
 - the use is switched off in the rules;
