@@ -148,6 +148,7 @@ custom_components/lares/
 ├── services.yaml        # fields of the actions
 ├── rules.py             # what a Nux is worth, the uses, the daily limit
 ├── page.py              # the page in the sidebar and its commands (ADR-0006)
+├── setup_commands.py    # the commands of Setup: parents, children (ADR-0008)
 ├── tablets/             # interface, and family_link.py behind it (ADR-0005)
 ├── config_flow.py       # parents, children, options
 ├── sensor.py            # balance per child, read only
@@ -155,7 +156,8 @@ custom_components/lares/
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
 │   ├── lares-page.js    # the page: plain ES modules, no build step
-│   ├── page-today.js, page-activity.js, page-rules.js, page-setup.js
+│   ├── page-today.js, page-activity.js, page-setup.js
+│   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
 │   ├── lares-icons.js   # icon set of the sidebar entry
 │   ├── design.js        # design.css of the family, unchanged
 │   ├── style.js, symbols.js, texts.js
@@ -276,7 +278,8 @@ Lessons from real integrations; several shipped with every test green.
 
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
-with its modules `page-today.js`, `page-activity.js`, `page-rules.js`, `page-setup.js`, `design.js`, `style.js`,
+with its modules `page-today.js`, `page-activity.js`, `page-setup.js` (with `setup-parents.js`,
+`setup-child.js` and `setup-rules.js` behind it), `blocks.js`, `design.js`, `style.js`,
 `symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
 release zip with the integration. They are plain ES modules with **no build step**: the
 committed files are what browsers run. The root `package.json` exists only
@@ -295,7 +298,9 @@ for the page's tests (vitest); nothing from npm is shipped.
 - **Shown by default; the option *show_page* hides it.** Changing it reloads
   the entry, so the page comes and goes without a restart. A taken address
   logs a warning, the rest works, and the other panel is never removed.
-- **Tabs.** Today, Activity, Rules and Setup, each at `/lares/<tab>`. The tab
+- **Tabs.** Today, Activity and Setup, each at `/lares/<tab>`; the rules for
+  everybody are pages of Setup (`/lares/setup/rule/nux`, `.../limit`), and the
+  old `/lares/rules` leads to Setup (to Today for a child). The tab
   follows `route` from Home Assistant, so the back button, a reload and a
   bookmark agree; a click navigates like the frontend does (`pushState` and
   `location-changed`). The tabs follow the WAI-ARIA tabs pattern (arrow keys,

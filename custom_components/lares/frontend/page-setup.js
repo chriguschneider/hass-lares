@@ -1,6 +1,7 @@
 // The tab Setup (ADR-0006, ADR-0008): what belongs to whom, and the pages
 // behind it. `/lares/setup` is the overview, `/lares/setup/parents` the
-// parents, `/setup/child/<id>` a child and `.../look` its name and colour;
+// parents, `/setup/child/<id>` a child and `.../look` its name and colour,
+// `/setup/rule/nux` and `/setup/rule/limit` the rules for everybody;
 // later pages add an entry to SETUP_PAGES and need no other change in the
 // routing.
 //
@@ -14,6 +15,7 @@ import {
   element,
   leadRow,
   personLetter,
+  roundSymbol,
   settingRow,
 } from './blocks.js';
 import { formatDateTime } from './page-activity.js';
@@ -29,6 +31,7 @@ import {
 } from './page-today.js';
 import { ChildPage } from './setup-child.js';
 import { ParentsPage } from './setup-parents.js';
+import { RulesPage, rulesSummary } from './setup-rules.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -43,6 +46,8 @@ export const SETUP_PAGES = [
   { name: 'parents', pattern: ['parents'] },
   { name: 'child', pattern: ['child', ':id'] },
   { name: 'look', pattern: ['child', ':id', 'look'] },
+  { name: 'nux', pattern: ['rule', 'nux'] },
+  { name: 'limit', pattern: ['rule', 'limit'] },
 ];
 
 /**
@@ -129,6 +134,7 @@ export function setupModel(view, state, texts, locale) {
   const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
   const connection = data.connection;
   return {
+    rules: rulesSummary(view, texts, locale),
     family: {
       title: s.familyTitle,
       parents: {
@@ -189,6 +195,7 @@ export class SetupView {
 
     this._parents = new ParentsPage(this.root, callWS, options);
     this._child = new ChildPage(this.root, callWS, options);
+    this._rules = new RulesPage(this.root, callWS, options);
     this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
     container.append(this.root);
   }
@@ -222,6 +229,7 @@ export class SetupView {
   _focusTitle(page) {
     if (page === 'parents') this._parents.focusTitle();
     else if (page === 'child' || page === 'look') this._child.focusTitle();
+    else if (page === 'nux' || page === 'limit') this._rules.focusTitle();
     else this._overviewTitle?.focus?.();
   }
 
@@ -242,6 +250,7 @@ export class SetupView {
     if (!to) return;
     if (to.page === 'parents') this._navigate?.({ path: `${this._base}/parents` });
     else if (to.page === 'child') this._navigate?.({ path: `${this._base}/child/${to.id}` });
+    else if (to.page === 'nux' || to.page === 'limit') this._navigate?.({ path: `${this._base}/rule/${to.page}` });
     else this._navigate?.(to);
   }
 
@@ -280,9 +289,22 @@ export class SetupView {
       base: this._base,
       reload: () => this._load(),
     });
-    const overviewShown = !model.parentsOnly && !parentsPage && !childShown;
+    // The rules need nothing of the data of Setup, only the view.
+    const rulesPage =
+      (this._page === 'nux' || this._page === 'limit') &&
+      !model.parentsOnly &&
+      (view?.parent === true || (view === null && this._rules.alive));
+    this._rules.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(rulesPage),
+      page: this._page,
+      base: this._base,
+    });
+    const overviewShown = !model.parentsOnly && !parentsPage && !childShown && !rulesPage;
     this._placeholder.show(overviewShown && Boolean(model.loading), texts.loading);
-    this._empty.show(!parentsPage && !childPage && !model.parentsOnly ? (model.empty ?? null) : null);
+    this._empty.show(!parentsPage && !childPage && !rulesPage && !model.parentsOnly ? (model.empty ?? null) : null);
     this._error.hidden = !(overviewShown && model.error);
     if (overviewShown && model.error) {
       this._what.textContent = model.error.what;
@@ -297,7 +319,7 @@ export class SetupView {
     const key = JSON.stringify(model);
     if (key === this._overviewKey) return;
     this._overviewKey = key;
-    this._boxes.replaceChildren(this._familyBox(model.family), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
+    this._boxes.replaceChildren(this._familyBox(model.family), this._rulesBox(model.rules), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
   }
 
   _box(title) {
@@ -345,6 +367,14 @@ export class SetupView {
       const note = element('p', 'small');
       note.textContent = family.note;
       box.append(note);
+    }
+    return box;
+  }
+
+  _rulesBox(rules) {
+    const { box } = this._box(rules.title);
+    for (const row of [rules.nux, rules.limit]) {
+      box.append(leadRow({ lead: roundSymbol(row.symbol), name: row.name, small: row.small, onClick: () => this._lead(row.to) }).el);
     }
     return box;
   }

@@ -35,17 +35,17 @@ take some, and they are spent on what the family agreed on:
 - **Pocket money**, 0.25 for a Nux, which the parents hand over. Lares only
   keeps count.
 
-These are the values at the start; parents change them on the tab Rules.
+These are the values at the start; parents change them in Setup, under *Rules for everybody*.
 
-A page in the sidebar of Home Assistant, *Lares* at `/lares`, has four tabs:
+A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
 
 - **Today**: each child's balance and time left, and for parents the buttons
   to give, take, spend, stop and lock.
 - **Activity**: every booking with who made it, the week, and the apps used today.
-- **Rules**: what a Nux is worth, which uses are on, the most tablet time a
-  day, and the Nuces per day.
-- **Setup**: for parents only, children, tablets, parents and the Family Link
-  connection.
+- **Setup**: for parents only, children (with their Nuces per day), tablets,
+  parents, the Family Link connection and the rules for everybody: what a Nux
+  is worth, which uses are on, and the most tablet time a day. Every row works
+  at once and applies to later bookings.
 
 Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Somebody who is neither a parent nor
@@ -81,7 +81,7 @@ deletes all of them.
   administrator alone is not enough), chosen in setup and in the options.
 - **Children**: added under Lares in Devices & services, each with a name, an
   optional user, an optional tablet and Nuces per day (6 by default).
-- **Rules**: on the tab Rules.
+- **Rules**: in Setup, under *Rules for everybody*.
 - **Page in the sidebar**: an option, on by default.
 
 ## Actions for parents
