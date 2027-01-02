@@ -18,6 +18,7 @@ import {
   element,
   focusedIn,
   personLetter,
+  roundSymbol,
   selectControl,
   setBusy,
   setOff,
@@ -31,7 +32,7 @@ import {
 import { STEP_COUNT } from './first-time.js';
 import { formatMinutes, formatMoney, childColor, errorCode, errorText, letterOf, nucesText } from './page-today.js';
 import { choices, offeredTablets, saveMessage, tabletsMessage } from './setup-child.js';
-import { ParentsPage, USERS_PATH, usersMessage } from './setup-parents.js';
+import { ParentsPage, USERS_PATH, parentColor, usersMessage } from './setup-parents.js';
 import { MAX_MINUTES, MIN_MINUTES, fieldsOf, nextLimit, nextMoney, rulesMessage, rulesSummary } from './setup-rules.js';
 import { behind, showQuip } from './quips.js';
 import { symbol } from './symbols.js';
@@ -80,12 +81,13 @@ export function doneRows(data, view, texts, locale) {
   const s = texts.steps;
   const children = data?.children ?? [];
   const summary = rulesSummary(view, texts, locale);
-  const withTablet = children.filter((child) => child.tablet).map((child) => child.name);
+  const tablets = children.filter((child) => child.tablet).length;
+  const counted = tablets === 0 ? s.tabletsNone : tablets === 1 ? s.tabletsOne : fill(s.tabletsOther, { n: tablets });
   return [
-    { n: 1, name: s.names[0], value: (data?.parents ?? []).join(', ') || s.noneSet },
-    { n: 2, name: s.names[1], value: children.map((child) => child.name).join(', ') || s.noneSet },
-    { n: 3, name: s.names[2], value: withTablet.join(', ') || s.noDevices },
-    { n: 4, name: s.names[3], value: `${summary.nux.small} · ${summary.limit.name}: ${summary.limit.small}` },
+    { n: 1, name: s.names[0], value: (data?.parents ?? []).join(', ') || s.noneSet, symbol: null },
+    { n: 2, name: s.names[1], value: children.map((child) => child.name).join(', ') || s.noneSet, symbol: 'account-group' },
+    { n: 3, name: s.names[2], value: counted, symbol: 'tablet' },
+    { n: 4, name: s.names[3], value: `${summary.nux.small} · ${summary.limit.name}: ${summary.limit.small}`, symbol: 'hazelnut' },
   ];
 }
 
@@ -132,8 +134,12 @@ export class StepsPage {
     this._requests = 0;
 
     this.root = element('div', 'view setup-page guide');
+    // Marks first, then the note and the box of the parents (step 1).
     this._marks = element('ol', 'steps');
+    this.root.append(this._marks);
     this._parents = new ParentsPage(this.root, callWS, options);
+    this._saved = element('p', 'small');
+    this._parents.putNote(this._saved);
 
     this._box = element('section', 'box step');
     this._title = element('h2');
@@ -166,15 +172,16 @@ export class StepsPage {
     this._setTitle.tabIndex = -1;
     this._setRows = element('div', 'rows');
     this._setQuip = element('span', 'quip');
-    this._setBox.append(this._setTitle, this._setRows);
     const toToday = element('div', 'actions');
     this._today = button('button main', () => this._navigate?.({ tab: 'today' }));
     toToday.append(this._today);
-    this._end.append(this._status, this._setBox, toToday);
+    this._setBox.append(this._setTitle, this._setRows, toToday);
+    this._end.append(this._status, this._setBox);
 
-    this._saved = element('p', 'small');
-    this._of = element('p', 'small step-of');
-    this.root.append(this._marks, this._box, this._end, this._saved, this._of);
+    // Stands at the end of the row of the choice Overview / Step by step; the
+    // page of Setup puts it there.
+    this._of = element('span', 'small step-of');
+    this.root.append(this._box, this._end);
     container.append(this.root);
     this.root.hidden = true;
   }
@@ -182,6 +189,11 @@ export class StepsPage {
   /** True once the page has been shown: a null view does not close it. */
   get alive() {
     return this._active;
+  }
+
+  /** The line "Step n of m", for the row of the choice above the page. */
+  get stepOf() {
+    return this._of;
   }
 
   focusTitle() {
@@ -205,6 +217,7 @@ export class StepsPage {
     // Gone: the next visit begins again with what the server has.
     if (!ctx.active) {
       this.root.hidden = true;
+      this._of.hidden = true;
       this._users = undefined;
       this._tablets = undefined;
       this._selected = new Map();
@@ -465,7 +478,7 @@ export class StepsPage {
       const focusedUser = [...(this._switches ?? [])].find(([, control]) => control.el === focused)?.[0];
       this._switches = new Map();
       this._body.replaceChildren(
-        ...users.map((user) => {
+        ...users.map((user, position) => {
           const kind = state(user);
           const control = switchControl({
             label: fill(s.childSwitch, { name: user.name }),
@@ -474,7 +487,7 @@ export class StepsPage {
           });
           this._switches.set(user.id, control);
           const small = this._rowErrors.get(user.id) ?? (kind === 'active' ? s.isChild : kind === 'waiting' ? s.isWaiting : '');
-          const row = settingRow({ lead: personLetter(letterOf(user.name), childColor(0)), name: user.name, small, control: control.el });
+          const row = settingRow({ lead: personLetter(letterOf(user.name), childColor(position)), name: user.name, small, control: control.el });
           if (this._rowErrors.has(user.id)) row.el.className = 'row setting problem';
           return row.el;
         }),
@@ -605,7 +618,7 @@ export class StepsPage {
     if (!this._rulesBuilt) {
       this._rulesBuilt = true;
       this._steppers = {};
-      const row = (name, control) => settingRow({ name, control: control.el });
+      const row = (name, control, lead) => settingRow({ lead: roundSymbol(lead), name, control: control.el });
       const label = (stepperOf, name) => {
         stepperOf.minus.setAttribute('aria-label', fill(t.stepLess, { what: name }));
         stepperOf.plus.setAttribute('aria-label', fill(t.stepMore, { what: name }));
@@ -635,10 +648,10 @@ export class StepsPage {
         onChange: (v) => (this._rules.tablet_limit = v),
       });
       this._rowsOf = {
-        minutes: row(t.worthTablet, this._steppers.minutes),
-        money: row(t.worthCash, this._steppers.money),
-        nuces: row(t.nucesDay, this._steppers.nuces),
-        limit: row(t.atMostDay, this._steppers.limit),
+        minutes: row(t.worthTablet, this._steppers.minutes, 'tablet'),
+        money: row(t.worthCash, this._steppers.money, 'cash'),
+        nuces: row(t.nucesDay, this._steppers.nuces, 'hazelnut'),
+        limit: row(t.atMostDay, this._steppers.limit, 'timer-sand'),
       };
       label(this._steppers.minutes, t.worthTablet);
       label(this._steppers.money, t.worthCash);
@@ -657,6 +670,14 @@ export class StepsPage {
 
   // -- the end ---------------------------------------------------------------
 
+  // Parents: their letters; the others: the symbol of their page.
+  _doneLead(item, data) {
+    if (item.symbol) return roundSymbol(item.symbol);
+    const pairs = element('div', 'pairs');
+    pairs.append(...(data?.parents ?? []).map((name, index) => personLetter(letterOf(name), parentColor(index))));
+    return pairs;
+  }
+
   _renderEnd(ctx) {
     const s = ctx.texts.steps;
     this._statusTitle.textContent = s.doneTitle;
@@ -669,10 +690,10 @@ export class StepsPage {
     behind(this._setTitle, s.setTitle, this._setQuip);
     this._setRows.replaceChildren(
       ...doneRows(ctx.data, ctx.view, ctx.texts, ctx.locale).map((item) => {
-        const change = button('button plain', () => this._go(item.n));
+        const change = button('button', () => this._go(item.n));
         change.textContent = s.change;
         change.setAttribute('aria-label', fill(s.changeLabel, { what: item.name }));
-        return settingRow({ name: item.name, small: item.value, control: change }).el;
+        return settingRow({ lead: this._doneLead(item, ctx.data), name: item.name, small: item.value, control: change }).el;
       }),
     );
     this._today.textContent = s.goToday;
@@ -757,7 +778,7 @@ export class AddChildPage {
     this._answer = answerLine();
     this._box.append(this._title, this._sentence, this._choice, this._field, this._body, this._note, actions, this._answer);
     this._more = element('div', 'actions fit');
-    this._addUser = button('button', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
+    this._addUser = button('button plain', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
     this._more.append(this._addUser);
 
     // The end.
@@ -776,19 +797,20 @@ export class AddChildPage {
     this._setTitle.tabIndex = -1;
     this._setRows = element('div', 'rows');
     this._setQuip = element('span', 'quip');
-    this._setBox.append(this._setTitle, this._setRows);
     const toToday = element('div', 'actions');
     this._today = button('button main', () => this._navigate?.({ tab: 'today' }));
     toToday.append(this._today);
-    this._end.append(this._status, this._setBox, toToday);
+    this._setBox.append(this._setTitle, this._setRows, toToday);
+    this._end.append(this._status, this._setBox);
 
-    this._of = element('p', 'small step-of');
+    // "Step n of m" is the fact at the end of the row with the way back.
+    this._of = this._way.end;
     this._select = selectControl({ label: '', options: [], onChange: (value) => this._chooseTablet(value) });
     this._selectRow = settingRow({ name: '', control: this._select.el });
     this._stepper = stepper({ value: 0, min: 0, onChange: (value) => (this._nuces = value) });
     this._stepperRow = settingRow({ name: '', control: this._stepper.el });
 
-    this.root.append(this._way.el, this._marks, this._box, this._more, this._end, this._of);
+    this.root.append(this._way.el, this._marks, this._box, this._more, this._end);
     container.append(this.root);
     this.root.hidden = true;
   }
@@ -1062,18 +1084,17 @@ export class AddChildPage {
     const s = ctx.texts.steps;
     const t = ctx.texts.setup;
     const step = this._step;
-    this._way.update({ title: t.addChild });
-    this._way.back.setAttribute('aria-label', t.back);
-    this._renderMarks(ctx, step);
     const first = step === 1;
     const end = step === DONE;
     const child = first ? null : this._child();
     const shown = first || (ctx.data !== undefined && child !== null);
+    const of = typeof step === 'number' && shown ? fill(s.stepOf, { n: step, total: ADD_STEPS }) : '';
+    this._way.update({ title: t.addChild, fact: of });
+    this._way.back.setAttribute('aria-label', t.back);
+    this._renderMarks(ctx, step);
     this._marks.hidden = !shown;
     this._box.hidden = end || !shown;
     this._end.hidden = !end || !shown;
-    this._of.hidden = end || !shown;
-    this._of.textContent = typeof step === 'number' ? fill(s.stepOf, { n: step, total: ADD_STEPS }) : '';
     this._more.hidden = !(first && ctx.admin);
     this._addUser.textContent = t.addUser;
     if (!shown) return;
@@ -1111,7 +1132,7 @@ export class AddChildPage {
       this._radioKey = signature;
       this._radios = new Map();
       this._choice.replaceChildren(
-        ...items.map((item) => {
+        ...items.map((item, position) => {
           const radio = button('row pick', () => this._choose(item.key, false));
           radio.setAttribute('role', 'radio');
           const text = element('span', 'text');
@@ -1120,7 +1141,7 @@ export class AddChildPage {
           text.append(label);
           const dot = element('i');
           dot.setAttribute('aria-hidden', 'true');
-          if (item.key !== WITHOUT) radio.append(personLetter(letterOf(item.label), childColor(0)));
+          if (item.key !== WITHOUT) radio.append(personLetter(letterOf(item.label), childColor(position)));
           radio.append(text, dot);
           this._radios.set(item.key, radio);
           return radio;
@@ -1205,7 +1226,7 @@ export class AddChildPage {
     ];
     this._setRows.replaceChildren(
       ...rows.map((item) => {
-        const change = button('button plain', () => this._navigate?.({ path: `${ctx.base}/child/${child.id}` }));
+        const change = button('button', () => this._navigate?.({ path: `${ctx.base}/child/${child.id}` }));
         change.textContent = s.change;
         change.setAttribute('aria-label', fill(s.changeLabel, { what: item.name }));
         return settingRow({ name: item.name, small: item.value, control: change }).el;

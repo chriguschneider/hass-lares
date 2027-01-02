@@ -138,7 +138,7 @@ export class EmptyState {
       if (this._target) navigate?.(this._target);
     });
     // A second, quiet button: sends one command, then leads on.
-    this._second = button('button plain', async () => {
+    this._second = button('button', async () => {
       const second = this._next;
       if (!second || this._running) return;
       this._running = true;
@@ -156,6 +156,8 @@ export class EmptyState {
     });
     this._answer = element('p', 'answer problem');
     this._answer.setAttribute('role', 'status');
+    // One row that may wrap; the second button stands beside the first.
+    this._buttons = element('div', 'actions fit');
     this.el.append(img, this._text, this._action);
   }
 
@@ -178,10 +180,13 @@ export class EmptyState {
     this._next = empty.second ?? null;
     if (empty.second) {
       this._second.textContent = empty.second.text;
-      this.el.append(this._second, this._answer);
+      this._buttons.append(this._action, this._second);
+      this.el.append(this._buttons, this._answer);
     } else {
+      this._buttons.remove();
       this._second.remove();
       this._answer.remove();
+      this.el.append(this._action);
     }
   }
 }
@@ -251,6 +256,7 @@ export function wayBack({ label, title, fact, onBack }) {
     el,
     back,
     heading,
+    end,
     update({ title: t, fact: f } = {}) {
       if (t !== undefined) heading.textContent = t;
       if (f !== undefined) {

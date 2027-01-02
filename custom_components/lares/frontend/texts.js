@@ -238,6 +238,9 @@ export const TEXTS = {
       goToday: 'Go to Today',
       noneSet: 'none',
       noDevices: 'no device',
+      tabletsNone: 'no tablet',
+      tabletsOne: '1 tablet',
+      tabletsOther: '{n} tablets',
       // Adding a child (#92)
       addNames: ['Child', 'Devices', 'Rules'],
       addChildTitle: 'Which child is it?',
@@ -559,6 +562,9 @@ export const TEXTS = {
       goToday: 'Zu Heute',
       noneSet: 'keine',
       noDevices: 'kein Gerät',
+      tabletsNone: 'kein Tablet',
+      tabletsOne: '1 Tablet',
+      tabletsOther: '{n} Tablets',
       // Adding a child (#92)
       addNames: ['Kind', 'Geräte', 'Regeln'],
       addChildTitle: 'Welches Kind ist es?',

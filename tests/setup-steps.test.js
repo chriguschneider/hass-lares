@@ -5,6 +5,7 @@ import { firstTimeModel, storedStep } from '../custom_components/lares/frontend/
 import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
 import { SetupView, resolveSetupPath } from '../custom_components/lares/frontend/page-setup.js';
 import { TodayView } from '../custom_components/lares/frontend/page-today.js';
+import { parentColor } from '../custom_components/lares/frontend/setup-parents.js';
 import { DONE, addMarksModel, doneRows, marksModel, parseAddStep, parseStep } from '../custom_components/lares/frontend/setup-steps.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
@@ -136,6 +137,10 @@ describe('the first time and the steps in the page', () => {
         'Step by step',
         'Do it myself',
       ]);
+      // Both in one row that may wrap; Do it myself is a grey button, not a link.
+      const row = box.children.find((c) => c.className === 'actions fit');
+      expect(row.children.map((c) => c.textContent)).toEqual(['Step by step', 'Do it myself']);
+      expect(button(box, 'Do it myself').className).toBe('button');
       button(box, 'Step by step').click();
       expect(led.at(-1)).toEqual({ text: 'Step by step', path: '/lares/setup/start/1' });
       expect(sent.filter((m) => m.type === 'lares/setup/finish')).toEqual([]);
@@ -564,7 +569,7 @@ describe('the first time and the steps in the page', () => {
     expect(rows.map((r) => r.name)).toEqual(['Parents', 'Children', 'Devices', 'Rules']);
     expect(rows[0].value).toBe('Kim, Robin');
     expect(rows[1].value).toBe('Alex');
-    expect(rows[2].value).toBe('Alex');
+    expect(rows[2].value).toBe('1 tablet');
     const changes = [...shown(steps._setRows)].filter((c) => c.textContent === 'Change');
     expect(changes).toHaveLength(4);
     changes[1].click();
@@ -573,6 +578,61 @@ describe('the first time and the steps in the page', () => {
     today.click();
     expect(led.at(-1)).toEqual({ tab: 'today' });
     expect(setup._page).toBe('start');
+  });
+
+  it('the look (#113): order of step 1, Step n of m in the row of the choice, own colours, grey buttons', async () => {
+    const { setup, steps } = await mount();
+    // Marks, the note, the box of the parents, the button for a new user.
+    const parents = steps._parents;
+    expect(steps.root.children.slice(0, 2)).toEqual([steps._marks, parents.root]);
+    expect(parents.root.children.filter((c) => !c.hidden)).toEqual([steps._saved, parents._box, parents._more]);
+    expect(parents._addUser.className).toBe('button plain');
+    expect(STYLE).toMatch(/\.guide \.parents\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+    expect(STYLE).toMatch(/\.guide \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
+    expect(STYLE).not.toMatch(/\.setup > \.ways/);
+    // Different colours by position, parents from the fourth.
+    const colours = parents._list.children.filter((r) => r.className.startsWith('row')).map((r) => r.children[0].style.background);
+    expect(colours[0]).toBe(parentColor(0));
+    expect(colours[1]).toBe(parentColor(1));
+    expect(colours[0]).not.toBe(colours[1]);
+    // Step n of m stands in the row of the choice, not below the box.
+    expect(setup._ways.children).toContain(steps.stepOf);
+    expect(steps.root.children).not.toContain(steps.stepOf);
+    expect(steps.stepOf.textContent).toBe('Step 1 of 4');
+  });
+
+  it('the look (#113): users of step 2 differ in colour, rows of step 4 have symbols', async () => {
+    const two = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+    const lead = (row) => row.children[0].style.background;
+    const rows = two.steps._body.children;
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map(lead)).size).toBe(3);
+    const four = await mount({ path: '/setup/start/4', view: VIEW({ done: false, step: 4, waiting: 0 }) });
+    const leads = four.steps._body.children.map((row) => row.children[0].className);
+    expect(leads.every((c) => c === 'round')).toBe(true);
+    expect(leads).toHaveLength(3);
+  });
+
+  it('the look (#113): the end counts tablets, has grey Change buttons and Go to Today inside the box', async () => {
+    const one = (tablet) => ({ id: 'c', name: 'Alex', waiting: false, nuces_per_day: 6, tablet, color: 0 });
+    const counts = (language, list) => doneRows(DATA(list), VIEW(), language, 'en')[2].value;
+    expect(counts(en, [])).toBe('no tablet');
+    expect(counts(en, [one('t1')])).toBe('1 tablet');
+    expect(counts(en, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 tablets');
+    expect(counts(de, [])).toBe('kein Tablet');
+    expect(counts(de, [one('t1')])).toBe('1 Tablet');
+    expect(counts(de, [one('t1'), { ...one('t2'), id: 'd' }, { ...one('t3'), id: 'e' }])).toBe('3 Tablets');
+    const { steps } = await mount({
+      path: '/setup/start/done',
+      view: VIEW({ done: true, step: 4, waiting: 0 }, { children: [{ id: 'c', name: 'Alex', color: 0, balance: 0 }] }),
+      data: DATA([one('t1')]),
+    });
+    const rows = steps._setRows.children;
+    expect(rows.map((r) => r.children[0].className)).toEqual(['pairs', 'round', 'round', 'round']);
+    expect(rows[0].children[0].children).toHaveLength(2);
+    expect(rows.map((r) => r.children.at(-1).children[0].className)).toEqual(['button', 'button', 'button', 'button']);
+    expect(steps._setBox.children).toContain(steps._today.parentNode ?? steps._today);
+    expect(steps._end.children).toEqual([steps._status, steps._setBox]);
   });
 
   it('leaves the sentence out when no child started or the number is 0', async () => {
@@ -590,7 +650,9 @@ describe('the first time and the steps in the page', () => {
     const { setup, steps, sent } = await mount({ view, path: '/setup/start/3', data: DATA() });
     expect(setup._page).toBe('start');
     expect(steps._step).toBe(1);
-    expect(setup._ways.hidden).toBe(true);
+    // The choice is not offered; the row still says where the step stands.
+    expect(setup._choice.hidden).toBe(true);
+    expect(setup._ways.hidden).toBe(false);
     expect(sent.map((m) => m.type)).not.toContain('lares/setup');
     expect(sent.map((m) => m.type)).toContain('lares/setup/users');
   });
@@ -719,6 +781,16 @@ describe('adding a child: the page', () => {
     // Nothing is sent before the button.
     expect(commands(sent)).toEqual([]);
     expect(add._more.hidden).toBe(false);
+  });
+
+  it('the look (#113): Step n of m is the fact of the way back, users differ in colour, the button is plain', async () => {
+    const { add } = await mount();
+    expect(add._way.end.textContent).toBe('Step 1 of 3');
+    expect(add._way.el.children.at(-1)).toBe(add._of);
+    expect(add.root.children).not.toContain(add._of);
+    expect(add._addUser.className).toBe('button plain');
+    const colours = add._choice.children.slice(0, 3).map((r) => r.children[0].style.background);
+    expect(new Set(colours).size).toBe(3);
   });
 
   it('step 1 with a user: the name is taken over, and the child waits', async () => {

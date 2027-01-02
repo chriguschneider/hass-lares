@@ -17,7 +17,7 @@ import {
   switchControl,
   wayBack,
 } from './blocks.js';
-import { CHILD_COLORS, errorCode, errorText, letterOf } from './page-today.js';
+import { CHILD_COLORS, childColor, errorCode, errorText, letterOf } from './page-today.js';
 import { behind, showQuip } from './quips.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
@@ -35,6 +35,11 @@ export function parentsMessage(parents) {
 
 /** Adults take the last colour; the colours of children come first. */
 export const ADULT_COLOR = CHILD_COLORS[CHILD_COLORS.length - 1];
+
+/** Parents start at the fourth colour, so that they rarely share one with a child. */
+export function parentColor(position) {
+  return childColor(position + 3);
+}
 
 function listOf(names, locale, type) {
   const language = typeof locale === 'string' ? locale : (locale?.language ?? 'en');
@@ -115,12 +120,17 @@ export class ParentsPage {
     this._goodBox.append(this._goodTitle, this._goodText);
 
     const more = element('div', 'actions fit');
-    this._addUser = button('button', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
+    this._addUser = button('button plain', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
     more.append(this._addUser);
     this._more = more;
 
     this.root.append(this._back.el, this._box, this._goodBox, this._more);
     container.append(this.root);
+  }
+
+  /** Puts a line of the steps between the way back and the box. */
+  putNote(el) {
+    this.root.insertBefore(el, this._box);
   }
 
   /** Puts the focus on the title; the page does this when it opens. */
@@ -329,7 +339,7 @@ export class ParentsPage {
     const s = ctx.texts.setup;
     const name = this._names.get(id) ?? '';
     const shown = this._shownName(id, s);
-    const lead = personLetter(letterOf(name), ADULT_COLOR);
+    const lead = personLetter(letterOf(name), parentColor(this._layout?.order.indexOf(id) ?? 0));
     if (this._asking === id) {
       // In place of the row: the question and both answers.
       const ask = element('div', 'row ask');

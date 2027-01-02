@@ -5,6 +5,7 @@ import { STEPPER_DELAY } from '../custom_components/lares/frontend/blocks.js';
 import { SetupView } from '../custom_components/lares/frontend/page-setup.js';
 import { childColor } from '../custom_components/lares/frontend/page-today.js';
 import { choices, offeredTablets, offeredUsers, removeMessage, saveMessage } from '../custom_components/lares/frontend/setup-child.js';
+import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument } from './fake-dom.js';
 
@@ -125,6 +126,26 @@ describe('child: the page', () => {
     expect(page._letter.style.background).toBe(childColor(0));
     expect(selects(page).map((s) => s.getAttribute('aria-label'))).toEqual(['User of Alex', 'Tablet of Alex']);
     expect(page._devices.hidden).toBe(false);
+  });
+
+  it('is not the card of Today, gives its boxes a gap, and marks its rows with symbols (#113)', async () => {
+    const { page } = await mount();
+    expect(page.root.className).not.toMatch(/(^|\s)child(\s|$)/);
+    expect(page.root.className).toContain('child-page');
+    expect(STYLE).toMatch(/\.child-main\s*{\s*display:\s*grid;\s*gap:\s*var\(--s3\);/);
+    expect(STYLE).toMatch(/\.child-page \.end\s*{/);
+    expect(STYLE).not.toMatch(/\.child \.end\s*{/);
+    expect([page._userRow, page._nucesRow, page._tabletRow].map((row) => row.el.children[0].className)).toEqual(['round', 'round', 'round']);
+  });
+
+  it('the form: Colour is a field like Name, Cancel is a grey button before Save (#113)', async () => {
+    const { page } = await mount({ path: '/setup/child/alex/look' });
+    expect(page._colorField.className).toBe('field');
+    expect(page._colorField.children[0]).toBe(page._groupLabel);
+    expect(page._groupLabel.className).not.toContain('small');
+    expect(page._cancel.className).toBe('button');
+    const actions = page._save_.parentNode;
+    expect(actions.children).toEqual([page._cancel, page._save_]);
   });
 
   it('says it in German with du', async () => {
