@@ -238,7 +238,7 @@
       "message": "This use is switched off in the rules. Nothing was booked."
     },
     "daily_limit": {
-      "message": "Only {minutes_left} minutes of tablet time are left today, {nuces_left} Nuces. Nothing was given and nothing booked."
+      "message": "Only {minutes_left} minutes of tablet time are left today, {nuces_text}. Nothing was given and nothing booked."
     },
     "limit_unknown": {
       "message": "The tablet does not say what today's daily limit is, so it was not unlocked. Nothing was changed."

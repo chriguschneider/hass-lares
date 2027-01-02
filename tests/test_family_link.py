@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -1325,6 +1326,32 @@ def test_usage_devices_without_an_account_is_the_device_itself(
     adapter = FamilyLinkAdapter()
     assert adapter.usage_devices(hass, device.id) == {device.id: sensor.entity_id}
     assert adapter.usage_devices(hass, "gone") == {}
+
+
+def test_usage_devices_span_entries_and_leave_other_accounts_out(
+    hass: HomeAssistant, family_link_entry
+) -> None:
+    second = MockConfigEntry(domain=FAMILY_LINK_DOMAIN, state=ConfigEntryState.LOADED)
+    second.add_to_hass(hass)
+    account = _device(hass, family_link_entry, "Account of Alex", kind="account")
+    blue, blue_sensor = _below(hass, family_link_entry, "Blue tablet", account)
+    green, green_sensor = _below(hass, second, "Green phone", account)
+    other = _device(hass, second, "Account of Sam", "account")
+    _below(hass, second, "Red tablet", other)
+
+    found = FamilyLinkAdapter().usage_devices(hass, blue.id)
+    assert found == {
+        blue.id: blue_sensor.entity_id,
+        green.id: green_sensor.entity_id,
+    }
+
+
+def test_nothing_reads_the_device_registry_as_a_mapping() -> None:
+    root = Path(__file__).parent.parent / "custom_components" / "lares"
+    for path in root.rglob("*.py"):
+        text = path.read_text()
+        for bad in (".devices.values()", ".devices[", ".devices.items()"):
+            assert bad not in text, f"{path.name} uses {bad}"
 
 
 def test_screen_time_entity_is_the_sensor_of_that_device_alone(

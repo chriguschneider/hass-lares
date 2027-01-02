@@ -238,7 +238,7 @@
       "message": "Diese Verwendung ist in den Regeln ausgeschaltet. Nichts wurde gebucht."
     },
     "daily_limit": {
-      "message": "Heute bleiben nur noch {minutes_left} Minuten Tabletzeit, {nuces_left} Nuces. Nichts wurde freigegeben und nichts gebucht."
+      "message": "Heute bleiben nur noch {minutes_left} Minuten Tabletzeit, {nuces_text}. Nichts wurde freigegeben und nichts gebucht."
     },
     "limit_unknown": {
       "message": "Das Tablet sagt nicht, wie hoch das Tageslimit heute ist, darum wurde es nicht entsperrt. Nichts wurde geändert."

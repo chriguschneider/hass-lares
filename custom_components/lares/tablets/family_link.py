@@ -345,11 +345,15 @@ class FamilyLinkAdapter:
         if device.via_device_id is None:
             candidates = [device]
         else:
-            candidates = [
-                other
-                for other in devices.devices.values()
+            # The registry's mapping is deprecated; a device belongs to one
+            # config entry, but keying by id keeps each device once regardless.
+            below = {
+                other.id: other
+                for entry_id in _entries(hass)
+                for other in dr.async_entries_for_config_entry(devices, entry_id)
                 if other.via_device_id == device.via_device_id
-            ]
+            }
+            candidates = list(below.values())
         entities = er.async_get(hass)
         found: dict[str, str] = {}
         for candidate in candidates:
