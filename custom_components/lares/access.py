@@ -7,11 +7,15 @@ nobody a parent, and a call without a user is nobody's.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .const import (
+    COLORS,
+    CONF_COLOR,
+    CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
     CONF_TABLET,
@@ -19,10 +23,18 @@ from .const import (
     DEFAULT_NUCES_PER_DAY,
     SUBENTRY_CHILD,
 )
+from .tablets import get_adapter
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
+
+
+def is_color(value: Any) -> bool:
+    """A colour of the page: a whole number from 0 to 9, not a bool."""
+    return (
+        isinstance(value, int) and not isinstance(value, bool) and 0 <= value < COLORS
+    )
 
 
 @dataclass(frozen=True)
@@ -34,6 +46,8 @@ class Child:
     user_id: str | None
     nuces_per_day: int
     tablet: str | None = None
+    # Stored by the setup; None: the place in the family decides.
+    color: int | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,9 @@ class Family:
                     CONF_NUCES_PER_DAY, DEFAULT_NUCES_PER_DAY
                 ),
                 tablet=subentry.data.get(CONF_TABLET) or None,
+                color=(
+                    color if is_color(color := subentry.data.get(CONF_COLOR)) else None
+                ),
             )
             for subentry_id, subentry in entry.subentries.items()
             if subentry.subentry_type == SUBENTRY_CHILD
@@ -95,6 +112,25 @@ class Family:
         child = self.child_of(user_id)
         return [child] if child is not None else []
 
+    # -- colours (#84) -----------------------------------------------------
+
+    def view_color(self, child_id: str) -> int:
+        """What the view sends: the stored colour, else the place in the family
+        (the page takes it modulo its colours)."""
+        color = self.children[child_id].color
+        return color if color is not None else list(self.children).index(child_id)
+
+    def shown_color(self, child_id: str) -> int:
+        """The colour the page shows: the stored one, else the place modulo 10."""
+        return self.view_color(child_id) % COLORS
+
+    def free_color(self) -> int:
+        """For a new child: the lowest colour no child shows; when all are
+        shown, the number of children modulo 10. Duplicates are allowed."""
+        shown = {self.shown_color(child_id) for child_id in self.children}
+        free = [color for color in range(COLORS) if color not in shown]
+        return free[0] if free else len(self.children) % COLORS
+
 
 async def async_access(hass: HomeAssistant, family: Family, user_id: str | None) -> str:
     """``"parent"``, ``"child"``, ``"setup"`` or ``"none"``.
@@ -116,3 +152,57 @@ async def async_access(hass: HomeAssistant, family: Family, user_id: str | None)
         if parent is not None and parent.is_active:
             return access
     return "setup"
+
+
+def is_choosable(user: Any) -> bool:
+    """A user who can sign in: there, active and not made by the system."""
+    return user is not None and user.is_active and not user.system_generated
+
+
+async def async_check_child(
+    hass: HomeAssistant,
+    family: Family,
+    child_id: str | None,
+    *,
+    name: str,
+    user_id: str | None,
+    nuces_per_day: float,
+    tablet: str | None,
+) -> tuple[str, str] | None:
+    """Why this child may not be stored, as ``(field, code)``; None when it may.
+
+    One check for the dialog and the commands of the setup, so both refuse
+    the same. ``child_id`` is None for a new child. A user or tablet that is
+    stored for this child already may stay, also while it cannot be chosen
+    (the integration behind the tablet is away, the user switched off).
+    """
+    stored = family.children.get(child_id) if child_id is not None else None
+    if not name.strip():
+        return CONF_NAME, "no_name"
+    if (
+        not math.isfinite(nuces_per_day)
+        or nuces_per_day < 0
+        or nuces_per_day != int(nuces_per_day)
+    ):
+        return CONF_NUCES_PER_DAY, "not_whole"
+    if user_id is not None:
+        kept = stored is not None and stored.user_id == user_id
+        if not kept and not is_choosable(await hass.auth.async_get_user(user_id)):
+            return CONF_USER_ID, "unknown_user"
+        if family.is_parent(user_id):
+            return CONF_USER_ID, "child_is_parent"
+        owner = family.child_of(user_id)
+        if owner is not None and owner.child_id != child_id:
+            return CONF_USER_ID, "user_taken"
+    if tablet is not None:
+        kept = stored is not None and stored.tablet == tablet
+        if not kept and tablet not in {
+            known.device_id for known in get_adapter(hass).tablets(hass)
+        }:
+            return CONF_TABLET, "unknown_tablet"
+        if any(
+            other.tablet == tablet and other.child_id != child_id
+            for other in family.children.values()
+        ):
+            return CONF_TABLET, "tablet_taken"
+    return None

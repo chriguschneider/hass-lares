@@ -8,8 +8,9 @@ sidebar is drawn before any panel module is loaded.
 
 The commands are registered once per Home Assistant run, not per entry: a
 changed parent or child reloads the entry, and an open page must get the new
-view instead of losing its subscription. The server decides what a user sees;
-no user ID leaves it, only the names of parents, and only to a parent.
+view instead of losing its subscription. The server decides what a user sees.
+No ID of a parent leaves it, only their names, and only to a parent; the user
+and tablet IDs of the children go to a parent in the setup alone (#84).
 """
 
 from __future__ import annotations
@@ -223,8 +224,8 @@ async def async_family_view(
 ) -> dict[str, Any]:
     """What this user sees: children, the worth of a Nux, whether a parent.
 
-    The colour of a child is its place in the whole family, so a child sees
-    itself in the same colour as its parents see it.
+    The colour of a child is the stored one, else its place in the whole
+    family, so a child sees itself in the same colour as its parents see it.
     """
     family = store.family
     access = await async_access(hass, family, user_id)
@@ -237,7 +238,6 @@ async def async_family_view(
             "admin": user is not None and user.is_admin,
         }
     rules = store.rules
-    colours = {child_id: index for index, child_id in enumerate(family.children)}
     parent = family.is_parent(user_id)
     adapter = get_adapter(hass)
     children = []
@@ -246,7 +246,7 @@ async def async_family_view(
             "id": child.child_id,
             "name": child.name,
             "balance": store.ledger.balance(child.child_id),
-            "color": colours[child.child_id],
+            "color": family.view_color(child.child_id),
             "nuces_per_day": child.nuces_per_day,
         }
         # Only with a tablet: the page leaves its values out, not empty.
@@ -501,8 +501,9 @@ async def ws_setup(
     msg: dict[str, Any],
 ) -> None:
     """Who may do what and how the tablets connection is, for parents only
-    (ADR-0004). Read only: parents, children and tablets are changed in the
-    settings of Home Assistant."""
+    (ADR-0004). Read only; setup_commands.py changes it. The user and tablet
+    IDs of the children go to parents for the setup, never an ID of a parent.
+    """
     store = _loaded_store(hass)
     # Before anything else; without a loaded entry nobody is a parent.
     if store is None or not store.family.is_parent(connection.user.id):
@@ -520,6 +521,10 @@ async def ws_setup(
                     "id": child.child_id,
                     "name": child.name,
                     "own_user": child.user_id is not None,
+                    "user_id": child.user_id,
+                    "tablet": child.tablet,
+                    "nuces_per_day": child.nuces_per_day,
+                    "color": family.shown_color(child.child_id),
                 }
                 for child in family.children.values()
             ],
