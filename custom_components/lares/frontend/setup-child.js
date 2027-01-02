@@ -141,6 +141,7 @@ export class ChildPage {
 
     this._devices = element('section', 'box');
     this._devicesTitle = element('h2');
+    this._devicesTitle.tabIndex = -1;
     this._deviceList = element('div', 'rows');
     this._mainNote = element('p', 'small');
     this._answerDevices = answerLine();
@@ -565,7 +566,9 @@ export class ChildPage {
     if (signature !== this._deviceSignature) {
       this._deviceSignature = signature;
       const focused = focusedIn(this.root);
-      const before = this._deviceRows?.find((row) => row.control.el === focused)?.id;
+      const old = this._deviceRows ?? [];
+      const at = old.findIndex((row) => row.control.el === focused);
+      const before = at >= 0 ? old[at].id : undefined;
       this._deviceRows = rows.map((row) => {
         const control = switchControl({
           label: fill(t.deviceFor, { device: row.name, name }),
@@ -576,7 +579,19 @@ export class ChildPage {
         return { id: row.id, name: row.name, control, line };
       });
       this._deviceList.replaceChildren(...this._deviceRows.map((row) => row.line.el));
-      if (before !== undefined) this._deviceRows.find((row) => row.id === before)?.control.el.focus?.();
+      if (before !== undefined) {
+        const same = this._deviceRows.find((row) => row.id === before);
+        if (same) same.control.el.focus?.();
+        else {
+          // The row that had the focus is gone: the switch before it, else the
+          // one after it, else the title.
+          const ids = new Set(this._deviceRows.map((row) => row.id));
+          const prior = old.slice(0, at).reverse().find((row) => ids.has(row.id));
+          const next = old.slice(at + 1).find((row) => ids.has(row.id));
+          const target = prior ?? next;
+          (target ? this._deviceRows.find((row) => row.id === target.id).control.el : this._devicesTitle).focus?.();
+        }
+      }
     }
     const several = stored.length > 1;
     for (const row of this._deviceRows) {

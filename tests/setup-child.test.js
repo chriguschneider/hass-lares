@@ -294,6 +294,41 @@ describe('child: the page', () => {
     expect(deviceSwitch(page, 'not found right now for Mia')).toBeUndefined();
   });
 
+  it('moves the focus to the switch before, else after, else the title, when the focused row is gone', async () => {
+    const lost = { ...MIA, tablets: ['d-gone', 'd-mia'] };
+    const { page, show, ctx } = await mount({ path: '/setup/child/mia', data: { ...DATA, children: [ALEX, lost] } });
+    const gone = async (id, ...stored) => {
+      ctx.data = { ...DATA, children: [ALEX, { ...MIA, tablets: stored }] };
+      page._ctx.reload = undefined;
+      show({ ...VIEW });
+      await flush();
+      return id;
+    };
+    // The lost row is the last one: the switch before it takes the focus.
+    const sw = deviceSwitch(page, 'not found right now for Mia');
+    sw.focus();
+    sw.click();
+    await flush();
+    await gone('d-gone', 'd-mia');
+    expect(deviceSwitch(page, 'not found right now for Mia')).toBeUndefined();
+    expect(globalThis.document.activeElement).toBe(deviceSwitch(page, 'Tab Two for Mia'));
+    // Nothing before it: the one after it.
+    const first = { ...MIA, tablets: ['d-gone'] };
+    const again = await mount({ path: '/setup/child/mia', data: { ...DATA, children: [ALEX, first] }, tablets: [{ id: 'd-1', name: 'Tab One', child: null }] });
+    const lostRow = again.page._deviceRows.find((row) => row.name === 'not found right now');
+    expect(again.page._deviceRows.at(-1)).toBe(lostRow);
+    // The title takes it when no row is left.
+    const alone = await mount({ path: '/setup/child/mia', data: { ...DATA, children: [ALEX, first] }, tablets: [] });
+    const only = deviceSwitch(alone.page, 'not found right now for Mia');
+    only.focus();
+    alone.ctx.data = { ...DATA, children: [ALEX, { ...MIA, tablets: [] }] };
+    alone.page._ctx.reload = undefined;
+    alone.show({ ...VIEW });
+    await flush();
+    expect(alone.page._devicesTitle.tabIndex).toBe(-1);
+    expect(globalThis.document.activeElement).toBe(alone.page._devicesTitle);
+  });
+
   it('keeps the focus on the same switch when the rows are built again, and writes no ID', async () => {
     const { page, show } = await mount({ path: '/setup/child/mia' });
     deviceSwitch(page, 'Tab Two for Mia').focus();

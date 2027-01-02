@@ -875,6 +875,24 @@ h3.sub {
 .ways .step-of {
   margin-inline-start: auto;
 }
+/* "Step 3 of 4" stays beside the title, also in German at 360 px; the title
+   gives way. */
+.way-back > .small {
+  flex: none;
+  white-space: nowrap;
+}
+/* Step 3: the devices of a child are indented with a line at the left, at
+   most 20 px. */
+.guide .row.device,
+.guide .device-none {
+  margin-inline-start: min(20px, 4vw);
+  border-inline-start: 2px solid var(--divider-color);
+}
+.guide .device-none {
+  margin-block: 0;
+  padding: var(--s2);
+  color: var(--secondary-text-color);
+}
 /* Adding a child: the users to choose from, one radio each. */
 .guide .picks {
   display: grid;
