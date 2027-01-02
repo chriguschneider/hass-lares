@@ -204,3 +204,7 @@ Each of these holds from the release that brings it. Decided by: owner, ADR-0008
 - Nobody has to build a dashboard to use Lares.
 - Until the page lands, the scaffold's placeholder card is offered in the card
   picker. It does nothing useful, and there is no release with it.
+
+## Amendment 2027-01-02 (ADR-0010)
+
+`/lares/statistics/...` replaces the tab Activity; `/lares/activity` leads there. The bookings with who made them are a page behind the statistics of a child. Decided by: ADR-0008, ADR-0010.

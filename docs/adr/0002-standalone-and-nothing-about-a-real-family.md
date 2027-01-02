@@ -47,3 +47,7 @@ before it is built. How a learning app would connect is still not decided.
 
 The IDs of Home Assistant users may reach the page where people are chosen, for
 somebody who may set up Lares, and nowhere else. Decided by: owner, ADR-0008.
+
+## Amendment 2027-01-02 (ADR-0010)
+
+Lares keeps the time per app of each child and day, on the Home Assistant it runs on. Names of apps still appear in no file of the repo, no issue, no log and no diagnostics. Decided by: owner, ADR-0010.
