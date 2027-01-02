@@ -699,3 +699,94 @@ async def test_the_week_of_a_child_is_its_own(
     client = await connect(users.sam)
     answer = await _send(client, type="lares/week", first_day=1)
     assert [c["child"] for c in answer["result"]["children"]] == ["sam"]
+
+
+# -- lares/statistics (#131) --------------------------------------------------
+
+
+async def _statistics(client, **more: Any) -> dict[str, Any]:
+    return await _send(client, type="lares/statistics", period="week", offset=0, **more)
+
+
+async def test_a_parent_gets_the_statistics_of_every_child(
+    entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+
+    answer = await _statistics(client)
+
+    assert answer["success"]
+    assert [c["child"] for c in answer["result"]["children"]] == ["alex", "sam", "mia"]
+    one = await _statistics(client, child="sam")
+    assert [c["child"] for c in one["result"]["children"]] == ["sam"]
+    unknown = await _statistics(client, child="nobody")
+    assert unknown["error"]["code"] == "not_found"
+
+
+async def test_a_child_gets_only_its_own_statistics(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.alex)
+
+    answer = await _statistics(client)
+    own = await _statistics(client, child="alex")
+    sibling = await _statistics(client, child="sam")
+
+    assert [c["child"] for c in answer["result"]["children"]] == ["alex"]
+    assert [c["child"] for c in own["result"]["children"]] == ["alex"]
+    assert sibling["error"]["code"] == "not_found"
+    _assert_no_user_id(hass, answer)
+
+
+@pytest.mark.parametrize("who", ["admin", "wall"])
+async def test_nobody_else_gets_statistics(
+    entry, who: str, wall: MockUser, connect
+) -> None:
+    client = await connect(None if who == "admin" else wall)
+
+    answer = await _statistics(client)
+
+    assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_an_administrator_in_the_setup_gets_no_statistics(
+    hass: HomeAssistant, connect
+) -> None:
+    # No parent chosen yet: the administrator may only set up.
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lares",
+        options={CONF_PARENTS: []},
+        subentries_data=[_child("mia", "Mia", None)],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    answer = await _statistics(await connect(None))
+
+    assert answer["error"]["code"] == "unauthorized"
+
+
+@pytest.mark.parametrize("bad", [{"period": "decade"}, {"offset": 1}, {"offset": "-1"}])
+async def test_statistics_refuse_a_wrong_period(
+    entry, users: Users, connect, bad: dict[str, Any]
+) -> None:
+    client = await connect(users.robin)
+
+    answer = await _send(
+        client, **{"type": "lares/statistics", "period": "day", "offset": 0, **bad}
+    )
+
+    assert answer["error"]["code"] == "invalid_format"
+
+
+async def test_statistics_without_a_loaded_entry(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    answer = await _statistics(client)
+
+    assert answer["error"]["code"] == "not_loaded"
