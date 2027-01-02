@@ -2195,7 +2195,7 @@ describe('today: the view in a page', () => {
     expect(sliderOf(today, 'Alex')).toBeUndefined();
   });
 
-  it('draws no small nut beside the number of the slider, and the outline nut only when told', () => {
+  it('draws no small nut beside the number of the slider', () => {
     const today = mount(parentView([alex({ balance: 0 }), mia()]));
     const chosen = (name) => everything(spendIn(today, name)).find((el) => /chosen/.test(el.getAttribute?.('class') ?? ''));
     expect(chosen('Alex')).toBeUndefined();
@@ -2210,7 +2210,7 @@ describe('today: the view in a page', () => {
       ['#ff9800', '#8a5200', '7', 'round'],
       ['#f3dcb4', '#8a5200', '7', 'round'],
     ]);
-    expect(nut('x', true).getAttribute('class')).toBe('x off');
+    expect(drawn.getAttribute('class')).toBe('x');
     expect(decodeURIComponent(NUT_THUMB)).toContain('#ff9800');
   });
 

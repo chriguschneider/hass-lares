@@ -17,7 +17,6 @@ from custom_components.lares.tablets import (
     LOCK_UNKNOWN,
     TABLET_LOCKED,
     UNKNOWN,
-    AppsReading,
     Tablet,
     TabletError,
     TabletReading,
@@ -40,7 +39,6 @@ class FakeTablets:
     connected: bool = True
     devices: dict[str, Tablet] = field(default_factory=dict)
     readings: dict[str, TabletReading] = field(default_factory=dict)
-    app_readings: dict[str, AppsReading] = field(default_factory=dict)
     # Device -> the devices of its account with their screen time sensor.
     usage: dict[str, dict[str, str]] = field(default_factory=dict)
     # Device -> the entity ID of its own screen time sensor.
@@ -88,11 +86,6 @@ class FakeTablets:
 
     def last_value(self, hass: HomeAssistant) -> datetime | None:
         return self.reported if self.connected else None
-
-    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
-        if not self.connected:
-            return None
-        return self.app_readings.get(device_id)
 
     def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
         return dict(self.usage.get(device_id, {})) if self.connected else {}

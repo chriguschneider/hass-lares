@@ -50,26 +50,6 @@ UNKNOWN = TabletReading()
 
 
 @dataclass(frozen=True)
-class App:
-    """An app used today, as the page shows it. Never logged (ADR-0002); only
-    ``usage.py`` keeps app times, from ``UsedApp`` (ADR-0010)."""
-
-    name: str
-    minutes: int
-    """Whole minutes, at least 1: an app in the list was used."""
-    always_allowed: bool
-
-
-@dataclass(frozen=True)
-class AppsReading:
-    """The apps of a child today, most used first."""
-
-    apps: tuple[App, ...]
-    truncated: bool = False
-    """The tablet's list was cut, so it may miss apps."""
-
-
-@dataclass(frozen=True)
 class UsedApp:
     """An app one device used today, as ``usage.py`` keeps it (ADR-0010).
 
@@ -124,10 +104,6 @@ class TabletAdapter(Protocol):
 
     def last_value(self, hass: HomeAssistant) -> datetime | None:
         """When any tablet last reported a value; ``None`` when none has."""
-
-    def apps(self, hass: HomeAssistant, device_id: str) -> AppsReading | None:
-        """The apps used today; ``None`` (unknown, not "none") when the tablet
-        does not say, so the page never shows 0 minutes for it."""
 
     def usage_devices(self, hass: HomeAssistant, device_id: str) -> dict[str, str]:
         """Every device of the account of ``device_id`` (itself included) that

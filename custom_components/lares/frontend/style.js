@@ -441,12 +441,6 @@ h2 .quip {
   min-width: 0;
   gap: var(--s2);
 }
-/* The outline nut says there is nothing to use. */
-.nut svg.off path {
-  fill: none;
-  stroke: var(--secondary-text-color);
-  opacity: 0.6;
-}
 /* A box too narrow for the answer beside the number (the number, about
    65 px of answer, − and +) keeps a line below them free for it. */
 @container child (max-width: 299px) {
