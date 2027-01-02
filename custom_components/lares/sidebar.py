@@ -220,9 +220,11 @@ class Sidebar:
     def start(self, family_store: Any) -> None:
         """The page is ours: syncs may change sidebars again."""
         self.active = True
+        # Once per setup every user is looked at again; a booking sends the
+        # same store, and must not.
+        if family_store is not self.family_store:
+            self._done.clear()
         self.family_store = family_store
-        # Once per setup every user is looked at again.
-        self._done.clear()
 
     def stop(self) -> None:
         self.active = False
