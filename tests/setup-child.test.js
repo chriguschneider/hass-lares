@@ -22,8 +22,8 @@ import { FakeElement, fakeDocument } from './fake-dom.js';
 
 const en = TEXTS.en;
 const de = TEXTS.de;
-const ALEX = { id: 'alex', name: 'Alex', own_user: false, user_id: null, tablet: null, nuces_per_day: 3, color: 0 };
-const MIA = { id: 'mia', name: 'Mia', own_user: true, user_id: 'u-mia', tablet: 'd-mia', nuces_per_day: 2, color: 1 };
+const ALEX = { id: 'alex', name: 'Alex', own_user: false, user_id: null, tablets: [], nuces_per_day: 3, color: 0 };
+const MIA = { id: 'mia', name: 'Mia', own_user: true, user_id: 'u-mia', tablets: ['d-mia'], nuces_per_day: 2, color: 1 };
 const DATA = { parents: ['Kim'], children: [ALEX, MIA], admin: true, connection: { available: false, tablets: 0 } };
 const VIEW = {
   access: 'parent',
@@ -67,10 +67,10 @@ describe('child: offers', () => {
     expect(choices([], 'd-gone', 'None', 'x', false).options).toHaveLength(1);
   });
 
-  it('reads the devices of a child, the list first, the old field as a list of one', () => {
-    expect(tabletsOf({ tablets: ['d-2', 'd-1'], tablet: 'd-2' })).toEqual(['d-2', 'd-1']);
-    expect(tabletsOf({ tablet: 'd-1' })).toEqual(['d-1']);
-    expect(tabletsOf({ tablet: null })).toEqual([]);
+  it('reads the devices of a child from the list; the old field is not read any more', () => {
+    expect(tabletsOf({ tablets: ['d-2', 'd-1'] })).toEqual(['d-2', 'd-1']);
+    expect(tabletsOf({ tablet: 'd-1' })).toEqual([]);
+    expect(tabletsOf({})).toEqual([]);
     expect(tabletsOf(null)).toEqual([]);
   });
 

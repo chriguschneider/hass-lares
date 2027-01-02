@@ -7,10 +7,11 @@
 // `lares/statistics`; StatisticsView asks, drops late answers and puts the
 // model into the DOM. Unknown is never 0: an unknown value is hatched or a dash.
 
-import { Placeholder, EmptyState, button, element, personLetter } from './blocks.js';
+import { Placeholder, EmptyState, button, element } from './blocks.js';
 import { emptyOrFirstTime } from './first-time.js';
 import { Bars, PERIODS, periodLine } from './stats-blocks.js';
 import { nut } from './nut.js';
+import { AllBoxes, allModel, faceOf } from './statistics-all.js';
 import { asLocale, childColor, errorCode, formatMinutes, letterOf, nucesText } from './page-today.js';
 import { BookingsPage, LATEST, LatestBookings, bookingsMessage, latestModel } from './statistics-bookings.js';
 import { fill } from './texts.js';
@@ -132,7 +133,7 @@ export function dayHours(minutes) {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 
-function columnNames(answer, at, texts, locale) {
+export function columnNames(answer, at, texts, locale) {
   const { period, columns } = answer;
   const t = texts.stats;
   return at.map((i) => {
@@ -407,10 +408,16 @@ export function chipsModel(view) {
   }));
 }
 
-/** The child shown: the one of the address while it exists, else the first. */
+/**
+ * The child shown: the one of the address while it exists. None (*All*) for a
+ * parent with two or more children who names no child; everybody else sees the
+ * first, which for a child is itself.
+ */
 export function chosenChild(view, chosen) {
   const children = view?.children ?? [];
-  return (children.find((c) => c.id === chosen) ?? children[0])?.id ?? null;
+  const found = children.find((c) => c.id === chosen);
+  if (found) return found.id;
+  return chipsModel(view).length ? null : (children[0]?.id ?? null);
 }
 
 /** The command for the state. */
@@ -431,11 +438,16 @@ export function statisticsModel(view, state, answer, texts, locale) {
     next: state.offset < 0,
     chips: chipsModel(view).map((chip) => ({ ...chip, pressed: chip.id === state.child })),
   };
+  // *All* comes first, and only where there are chips at all.
+  if (line.chips.length) line.chips.unshift({ all: true, id: null, name: t.all, pressed: state.child === null });
   if (view === undefined) return { loading: true, line };
   if (view === null) return { empty: { text: texts.today.notLoaded }, line };
   if (!(view.children ?? []).length) return { empty: { text: texts.today.noChildren }, line };
   if (answer === undefined) return { loading: true, line };
   if (answer === null) return { failed: t.failed, line };
+  if (state.child === null && line.chips.length) {
+    return { line, all: allModel(chipsModel(view), answer, texts, locale) };
+  }
   const entry = (answer.children ?? []).find((c) => c.child === state.child) ?? answer.children?.[0];
   if (!entry) return { failed: t.failed, line };
   const none = !(entry.minutes ?? []).some(isNum);
@@ -522,7 +534,8 @@ export class StatisticsView {
       onStep: (step) => this._go({ offset: Math.min(0, this._state.offset + step) }),
     });
     this._buildBoxes();
-    this.root.append(this._placeholder.el, this._empty.el, this._line.el, this._failed, this._grid, this._bookings.el);
+    this._all = new AllBoxes((child) => this._navigate?.({ path: statisticsAddress(this._prefix, child) }));
+    this.root.append(this._placeholder.el, this._empty.el, this._line.el, this._failed, this._grid, this._all.el, this._bookings.el);
     container.append(this.root);
   }
 
@@ -712,6 +725,7 @@ export class StatisticsView {
       this._line.el.hidden = true;
       this._failed.hidden = true;
       this._grid.hidden = true;
+      this._all.el.hidden = true;
       this.root.setAttribute('aria-busy', 'false');
       return;
     }
@@ -726,6 +740,8 @@ export class StatisticsView {
     }
     this._grid.hidden = !model.screen;
     if (model.screen) this._renderBoxes(model);
+    this._all.el.hidden = !model.all;
+    if (model.all) this._all.update(model.all);
     this.root.setAttribute('aria-busy', String(Boolean(model.loading)));
   }
 
@@ -739,23 +755,11 @@ export class StatisticsView {
       this._chipsKey = key;
       this._chipButtons = line.chips.map((chip) => {
         const el = button('chip', () => this._choose(chip.id));
-        el.dataset.value = chip.id;
-        const face = element('span', 'face');
-        face.setAttribute('aria-hidden', 'true');
-        face.style.setProperty('--c', chip.color);
-        const letter = personLetter(chip.letter, chip.color);
-        face.append(letter);
-        if (chip.picture) {
-          const img = element('img');
-          img.alt = '';
-          img.src = chip.picture;
-          // A photo that fails to load leaves the letter.
-          img.addEventListener('error', () => img.remove());
-          face.append(img);
-        }
+        el.dataset.value = chip.all ? 'all' : chip.id;
         const name = element('span', 'chip-name');
         name.textContent = chip.name;
-        el.append(face, name);
+        // *All* has no face: the word says it.
+        el.append(...(chip.all ? [name] : [faceOf(chip), name]));
         return el;
       });
       this._chips.replaceChildren(...this._chipButtons);

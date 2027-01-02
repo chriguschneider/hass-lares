@@ -141,6 +141,8 @@ export function periodLine({ period, title, back, next, onPeriod, onStep, left, 
  *  - line: one value or null per column, drawn as a line over the columns on
  *    the scale of the bars, broken at null. A value below 0 is drawn at 0;
  *    what says its real value is `read`.
+ *  - scale: a value the bars are at least as tall as, so that several charts
+ *    share one scale (the highest value of all of them).
  *  - read(i): {number, text} of column i; rest: {number, text} shown when no
  *    column is read.
  */
@@ -175,7 +177,7 @@ export class Bars {
     this.el.addEventListener('blur', () => this.leave());
   }
 
-  update({ label, columns = [], stack, side, average, line: series, now, labels = [], missing = [], read, rest, colors = SERIES_COLORS } = {}) {
+  update({ label, columns = [], stack, side, average, line: series, now, labels = [], missing = [], read, rest, colors = SERIES_COLORS, scale } = {}) {
     const stacked = !side || Boolean(stack);
     const lists = columns.map((c) =>
       [c].flat().slice(0, stacked ? MAX_STACK : undefined).map((v) => (isNumber(v) ? v : null)),
@@ -195,7 +197,7 @@ export class Bars {
     });
     const line = isNumber(average) ? average : null;
     const points = Array.isArray(series) ? series.map((v) => (isNumber(v) ? Math.max(v, 0) : null)) : [];
-    const max = Math.max(0, line ?? 0, ...top, ...points.filter((v) => v !== null));
+    const max = Math.max(0, line ?? 0, isNumber(scale) ? scale : 0, ...top, ...points.filter((v) => v !== null));
 
     // The line of the average crosses the value above a bar: then no value there.
     const crossed = (i) => line !== null && line >= top[i] && line <= top[i] + max * 0.14;

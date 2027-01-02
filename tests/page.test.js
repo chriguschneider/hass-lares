@@ -256,13 +256,14 @@ describe('the tab Statistics and its addresses', () => {
     page.disconnectedCallback();
   });
 
-  it('shows the child of the address, and the first without one', () => {
+  it('shows the child of the address, and all children without one', () => {
     const { page, moves, sent } = open({ parent: true, children: CHILDREN }, '/statistics/sam');
     expect(moves).toEqual([]);
     expect(sent.find((m) => m.type === 'lares/statistics').child).toBe('sam');
     const bare = open({ parent: true, children: CHILDREN }, '/statistics');
     expect(bare.moves).toEqual([]);
-    expect(bare.sent.find((m) => m.type === 'lares/statistics').child).toBe('alex');
+    // Two children and no child in the address: all of them, with no child named.
+    expect(bare.sent.find((m) => m.type === 'lares/statistics')).toEqual({ type: 'lares/statistics', period: 'week', offset: 0 });
     page.disconnectedCallback();
     bare.page.disconnectedCallback();
   });
@@ -2337,6 +2338,7 @@ describe('today: the view in a page', () => {
       '.chip-name',
       '.device-name',
       '.app-name',
+      '.kid-name',
     ]);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });

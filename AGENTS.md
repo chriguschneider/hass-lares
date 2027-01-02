@@ -283,7 +283,7 @@ Lessons from real integrations; several shipped with every test green.
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
 with its modules `page-today.js`, `page-statistics.js` (with
-`statistics-bookings.js` and `stats-blocks.js` behind it), `page-setup.js` (with `setup-parents.js`,
+`statistics-bookings.js`, `statistics-all.js` and `stats-blocks.js` behind it), `page-setup.js` (with `setup-parents.js`,
 `setup-child.js`, `setup-rules.js`, `setup-steps.js` and `setup-humour.js` behind it), `first-time.js`, `quips.js`, `blocks.js`, `design.js`, `style.js`,
 `symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
 release zip with the integration. They are plain ES modules with **no build step**: the
