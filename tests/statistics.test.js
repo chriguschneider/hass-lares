@@ -450,6 +450,215 @@ describe('the heat grid', () => {
   });
 });
 
+const APPS = [
+  { name: 'Drawpad', minutes: 90, always_allowed: true, change: 5 },
+  { name: 'Clips', minutes: 30, always_allowed: false, change: -3 },
+  { name: 'Quiz', minutes: 10, always_allowed: false, change: 0 },
+];
+const appsOf = (more, period = 'week', answerMore = {}) => answer(period, answerMore, { apps: APPS, apps_since: '2027-01-02', ...more });
+const appsBox = (view) => ({
+  rows: byClass(view._appsList, 'app-row'),
+  since: view._appsSince,
+  note: view._appsNote,
+  noData: view._appsNoData,
+});
+const STATE = { period: 'week', offset: 0, child: 'alex' };
+
+describe('the apps', () => {
+  it('are rows with a bar relative to the most used, the time and the change', async () => {
+    const { view } = make(() => Promise.resolve(appsOf()));
+    await flush();
+    const { rows, since, note, noData } = appsBox(view);
+    expect(view._apps.hidden).toBe(false);
+    expect(view._appsTitle.textContent).toBe('Apps');
+    expect(rows.map((r) => byClass(r, 'app-name')[0].textContent)).toEqual(['Drawpad', 'Clips', 'Quiz']);
+    expect(rows.map((r) => byClass(r, 'value')[0].textContent)).toEqual(['1 h 30 min', '30 min', '10 min']);
+    expect(rows.map((r) => byClass(r, 'bar')[0].children[0].style.width)).toEqual(['100%', '33%', '11%']);
+    // The change is per day, and the always allowed app says so on its row.
+    expect(rows.map((r) => byClass(r, 'app-note')[0].textContent)).toEqual(['+5 min a day · always allowed', '−3 min a day', 'no change']);
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe('Change a day against last week by Thursday.');
+    // Kept since before the period: no sentence, no hatched area.
+    expect(since.hidden).toBe(true);
+    expect(noData.hidden).toBe(true);
+  });
+
+  it('say since when Lares wrote them down where the period starts earlier, and still list them', async () => {
+    const { view } = make(() => Promise.resolve(appsOf({ apps_since: '2027-01-06' })));
+    await flush();
+    const { rows, since, noData } = appsBox(view);
+    expect(rows).toHaveLength(3);
+    expect(since.hidden).toBe(false);
+    expect(since.textContent).toBe('Lares has written down apps since Jan 6. Older days are missing.');
+    expect(noData.hidden).toBe(true);
+    view.update(VIEW, DE, 'de');
+    expect(since.textContent).toMatch(/^Lares hat Apps seit 6\. Jan/);
+    expect(since.textContent).toMatch(/Ältere Tage fehlen\.$/);
+  });
+
+  it('are one hatched area only when the period ends before the first day', async () => {
+    const { view } = make(() => Promise.resolve(appsOf({ apps: [], apps_since: '2027-01-11' })));
+    await flush();
+    const { rows, since, noData } = appsBox(view);
+    expect(noData.hidden).toBe(false);
+    expect(noData.className).toContain('unknown-area');
+    expect(view._appsNoDataText.textContent).toBe('No data');
+    expect(view._appsList.hidden).toBe(true);
+    expect(view._appsEmpty.hidden).toBe(true);
+    expect(rows).toHaveLength(0);
+    expect(since.hidden).toBe(true);
+    // The last day of the period is the first kept day: a list, not the area.
+    expect(statisticsModel(VIEW, STATE, appsOf({ apps_since: '2027-01-10' }), EN, 'en').apps.hatched).toBe(false);
+  });
+
+  it('are hatched with no sentence when nothing is written down yet', async () => {
+    const { view } = make(() => Promise.resolve(appsOf({ apps: [], apps_since: null })));
+    await flush();
+    const { since, noData } = appsBox(view);
+    expect(noData.hidden).toBe(false);
+    expect(since.hidden).toBe(true);
+    expect(view._appsList.hidden).toBe(true);
+  });
+
+  it('leave out the change note without a change, and say so when no app was used', async () => {
+    const { view } = make(() => Promise.resolve(appsOf({ apps: [{ name: 'Clips', minutes: 5, always_allowed: false, change: null }] })));
+    await flush();
+    expect(byClass(view._appsList, 'app-note')).toHaveLength(0);
+    expect(view._appsNote.hidden).toBe(true);
+    expect(statisticsModel(VIEW, STATE, appsOf({ apps: [] }), EN, 'en').apps.empty).toBe('No apps used.');
+  });
+
+  it('are not shown when the server sends none, and speak German', () => {
+    expect(statisticsModel(VIEW, STATE, answer(), EN, 'en').apps).toBeNull();
+    const de = statisticsModel(VIEW, STATE, appsOf(), DE, 'de').apps;
+    expect(de.items.map((i) => i.change)).toEqual(['+5 min pro Tag', '−3 min pro Tag', 'keine Veränderung']);
+    expect(de.items[0].allowed).toBe('immer erlaubt');
+    expect(de.note).toBe('Veränderung pro Tag gegenüber in der letzten Woche bis Donnerstag.');
+  });
+});
+
+const NUCES_WEEK = {
+  received: 6,
+  taken: 0,
+  tablet: 3,
+  pocket_money: 1,
+  minutes_released: 15,
+  balance: 2,
+  in: [2, 0, 4, 0, null, null, null],
+  out: [1, 3, 0, 0, null, null, null],
+  stand: [1, -2, 2, 2, null, null, null],
+};
+const account = (period, nuces, more = {}, language = 'en') =>
+  statisticsModel(VIEW, { period, offset: 0, child: 'alex' }, answer(period, more, { nuces }), language === 'en' ? EN : DE, language).account;
+const days = (n) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10));
+const months = Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, '0')}`);
+
+describe('the account of Nuces', () => {
+  it('shows the balance with the nut and the sentence, and a chart of received and spent with the balance as a line', async () => {
+    const { view } = make(() => Promise.resolve(answer('week', {}, { nuces: NUCES_WEEK })));
+    await flush();
+    expect(view._account.hidden).toBe(false);
+    expect(view._accountTitle.textContent).toBe('Nuces account');
+    expect(view._balanceText.textContent).toBe('2');
+    expect(all(view._balance).filter((n) => n.getAttribute('class') === 'account-nut')).toHaveLength(1);
+    expect(view._accountSentence.textContent).toBe('6 Nuces received, 4 Nuces spent');
+    expect(view._accountBars.el.hidden).toBe(false);
+    expect(view._accountNoData.hidden).toBe(true);
+    // Side by side, not stacked; unknown days are hatched.
+    const columns = view._accountBars._columns;
+    expect(columns).toHaveLength(7);
+    expect(columns[0].className).toBe('column');
+    expect(columns[0].children.filter((c) => c.tagName === 'I')).toHaveLength(2);
+    expect(columns[4].className).toContain('unknown-area');
+    // The line follows the balance and is there for the known days only.
+    expect(view._accountBars._series.hidden).toBe(false);
+    expect(view._accountBars._series.children).toHaveLength(1);
+    expect(view._accountLegend.children.map((c) => c.children[1].textContent)).toEqual(['Received', 'Spent', 'Balance']);
+    expect(view._accountLegend.children[2].children[0].className).toBe('line');
+  });
+
+  it('reads a touched column with the balance of that day', async () => {
+    const { view } = make(() => Promise.resolve(answer('week', {}, { nuces: NUCES_WEEK })));
+    await flush();
+    view._accountBars.show(2);
+    expect(view._balanceText.textContent).toBe('2');
+    expect(view._accountSentence.textContent).toBe('Wednesday, January 6: 4 Nuces received, 0 Nuces spent');
+    // Below 0 it is drawn at 0 and read as it is.
+    view._accountBars.show(1);
+    expect(view._balanceText.textContent).toBe('-2');
+    const points = view._accountBars._series.children[0].getAttribute('points').split(' ');
+    expect(points[1].split(',')[1]).toBe('100');
+    view._accountBars.show(4);
+    expect(view._balanceText.textContent).toBe('–');
+    expect(view._accountSentence.textContent).toBe('Friday, January 8: No data');
+    view._accountBars.leave();
+    expect(view._balanceText.textContent).toBe('2');
+  });
+
+  it('is the number and the sentence only for a day', () => {
+    const model = account('day', { received: 3, tablet: 1, pocket_money: 0, balance: 5, in: [], out: [], stand: [] }, { columns: Array.from({ length: 24 }, (_, i) => i) });
+    expect(model.chart).toBeNull();
+    expect(model.hatched).toBe(false);
+    expect(model.number).toBe('5');
+    expect(model.sentence).toBe('3 Nuces received, 1 Nux spent');
+  });
+
+  it('has bars and a line for a month, over every day', () => {
+    const n = 30;
+    const nuces = {
+      received: 5,
+      tablet: 2,
+      pocket_money: 0,
+      balance: 3,
+      in: Array.from({ length: n }, (_, i) => (i === 3 ? 5 : 0)),
+      out: Array.from({ length: n }, (_, i) => (i === 9 ? 2 : 0)),
+      stand: Array.from({ length: n }, (_, i) => (i < 3 ? null : i < 9 ? 5 : 3)),
+    };
+    const model = account('month', nuces, { columns: days(n), now: 29 });
+    expect(model.chart.columns).toHaveLength(n);
+    expect(model.chart.side).toBe(true);
+    expect(model.chart.line).toEqual(nuces.stand);
+    expect(model.chart.missing).toEqual([]);
+    expect(model.chart.legend.map((l) => l.text)).toEqual(['Received', 'Spent', 'Balance']);
+  });
+
+  it('has the balance at the end of each month for a year, and no line', () => {
+    const stand = [null, null, 4, 6, 6, -3, 2, 2, 2, 2, 2, 2];
+    const zero = stand.map(() => 0);
+    const model = account('year', { received: 9, tablet: 7, pocket_money: 0, balance: 2, in: zero, out: zero, stand }, { columns: months, now: 11 });
+    expect(model.chart.side).toBe(false);
+    expect(model.chart.line).toBeUndefined();
+    // The chart never goes below 0; the reading says -3.
+    expect(model.chart.columns[5]).toEqual([0]);
+    expect(model.chart.read(5).number).toBe('-3');
+    expect(model.chart.missing).toEqual([0, 1]);
+    expect(model.chart.legend.map((l) => l.text)).toEqual(['Balance at the end of the month']);
+    expect(model.number).toBe('2');
+  });
+
+  it('shows a balance below 0 as it is in the big number', () => {
+    expect(account('week', { ...NUCES_WEEK, balance: -4 }).number).toBe('-4');
+  });
+
+  it('is one hatched area when no day is known, and a dash without a balance', () => {
+    const none = { ...NUCES_WEEK, balance: null, in: Array(7).fill(null), out: Array(7).fill(null), stand: Array(7).fill(null) };
+    const model = account('week', none);
+    expect(model.hatched).toBe(true);
+    expect(model.chart).toBeNull();
+    expect(model.number).toBe('–');
+    expect(model.sentence).toBe('No data');
+  });
+
+  it('is left out when the server sends no account, and is in German', () => {
+    expect(account('week', { minutes_released: 45 })).toBeNull();
+    expect(account('week', undefined)).toBeNull();
+    const de = account('week', NUCES_WEEK, {}, 'de');
+    expect(de.sentence).toBe('6 Nuces erhalten, 4 Nuces ausgegeben');
+    expect(de.chart.legend.map((l) => l.text)).toEqual(['Erhalten', 'Ausgegeben', 'Guthaben']);
+    expect(de.chart.read(2).text).toBe('Mittwoch, 6. Januar: 4 Nuces erhalten, 0 Nuces ausgegeben');
+  });
+});
+
 describe('the texts and the style', () => {
   it('have the same keys in both languages', () => {
     const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`]));
@@ -459,13 +668,14 @@ describe('the texts and the style', () => {
 
   it('lets names shrink and break, rows wrap, and fixes no new width above 288 px', () => {
     const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
-    for (const selector of ['\\.chip-name', '\\.device-name']) {
+    for (const selector of ['\\.chip-name', '\\.device-name', '\\.app-name']) {
       expect(rule(selector), selector).toMatch(/min-width:\s*0;/);
       expect(rule(selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
     }
     expect(rule('\\.statistics \\.stat > span')).toMatch(/min-width:\s*0;/);
     expect(rule('\\.chip')).toMatch(/min-width:\s*0;/);
     expect(rule('\\.device-share')).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule('\\.app-row')).toMatch(/flex-wrap:\s*wrap;/);
     const block = STYLE.slice(STYLE.indexOf('/* Statistics of one child'));
     const widths = [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
     expect(widths.filter((w) => w > 288)).toEqual([]);

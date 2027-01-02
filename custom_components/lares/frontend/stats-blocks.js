@@ -1,7 +1,7 @@
 // Building blocks of the statistics that several boxes share: the line with
 // the period and paging, and bars whose values can be read by touch and keys.
 // They use the classes of design.js (ADR-0006, ADR-0010). Imports only
-// blocks.js, symbols.js and texts.js; nothing uses them yet.
+// blocks.js, symbols.js and texts.js.
 
 import { button, element, setOff } from './blocks.js';
 import { symbol } from './symbols.js';
@@ -15,6 +15,8 @@ export const SERIES_COLORS = ['var(--accent)', 'var(--cold)', 'var(--soft-strong
 // At most this many columns carry their value above the bar.
 const LABELLED_COLUMNS = 7;
 const MAX_STACK = 3;
+
+const SVG = 'http://www.w3.org/2000/svg';
 
 const pct = (value, max) => `${max > 0 ? Math.max(0, (value / max) * 100) : 0}%`;
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -128,7 +130,7 @@ export function periodLine({ period, title, back, next, onPeriod, onStep, left, 
  * read: the number and sentence of the `.stat` of the box, or only the
  * sentence of a `.readout` line.
  *
- * update({label, columns, stack, side, average, now, labels, missing, read, rest})
+ * update({label, columns, stack, side, average, line, now, labels, missing, read, rest})
  *  - columns: one entry per column, a list of values (a number is a list of
  *    one); a value is a number or null.
  *  - stack: the values lie on each other (at most 3); side: beside each other.
@@ -136,6 +138,9 @@ export function periodLine({ period, title, back, next, onPeriod, onStep, left, 
  *  - average: a dashed line at this value; now: index of the current column;
  *    labels: the text of the axis, one per column; missing: indexes of the
  *    columns that are not known (hatched).
+ *  - line: one value or null per column, drawn as a line over the columns on
+ *    the scale of the bars, broken at null. A value below 0 is drawn at 0;
+ *    what says its real value is `read`.
  *  - read(i): {number, text} of column i; rest: {number, text} shown when no
  *    column is read.
  */
@@ -148,6 +153,12 @@ export class Bars {
     this._scale = element('div', 'scale');
     this._average = element('div', 'average');
     this._average.hidden = true;
+    this._series = document.createElementNS(SVG, 'svg');
+    this._series.setAttribute('class', 'series');
+    this._series.setAttribute('viewBox', '0 0 100 100');
+    this._series.setAttribute('preserveAspectRatio', 'none');
+    this._series.setAttribute('aria-hidden', 'true');
+    this._series.hidden = true;
     this._now = element('span', 'at-now');
     this._now.hidden = true;
     this.el.append(this._area, this._scale);
@@ -164,7 +175,7 @@ export class Bars {
     this.el.addEventListener('blur', () => this.leave());
   }
 
-  update({ label, columns = [], stack, side, average, now, labels = [], missing = [], read, rest, colors = SERIES_COLORS } = {}) {
+  update({ label, columns = [], stack, side, average, line: series, now, labels = [], missing = [], read, rest, colors = SERIES_COLORS } = {}) {
     const stacked = !side || Boolean(stack);
     const lists = columns.map((c) =>
       [c].flat().slice(0, stacked ? MAX_STACK : undefined).map((v) => (isNumber(v) ? v : null)),
@@ -183,7 +194,8 @@ export class Bars {
       return stacked ? values.reduce((a, b) => a + b, 0) : Math.max(...values);
     });
     const line = isNumber(average) ? average : null;
-    const max = Math.max(0, line ?? 0, ...top);
+    const points = Array.isArray(series) ? series.map((v) => (isNumber(v) ? Math.max(v, 0) : null)) : [];
+    const max = Math.max(0, line ?? 0, ...top, ...points.filter((v) => v !== null));
 
     // The line of the average crosses the value above a bar: then no value there.
     const crossed = (i) => line !== null && line >= top[i] && line <= top[i] + max * 0.14;
@@ -237,6 +249,7 @@ export class Bars {
     } else {
       this._average.hidden = true;
     }
+    this._drawLine(points, max, count);
     const at = (i) => `${((i + 0.5) / count) * 100}%`;
     if (isNumber(now) && now >= 0 && now < count) {
       this._now.style.setProperty('--x', at(now));
@@ -258,6 +271,33 @@ export class Bars {
     if (this._at !== null && this._at >= count) this._at = null;
     if (this._at !== null) this.show(this._at);
     else this.leave();
+  }
+
+  // One polyline per run of known values; a run of one is drawn as a dot
+  // (a line of no length with round caps).
+  _drawLine(points, max, count) {
+    const runs = [];
+    let run = [];
+    points.slice(0, count).forEach((value, i) => {
+      if (value === null) {
+        if (run.length) runs.push(run);
+        run = [];
+        return;
+      }
+      const x = Math.round(((i + 0.5) / count) * 10000) / 100;
+      const y = Math.round((max > 0 ? 100 - (value / max) * 100 : 100) * 100) / 100;
+      run.push(`${x},${y}`);
+    });
+    if (run.length) runs.push(run);
+    this._series.replaceChildren(
+      ...runs.map((list) => {
+        const path = document.createElementNS(SVG, 'polyline');
+        path.setAttribute('points', (list.length === 1 ? [list[0], list[0]] : list).join(' '));
+        return path;
+      }),
+    );
+    this._series.hidden = !runs.length;
+    if (runs.length) this._area.append(this._series);
   }
 
   _write(reading) {

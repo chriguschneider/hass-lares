@@ -271,6 +271,44 @@ describe('Bars', () => {
   });
 });
 
+describe('Bars line', () => {
+  const make = () => new Bars({});
+  const runs = (bars) => bars._series.children.map((p) => p.getAttribute('points'));
+
+  it('is drawn on the scale of the bars, broken at null', () => {
+    const bars = make();
+    bars.update({ columns: [[2, 1], [4, 0], [1, 1], [0, 0]], side: true, line: [2, 4, null, 1] });
+    expect(bars._series.hidden).toBe(false);
+    // Four columns: x at 12.5, 37.5, 62.5, 87.5; the scale is 4.
+    expect(runs(bars)).toEqual(['12.5,50 37.5,0', '87.5,75 87.5,75']);
+  });
+
+  it('draws one value as a dot: a run of two equal points', () => {
+    const bars = make();
+    bars.update({ columns: [[1], [1]], line: [null, 3] });
+    expect(runs(bars)).toEqual(['75,0 75,0']);
+  });
+
+  it('is not there without values', () => {
+    const bars = make();
+    bars.update({ columns: [[1], [1]], line: [null, null] });
+    expect(bars._series.hidden).toBe(true);
+    expect(runs(bars)).toEqual([]);
+    bars.update({ columns: [[1], [1]] });
+    expect(bars._series.hidden).toBe(true);
+  });
+
+  it('draws a value below 0 at 0 and counts its own maximum into the scale', () => {
+    const bars = make();
+    bars.update({ columns: [[1], [1]], line: [-5, 2] });
+    expect(runs(bars)).toEqual(['25,100 75,0']);
+  });
+
+  it('stays out of the way of touch', () => {
+    expect(STYLE).toMatch(/\.bars > \.area > \.series\s*{[^}]*pointer-events:\s*none;/);
+  });
+});
+
 describe('STYLE', () => {
   it('holds no fixed colour', () => {
     expect(STYLE).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/i);

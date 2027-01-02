@@ -2227,7 +2227,7 @@ describe('today: the view in a page', () => {
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
     // The names of devices are typed in Family Link (#128).
-    // So are the names of children and of devices in the statistics (#134).
+    // So are the names of children, devices and apps in the statistics (#134, #139).
     expect(anywhere).toEqual([
       '.dev-name',
       '.choice.devices > button',
@@ -2237,6 +2237,7 @@ describe('today: the view in a page', () => {
       '.setup .row .text',
       '.chip-name',
       '.device-name',
+      '.app-name',
     ]);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });
