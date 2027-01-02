@@ -1,4 +1,4 @@
-// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit d6f1e4f, unchanged; Lares adds and overrides in style.js.
+// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 6892710, unchanged; Lares adds and overrides in style.js.
 export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes and building blocks.
    Rules and pictures: README.md in this folder. The mockups use this very file.
 
@@ -231,6 +231,14 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 @container (max-width: 400px) { .bars .scale .spare { display: none; } }
 .bars .scale .current { font-weight: 600; color: var(--primary-text-color); }
 .bars.reading .column:not(.read) > i { opacity: 0.35; }
+/* Two times against each other, such as day and hour: the darker, the more. */
+.heat { display: grid; gap: 2px; align-items: center; margin: var(--s2) 0; font-size: 12px; color: var(--secondary-text-color); }
+.heat .cell { display: block; height: 26px; border-radius: 3px; }
+.cell { background: var(--soft); }
+.cell.l1 { background: color-mix(in srgb, var(--accent-text) 30%, var(--card-background-color)); }
+.cell.l2 { background: color-mix(in srgb, var(--accent-text) 52%, var(--card-background-color)); }
+.cell.l3 { background: color-mix(in srgb, var(--accent-text) 76%, var(--card-background-color)); }
+.cell.l4 { background: var(--accent-text); }
 .readout { margin: var(--s2) 0 0; }
 .readout strong { color: var(--primary-text-color); }
 .bars + .legend { margin-top: 6px; }
@@ -266,6 +274,9 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .row > .symbol:last-child { color: var(--secondary-text-color); }
 .round { flex: none; position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); }
 .person { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 15px; font-weight: 600; background: var(--person); }
+/* The photo of a person: a ring in the colour of the person. Without a photo it is .person. */
+.face { display: block; flex: none; width: 32px; height: 32px; border: 2px solid var(--c); border-radius: 50%; overflow: hidden; }
+.face > :is(img, svg) { display: block; width: 100%; height: 100%; object-fit: cover; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
 .actions .button { white-space: normal; text-align: center; padding-block: 4px; } /* long words on a narrow screen */
 /* The chosen one of several boxes. Its button or a check mark says it too. */
