@@ -11,6 +11,15 @@ export const LOADING_DELAY = 1000;
 // on + are one command.
 export const STEPPER_DELAY = 500;
 
+/**
+ * The element that has the focus, as seen from `node`. Inside a shadow root
+ * `document.activeElement` is the host, so ask the root the node is in.
+ */
+export function focusedIn(node) {
+  const root = node?.getRootNode?.();
+  return root?.activeElement ?? globalThis.document?.activeElement ?? null;
+}
+
 export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -118,25 +127,67 @@ export class Placeholder {
 
 /** Empty: the colour icon, one sentence, one button that leads on. */
 export class EmptyState {
-  constructor(icon, navigate) {
+  constructor(icon, navigate, callWS) {
     this.el = element('div', 'empty box');
     const img = element('img');
     img.alt = '';
     if (icon) img.src = icon;
+    this._title = element('h2');
     this._text = element('p');
     this._action = button('button main', () => {
       if (this._target) navigate?.(this._target);
     });
+    // A second, quiet button: sends one command, then leads on.
+    this._second = button('button', async () => {
+      const second = this._next;
+      if (!second || this._running) return;
+      this._running = true;
+      setBusy(this._second, true);
+      this._answer.textContent = '';
+      try {
+        await callWS?.(second.send);
+        navigate?.(second.then);
+      } catch {
+        this._answer.textContent = second.failed ?? '';
+      } finally {
+        this._running = false;
+        setBusy(this._second, false);
+      }
+    });
+    this._answer = element('p', 'answer problem');
+    this._answer.setAttribute('role', 'status');
+    // One row that may wrap; the second button stands beside the first.
+    this._buttons = element('div', 'actions fit');
     this.el.append(img, this._text, this._action);
   }
 
   show(empty) {
     this.el.hidden = !empty;
     if (!empty) return;
+    // Only what is used is in the box: the title and the second button
+    // belong to the first time (first-time.js).
+    if (empty.title) {
+      this._title.textContent = empty.title;
+      this.el.insertBefore(this._title, this._text);
+    } else {
+      this._title.remove();
+    }
     this._text.textContent = empty.text;
+    this._text.hidden = !empty.text;
     this._target = empty.action ?? null;
     this._action.hidden = !empty.action;
     this._action.textContent = empty.action?.text ?? '';
+    this._next = empty.second ?? null;
+    if (empty.second) {
+      this._second.textContent = empty.second.text;
+      this._buttons.append(this._action, this._second);
+      this.el.append(this._buttons, this._answer);
+    } else {
+      this._buttons.remove();
+      this._second.remove();
+      this._answer.remove();
+      this.el.append(this._action);
+    }
   }
 }
 
@@ -205,6 +256,7 @@ export function wayBack({ label, title, fact, onBack }) {
     el,
     back,
     heading,
+    end,
     update({ title: t, fact: f } = {}) {
       if (t !== undefined) heading.textContent = t;
       if (f !== undefined) {
@@ -264,27 +316,33 @@ export function switchControl({ label, checked, onChange }) {
 /**
  * − value +. At `min` or `max` the button is off (not disabled, so the focus
  * stays); the value is announced politely.
+ *
+ * With `next(current, direction)` the steps are the caller's: it returns the
+ * next value (null is a value) or undefined where there is no step. Then a
+ * value between the steps is shown as it is; `min`, `max` and `step` are not
+ * used.
  */
-export function stepper({ value, min = -Infinity, max = Infinity, step = 1, format = String, onChange, minusLabel, plusLabel }) {
+export function stepper({ value, min = -Infinity, max = Infinity, step = 1, next, format = String, onChange, minusLabel, plusLabel }) {
   const el = element('span', 'stepper');
   let current = value;
   const clamp = (v) => Math.min(max, Math.max(min, v));
-  const move = (delta) => {
-    const next = clamp(current + delta);
-    if (next === current) return;
-    set(next);
-    onChange?.(next);
+  const target = (direction) => (next ? next(current, direction) : clamp(current + direction * step));
+  const move = (direction) => {
+    const to = target(direction);
+    if (to === undefined || to === current) return;
+    set(to);
+    onChange?.(to);
   };
-  const minus = roundButton('minus', minusLabel ?? '', () => move(-step));
-  const plus = roundButton('plus', plusLabel ?? '', () => move(step));
+  const minus = roundButton('minus', minusLabel ?? '', () => move(-1));
+  const plus = roundButton('plus', plusLabel ?? '', () => move(1));
   const shown = element('span', 'value');
   shown.setAttribute('aria-live', 'polite');
   el.append(minus, shown, plus);
-  function set(next) {
-    current = clamp(next);
+  function set(to) {
+    current = next ? to : clamp(to);
     shown.textContent = format(current);
-    setOff(minus, current <= min);
-    setOff(plus, current >= max);
+    setOff(minus, next ? next(current, -1) === undefined : current <= min);
+    setOff(plus, next ? next(current, 1) === undefined : current >= max);
   }
   set(value);
   return { el, minus, plus, value: shown, set, get current() { return current; } };

@@ -8,7 +8,6 @@
 
 import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
-import { RulesView } from './page-rules.js';
 import { SetupView, resolveSetupPath, setupPath } from './page-setup.js';
 import { EmptyState, SETTINGS_PATH, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
@@ -20,13 +19,14 @@ export const PAGE_TAG = 'lares-page';
 export const PAGE_PREFIX = '/lares';
 
 // Every tab has an address of its own: /lares/<tab>.
-export const TABS = ['today', 'activity', 'rules', 'setup'];
+export const TABS = ['today', 'activity', 'setup'];
+// The tab Rules went into Setup: its old address leads there.
+export const RULES_PATH = 'rules';
 export const DEFAULT_TAB = 'today';
 // The symbols of the tabs, as the family design names them.
 export const TAB_SYMBOLS = {
   today: 'calendar-today',
   activity: 'history',
-  rules: 'tune-variant',
   setup: 'cog',
 };
 // The colour icon, the same drawing as docs/images/icon.svg.
@@ -192,6 +192,15 @@ export class LaresPage extends Base {
   set route(route) {
     this._route = route;
     const tab = tabFromPath(route?.path);
+    if (String(route?.path ?? '').split('/').filter(Boolean)[0] === RULES_PATH) {
+      // A bookmark of the old tab Rules: Setup for a parent; a child, who has
+      // no Setup, is led on to Today once the view says so (_update).
+      navigate(setupPath(route.prefix), true);
+      this._route = { ...route, path: '/setup' };
+      this._tab = 'setup';
+      this._update();
+      return;
+    }
     if (!tab) {
       // /lares alone, or an address that is no tab: show Today, and replace
       // the address so that back does not return to it.
@@ -240,7 +249,7 @@ export class LaresPage extends Base {
   // Assistant.
   _lead(action) {
     if (action?.tab) this._open(action.tab, false);
-    else if (action?.path) navigate(action.path, false);
+    else if (action?.path) navigate(action.path, action.replace === true);
   }
 
   _build() {
@@ -303,7 +312,6 @@ export class LaresPage extends Base {
     const options = { navigate: (action) => this._lead(action), icon: ICON_URL, memory: MEMORY };
     this._today = new TodayView(this._content, (msg) => this._hass.callWS(msg), options);
     this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
-    this._rules = new RulesView(this._content, (msg) => this._hass.callWS(msg), options);
     this._setup = new SetupView(this._content, (msg) => this._hass.callWS(msg), options);
     this._noAccess = new EmptyState(ICON_URL, options.navigate);
     this._noAccess.el.hidden = true;
@@ -324,11 +332,12 @@ export class LaresPage extends Base {
     // Lares reloads (null) a parent's bookmark must survive.
     const setupOnly = isSetupOnly(this._view);
     if (setupOnly) {
-      // Without a parent every address leads to the parents.
-      if (tab !== 'setup' || resolveSetupPath(this._route?.path).page !== 'parents') {
+      // Without a parent every address leads to the first step.
+      const at = resolveSetupPath(this._route?.path);
+      if (tab !== 'setup' || at.page !== 'start' || at.params.step !== '1') {
         tab = 'setup';
         this._tab = tab;
-        navigate(setupPath(this._route?.prefix, 'parents'), true);
+        navigate(setupPath(this._route?.prefix, 'start', '1'), true);
       }
     } else if (this._view && !hasNoAccess(this._view) && !visibleTabs(this._view).includes(tab)) {
       tab = DEFAULT_TAB;
@@ -349,7 +358,7 @@ export class LaresPage extends Base {
     if (none) {
       // The address stays (a bookmark works again once somebody is added);
       // no view is updated, so no command but the subscription is sent.
-      for (const view of [this._today, this._activity, this._rules, this._setup]) {
+      for (const view of [this._today, this._activity, this._setup]) {
         view.root.hidden = true;
       }
       this._tablist.hidden = true;
@@ -366,12 +375,11 @@ export class LaresPage extends Base {
     const firstDay = firstDayOf(this._hass, this._language);
     this._today.root.hidden = tab !== 'today';
     this._activity.root.hidden = tab !== 'activity';
-    this._rules.root.hidden = tab !== 'rules';
     // Without a parent the other tabs have nothing to show and ask nothing.
     if (!setupOnly) {
-      this._today.update(this._view, texts, locale, { since });
-      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
-      this._rules.update(this._view, texts, locale);
+      const prefix = this._route?.prefix;
+      this._today.update(this._view, texts, locale, { since, prefix });
+      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, prefix);
     }
     this._setup.root.hidden = tab !== 'setup';
     this._setup.update(this._view, texts, locale, tab === 'setup', this._route);

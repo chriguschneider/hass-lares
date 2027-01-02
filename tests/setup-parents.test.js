@@ -1,13 +1,14 @@
 // The page Parents: the switches, what the server refuses, asking before
 // switching oneself off, and choosing the first parent (access "setup").
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SetupView } from '../custom_components/lares/frontend/page-setup.js';
+import { SetupView, setupModel } from '../custom_components/lares/frontend/page-setup.js';
 import { CHILD_COLORS } from '../custom_components/lares/frontend/page-today.js';
 import {
   ADULT_COLOR,
   USERS_PATH,
   initialSelection,
   orderUsers,
+  parentColor,
   parentsMessage,
   usersMessage,
 } from '../custom_components/lares/frontend/setup-parents.js';
@@ -80,7 +81,8 @@ describe('parents: the page', () => {
     const setup = new SetupView(new FakeElement('div'), callWS, { navigate: (action) => led.push(action) });
     setup.update(view, texts, locale, true, ROUTE);
     await settle();
-    const page = setup._parents;
+    // Without a parent the first of the steps is the page (#91).
+    const page = view.access === 'setup' ? setup._steps._parents : setup._parents;
     return { setup, page, sent, led };
   };
   const all = (page) => [...page.root.visible()];
@@ -107,7 +109,23 @@ describe('parents: the page', () => {
     const headings = all(page).filter((el) => el.tagName === 'H3');
     expect(headings.map((el) => el.textContent)).toEqual(['Other users']);
     expect(all(page).some((el) => el.textContent === 'Alex')).toBe(false);
-    expect(rows(page)[0].children[0].style.background).toBe(ADULT_COLOR);
+    // By position in the list, from the fourth colour on (#113).
+    expect(rows(page)[0].children[0].style.background).toBe(parentColor(0));
+    expect(rows(page)[1].children[0].style.background).toBe(parentColor(1));
+    expect(parentColor(0)).not.toBe(parentColor(1));
+  });
+
+  it('gives a parent the same colour here and in the overview, also with other users before (#116)', async () => {
+    const users = [
+      { id: 'id-abe', name: 'Abe', role: null, child: null, you: false },
+      { id: 'id-kim', name: 'Kim', role: 'parent', child: null, you: false },
+      { id: 'id-robin', name: 'Robin', role: 'parent', child: null, you: true },
+    ];
+    const { page } = await mount({ users });
+    const here = rows(page).map((row) => [row.children[0].textContent, row.children[0].style.background]);
+    const model = setupModel(VIEW, { data: OVERVIEW, failed: null }, en, 'en');
+    const there = model.family.parents.letters.map((p) => [p.letter, p.color]);
+    expect(here.slice(0, 2)).toEqual(there);
   });
 
   it('says it in German with du', async () => {
@@ -265,7 +283,8 @@ describe('parents: the page', () => {
     });
 
     it('shows what the server says after the button: the view turns into a parent view', async () => {
-      const { setup, page } = await mount({ users: NONE, view: SETUP_VIEW });
+      const { setup } = await mount({ users: NONE, view: SETUP_VIEW });
+      const page = setup._parents;
       setup.update(VIEW, en, 'en', true, ROUTE);
       await settle();
       expect(setup._page).toBe('parents');

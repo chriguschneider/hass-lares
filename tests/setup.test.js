@@ -12,6 +12,7 @@ import {
   setupPath,
 } from '../custom_components/lares/frontend/page-setup.js';
 import { CHILD_COLORS, SETTINGS_PATH, needsModel, todayModel, INITIAL_STATE as TODAY } from '../custom_components/lares/frontend/page-today.js';
+import { parentColor } from '../custom_components/lares/frontend/setup-parents.js';
 import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
@@ -163,18 +164,18 @@ describe('setup: the page follows the address', () => {
     page.disconnectedCallback();
   });
 
-  it('without a parent: only Setup, every address leads to the parents, nothing else is asked', async () => {
+  it('without a parent: only Setup, every address leads to the first step, nothing else is asked', async () => {
     const view = { access: 'setup', parent: false, children: [], admin: true };
     const { page, moves, calls } = mount('/today', view);
     await settle();
     expect(visibleTabs(view)).toEqual(['setup']);
-    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/start/1']);
     expect(page._tab).toBe('setup');
     for (const name of TABS) expect(page._tabs[name].button.hidden).toBe(name !== 'setup');
     page.route = { prefix: '/lares', path: '/setup' };
-    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/start/1']);
     expect(calls.filter((type) => type !== 'lares/setup/users')).toEqual([]);
-    expect(page._setup._parents._back.back.hidden).toBe(true);
+    expect(page._setup._steps._parents._back.back.hidden).toBe(true);
     page.disconnectedCallback();
   });
 });
@@ -182,15 +183,15 @@ describe('setup: the page follows the address', () => {
 describe('setup: who sees the tab', () => {
   it('shows Setup to parents only, and not before the server said', () => {
     expect(visibleTabs({ parent: true })).toEqual(TABS);
-    expect(visibleTabs({ parent: false })).toEqual(['today', 'activity', 'rules']);
+    expect(visibleTabs({ parent: false })).toEqual(['today', 'activity']);
     expect(visibleTabs(undefined)).not.toContain('setup');
     expect(visibleTabs(null)).not.toContain('setup');
   });
 
   it('moves between the tabs that are there', () => {
     const tabs = visibleTabs({ parent: false });
-    expect(nextTab('rules', 'ArrowRight', tabs)).toBe('today');
-    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('rules');
+    expect(nextTab('activity', 'ArrowRight', tabs)).toBe('today');
+    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('activity');
   });
 
   it('asks the server for the setup with a command of its own', () => {
@@ -238,26 +239,26 @@ describe('setup: what is shown', () => {
       ['M', 'Mia', 'no device'],
     ]);
     expect(children[0].color).not.toBe(children[1].color);
-    // Adults take the last colour.
+    // The colours of the page of the parents (#116): one per position there.
     expect(parents.letters).toEqual([
-      { letter: 'K', color: CHILD_COLORS.at(-1) },
-      { letter: 'R', color: CHILD_COLORS.at(-1) },
+      { letter: 'K', color: parentColor(0) },
+      { letter: 'R', color: parentColor(1) },
     ]);
   });
 
-  it('leads every parent to the page of a child; only administrators add one', () => {
+  it('leads every parent to the page of a child, and to the steps that add one', () => {
     const admin = setupModel(VIEW, loaded(), en, 'en');
     expect(admin.family.children.map((c) => c.to)).toEqual([
       { page: 'child', id: 'alex' },
       { page: 'child', id: 'mia' },
     ]);
-    expect(admin.family.add).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    expect(admin.family.add).toEqual({ text: 'Add a child', to: { page: 'add' } });
     expect(admin.family.note).toBeNull();
     expect(admin.thisPage.settings).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
     const other = setupModel(VIEW, loaded({ ...DATA, admin: false }), en, 'en');
     expect(other.family.children.map((c) => c.to.page)).toEqual(['child', 'child']);
-    expect(other.family.add).toBeNull();
-    expect(other.family.note).toBe(en.setup.askAdmin);
+    expect(other.family.add).toEqual({ text: 'Add a child', to: { page: 'add' } });
+    expect(other.family.note).toBeNull();
     expect(other.thisPage.settings).toBeNull();
   });
 
@@ -350,12 +351,12 @@ describe('setup: the overview in the DOM', () => {
   const all = (view) => [...view.root.visible()];
   const texts = (view) => all(view).map((el) => el.textContent).filter(Boolean);
 
-  it('draws the three boxes with a title each', async () => {
+  it('draws the four boxes with a title each', async () => {
     const { view } = await mount();
     const boxes = view._boxes.children;
-    expect(boxes.map((box) => box.children[0].textContent)).toEqual(['Family', 'Connections', 'This page']);
+    expect(boxes.map((box) => box.children[0].textContent)).toEqual(['Family', 'Rules for everybody', 'Connections', 'This page']);
     const german = await mount(DATA, de, 'de');
-    expect(german.view._boxes.children.map((box) => box.children[0].textContent)).toEqual(['Familie', 'Verbindungen', 'Diese Seite']);
+    expect(german.view._boxes.children.map((box) => box.children[0].textContent)).toEqual(['Familie', 'Regeln für alle', 'Verbindungen', 'Diese Seite']);
   });
 
   it('leads the row Parents and Who sees the page to the parents', async () => {
@@ -370,7 +371,7 @@ describe('setup: the overview in the DOM', () => {
     expect(led.at(-1)).toEqual({ path: '/lares/setup/parents' });
   });
 
-  it('leads from a child to its page, and administrators to the settings to add one', async () => {
+  it('leads from a child to its page, and every parent to the steps to add one', async () => {
     const { view, led } = await mount();
     const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
     const alex = rows.find((row) => row.children[0].textContent === 'A');
@@ -381,19 +382,18 @@ describe('setup: the overview in the DOM', () => {
     // A plus in front, and as wide as its words (#102).
     expect(add.children[0].children[0].getAttribute('d')).toBe(SYMBOLS.plus);
     expect(add.parentNode.className).toBe('actions fit');
-    expect(led.at(-1)).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add' });
     const quiet = all(view).find((el) => el.className === 'button plain');
     expect(quiet.textContent).toBe(en.today.openSettings);
     expect(quiet.parentNode.className).toBe('actions fit');
   });
 
-  it('gives another parent the page of a child too, and says who adds one', async () => {
+  it('gives another parent the page of a child and the button to add one, but no settings', async () => {
     const { view, led } = await mount({ ...DATA, admin: false });
     const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
     rows.find((row) => row.children[0].textContent === 'M').click();
     expect(led.at(-1)).toEqual({ path: '/lares/setup/child/mia' });
-    expect(texts(view)).toContain(en.setup.askAdmin);
-    expect(texts(view)).not.toContain('Add a child');
+    expect(texts(view)).toContain('Add a child');
     expect(all(view).some((el) => el.className === 'button plain')).toBe(false);
   });
 
@@ -401,6 +401,10 @@ describe('setup: the overview in the DOM', () => {
     const { view } = await mount();
     const mark = all(view).find((el) => el.className === 'mark little ok');
     expect(mark).toBeDefined();
+    // Before the text, as in the design (#116), not at the end of the row.
+    const row = mark.parentNode;
+    expect(row.children[0]).toBe(mark);
+    expect(row.children.at(-1)).not.toBe(mark);
     const bad = await mount({ ...DATA, connection: { ...CONNECTION, problem: true } });
     expect(all(bad.view).some((el) => el.className === 'mark little problem')).toBe(true);
     expect(texts(bad.view)).toContain(en.setup.connectionProblem);

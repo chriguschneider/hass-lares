@@ -1,6 +1,7 @@
 // The tab Setup (ADR-0006, ADR-0008): what belongs to whom, and the pages
 // behind it. `/lares/setup` is the overview, `/lares/setup/parents` the
-// parents, `/setup/child/<id>` a child and `.../look` its name and colour;
+// parents, `/setup/child/<id>` a child and `.../look` its name and colour,
+// `/setup/rule/nux` and `/setup/rule/limit` the rules for everybody;
 // later pages add an entry to SETUP_PAGES and need no other change in the
 // routing.
 //
@@ -12,13 +13,14 @@
 import {
   button,
   element,
+  focusedIn,
   leadRow,
   personLetter,
+  roundSymbol,
   settingRow,
 } from './blocks.js';
 import { formatDateTime } from './page-activity.js';
 import {
-  CHILD_COLORS,
   EmptyState,
   Placeholder,
   SETTINGS_PATH,
@@ -27,8 +29,12 @@ import {
   errorText,
   letterOf,
 } from './page-today.js';
+import { STEP_COUNT, storedStep } from './first-time.js';
 import { ChildPage } from './setup-child.js';
-import { ParentsPage } from './setup-parents.js';
+import { HumourRow } from './setup-humour.js';
+import { ParentsPage, parentColor } from './setup-parents.js';
+import { RulesPage, rulesSummary } from './setup-rules.js';
+import { AddChildPage, StepsPage } from './setup-steps.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -40,9 +46,17 @@ export function setupMessage() {
 
 // A pattern is a list of segments; ":name" takes whatever stands there.
 export const SETUP_PAGES = [
+  { name: 'overview', pattern: ['overview'] },
+  // /start/1 to /start/4 and /start/done: the steps (#91)
+  { name: 'start', pattern: ['start', ':step'] },
+  // /add is the first of three steps; the child is there from step 2 on (#92)
+  { name: 'add', pattern: ['add'] },
+  { name: 'add', pattern: ['add', ':id', ':step'] },
   { name: 'parents', pattern: ['parents'] },
   { name: 'child', pattern: ['child', ':id'] },
   { name: 'look', pattern: ['child', ':id', 'look'] },
+  { name: 'nux', pattern: ['rule', 'nux'] },
+  { name: 'limit', pattern: ['rule', 'limit'] },
 ];
 
 /**
@@ -59,6 +73,10 @@ export function resolveSetupPath(path) {
     const fits = page.pattern.every((part, i) =>
       part.startsWith(':') ? ((params[part.slice(1)] = segments[i]), true) : part === segments[i],
     );
+    // Only the four steps and the end are pages; any other address is none.
+    if (fits && page.name === 'start' && !new RegExp(`^([1-${STEP_COUNT}]|done)$`).test(params.step)) continue;
+    // A child is added in steps 2 and 3 and ends at "done".
+    if (fits && page.name === 'add' && params.step !== undefined && !/^([23]|done)$/.test(params.step)) continue;
     if (fits) return { page: page.name, params, canonical: segments };
   }
   return { page: 'overview', params: {}, canonical: [] };
@@ -115,31 +133,40 @@ export function setupModel(view, state, texts, locale) {
 
   const children = data.children.map((child, index) => {
     const known = byId.get(child.id);
+    // A child that waits leads on to its step 2 (#92).
+    const waiting = child.waiting === true;
     return {
       key: 'child',
       id: child.id,
       name: child.name,
       letter: letterOf(child.name),
-      color: childColor(known?.color ?? index),
-      small: known?.tablet ? s.tablet : s.noDevice,
+      color: childColor(known?.color ?? child.color ?? index),
+      small: waiting ? s.notFinished : known?.tablet ? s.tablet : s.noDevice,
+      pale: waiting,
       // Every parent changes a child on the page (ADR-0008).
-      to: { page: 'child', id: child.id },
+      to: waiting ? { page: 'add', id: child.id } : { page: 'child', id: child.id },
     };
   });
-  const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
+  // Colours as on the page of the parents: their position in the list there,
+  // which is by name, parents first (setup-parents.js). Compared by code point
+  // like the server's casefold sort (setup_commands.py), not by locale.
+  const byName = (name) => name.toLowerCase();
+  const parentNames = [...data.parents].sort((a, b) => (byName(a) < byName(b) ? -1 : byName(a) > byName(b) ? 1 : 0));
   const connection = data.connection;
   return {
+    rules: rulesSummary(view, texts, locale),
     family: {
       title: s.familyTitle,
       parents: {
         name: s.parentsRow,
-        letters: data.parents.map((name) => ({ letter: letterOf(name), color: adultColor })),
+        letters: parentNames.map((name, index) => ({ letter: letterOf(name), color: parentColor(index) })),
         small: data.parents.length ? fill(s.parentsMay, { names: data.parents.join(', ') }) : s.noParents,
         to: { page: 'parents' },
       },
       children,
-      add: admin ? { text: s.addChild, path: SETTINGS_PATH } : null,
-      note: admin ? null : s.askAdmin,
+      // Every parent adds a child on the page, in three steps (#92).
+      add: { text: s.addChild, to: { page: 'add' } },
+      note: null,
     },
     connections: {
       title: s.connectionsTitle,
@@ -157,6 +184,8 @@ export function setupModel(view, state, texts, locale) {
       title: s.thisPageTitle,
       who: { name: s.whoSees, small: s.parentsAndChildren, to: { page: 'parents' } },
       settings: admin ? settings : null,
+      // In the model so the box is built again when another device changes it.
+      plain: view.plain === true,
     },
   };
 }
@@ -187,8 +216,32 @@ export class SetupView {
     this._boxes = element('div', 'columns');
     this._overview.append(this._boxes);
 
+    // At the top of the overview and the steps: how to set up.
+    this._ways = element('div', 'ways');
+    this._choice = element('div', 'choice');
+    this._choice.setAttribute('role', 'radiogroup');
+    this._overviewWay = button('', () => this._choose('overview'));
+    this._stepsWay = button('', () => this._choose('start'));
+    for (const radio of [this._overviewWay, this._stepsWay]) radio.setAttribute('role', 'radio');
+    this._choice.append(this._overviewWay, this._stepsWay);
+    this._choice.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault?.();
+      const toSteps = event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'End';
+      this._choose(toSteps ? 'start' : 'overview');
+    });
+    this._ways.append(this._choice);
+    this.root.append(this._ways);
+
+    // Kept between renders: the overview is rebuilt, the switch is not.
+    this._humour = new HumourRow(callWS, () => this._texts);
     this._parents = new ParentsPage(this.root, callWS, options);
+    this._steps = new StepsPage(this.root, callWS, options);
+    // "Step n of m" stands at the end of the row of the choice.
+    this._ways.append(this._steps.stepOf);
+    this._add = new AddChildPage(this.root, callWS, options);
     this._child = new ChildPage(this.root, callWS, options);
+    this._rules = new RulesPage(this.root, callWS, options);
     this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
     container.append(this.root);
   }
@@ -198,15 +251,31 @@ export class SetupView {
    * changes. `route`: `{ prefix, path }` as Home Assistant sends it.
    */
   update(view, texts, locale, active, route) {
-    const resolved = resolveSetupPath(route?.path ?? '/setup');
+    let resolved = resolveSetupPath(route?.path ?? '/setup');
     const changed = view !== this._view || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._active = active;
     this._base = setupPath(route?.prefix);
-    // Without a parent the parents are the only page, whatever the address.
-    const page = view?.access === 'setup' ? 'parents' : resolved.page;
+    // While the setup is not done, the bare address opens the steps at the
+    // stored step; /setup/overview is the overview. Replaced, so back does not
+    // return to it.
+    const bare = resolved.page === 'overview' && resolved.canonical.length === 0;
+    if (active && bare && view?.parent === true && view.setup?.done === false) {
+      const step = storedStep(view);
+      resolved = { page: 'start', params: { step: String(step) }, canonical: ['start', String(step)] };
+      if (this._redirected !== route?.path) {
+        this._redirected = route?.path;
+        this._navigate?.({ path: `${this._base}/start/${step}`, replace: true });
+      }
+    }
+    // Without a parent the first step is the only page, whatever the address.
+    let page = resolved.page;
+    if (view?.access === 'setup') {
+      page = 'start';
+      resolved = { page, params: { step: '1' }, canonical: ['start', '1'] };
+    }
     const before = this._page;
     this._params = resolved.params;
     this._page = active ? page : null;
@@ -216,12 +285,36 @@ export class SetupView {
     if (active && changed && view?.parent === true) this._load();
     // A page opened from another one starts with the focus on its title; a
     // page that is only reloaded keeps the focus where it is.
-    if (before && this._page && before !== this._page) this._focusTitle(this._page);
+    if (before && this._page && before !== this._page) {
+      // The way chosen at the top keeps the focus on its own button.
+      if (this._keepFocus) this._focusWay();
+      else this._focusTitle(this._page);
+    }
+    this._keepFocus = false;
+  }
+
+  _focusWay() {
+    (this._page === 'start' ? this._stepsWay : this._overviewWay).focus?.();
+  }
+
+  // The choice at the top: the overview, or the steps at the stored step.
+  _choose(way) {
+    const path = way === 'start' ? `${this._base}/start/${storedStep(this._view)}` : `${this._base}/overview`;
+    const current = this._page === 'start' ? 'start' : 'overview';
+    if (way === current) {
+      this._focusWay();
+      return;
+    }
+    this._keepFocus = true;
+    this._navigate?.({ path });
   }
 
   _focusTitle(page) {
     if (page === 'parents') this._parents.focusTitle();
     else if (page === 'child' || page === 'look') this._child.focusTitle();
+    else if (page === 'nux' || page === 'limit') this._rules.focusTitle();
+    else if (page === 'start') this._steps.focusTitle();
+    else if (page === 'add') this._add.focusTitle();
     else this._overviewTitle?.focus?.();
   }
 
@@ -242,6 +335,8 @@ export class SetupView {
     if (!to) return;
     if (to.page === 'parents') this._navigate?.({ path: `${this._base}/parents` });
     else if (to.page === 'child') this._navigate?.({ path: `${this._base}/child/${to.id}` });
+    else if (to.page === 'add') this._navigate?.({ path: to.id ? `${this._base}/add/${to.id}/2` : `${this._base}/add` });
+    else if (to.page === 'nux' || to.page === 'limit') this._navigate?.({ path: `${this._base}/rule/${to.page}` });
     else this._navigate?.(to);
   }
 
@@ -280,9 +375,58 @@ export class SetupView {
       base: this._base,
       reload: () => this._load(),
     });
-    const overviewShown = !model.parentsOnly && !parentsPage && !childShown;
-    this._placeholder.show(overviewShown && Boolean(model.loading), texts.loading);
-    this._empty.show(!parentsPage && !childPage && !model.parentsOnly ? (model.empty ?? null) : null);
+    // The rules need nothing of the data of Setup, only the view.
+    const rulesPage =
+      (this._page === 'nux' || this._page === 'limit') &&
+      !model.parentsOnly &&
+      (view?.parent === true || (view === null && this._rules.alive));
+    this._rules.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(rulesPage),
+      page: this._page,
+      base: this._base,
+    });
+    // The steps: the first needs nothing but the view, the others the data of
+    // Setup; without a parent the first is the only page.
+    const setupOnly = view?.access === 'setup';
+    const stepsPage =
+      this._page === 'start' &&
+      (setupOnly || view?.parent === true || (view === null && this._steps.alive));
+    // Adding a child: step 1 needs nothing of the data, the others wait for it.
+    const addPage = this._page === 'add' && !setupOnly && (view?.parent === true || (view === null && this._add.alive));
+    this._add.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(addPage),
+      id: this._params?.id,
+      step: this._params?.step ?? '1',
+      data: this._state.data,
+      base: this._base,
+      admin: this._state.data?.admin === true,
+      reload: () => this._load(),
+    });
+    const addWait = addPage && this._params?.id !== undefined && this._state.data === undefined;
+    const stepKey = setupOnly ? '1' : this._params?.step;
+    this._steps.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(stepsPage),
+      step: stepKey,
+      data: this._state.data,
+      base: this._base,
+      admin: setupOnly ? view.admin === true : this._state.data?.admin === true,
+      reload: () => this._load(),
+    });
+    const stepsWait = stepsPage && stepKey !== '1' && this._state.data === undefined;
+    const other = parentsPage || childPage || rulesPage || stepsPage || addPage;
+    const overviewShown = !model.parentsOnly && !other;
+    this._placeholder.show((overviewShown && Boolean(model.loading)) || Boolean(stepsWait) || Boolean(addWait), texts.loading);
+    this._empty.show(!other && !model.parentsOnly ? (model.empty ?? null) : null);
+    this._renderWays(texts, view, stepsPage, overviewShown && Boolean(model.family));
     this._error.hidden = !(overviewShown && model.error);
     if (overviewShown && model.error) {
       this._what.textContent = model.error.what;
@@ -297,7 +441,42 @@ export class SetupView {
     const key = JSON.stringify(model);
     if (key === this._overviewKey) return;
     this._overviewKey = key;
-    this._boxes.replaceChildren(this._familyBox(model.family), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
+    // Rebuilding takes the focus from the row that has it; give it back to the
+    // switch, or to the row with the same target. Inside a shadow root
+    // `document.activeElement` is the host, so ask the root.
+    const focused = focusedIn(this.root);
+    const hadFocus = focused === this._humour.switch.el;
+    const focusedTarget = [...(this._targets ?? [])].find(([, el]) => el === focused)?.[0];
+    this._targets = new Map();
+    this._boxes.replaceChildren(this._familyBox(model.family), this._rulesBox(model.rules), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
+    if (hadFocus) this._humour.switch.el.focus?.();
+    else if (focusedTarget !== undefined) this._targets.get(focusedTarget)?.focus?.();
+  }
+
+  // Remembers which row leads where, to give the focus back after a rebuild.
+  _track(el, to, slot = '') {
+    if (to) this._targets.set(slot + JSON.stringify(to), el);
+    return el;
+  }
+
+  // The choice at the top of the overview and of the steps.
+  _renderWays(texts, view, stepsPage, overview) {
+    const show = view?.parent === true && view?.access !== 'setup' && (stepsPage || overview);
+    // Without a parent the choice is not offered, but the row still says where
+    // the first step stands.
+    this._ways.hidden = !(show || stepsPage);
+    this._choice.hidden = !show;
+    this._choice.setAttribute('aria-label', texts.steps.waysLabel);
+    const radios = [
+      [this._overviewWay, texts.steps.overview, !stepsPage],
+      [this._stepsWay, texts.steps.stepByStep, stepsPage],
+    ];
+    for (const [radio, text, on] of radios) {
+      radio.textContent = text;
+      radio.setAttribute('aria-checked', String(Boolean(on)));
+      // Roving tabindex: Tab enters the group at the one that is on.
+      radio.tabIndex = on ? 0 : -1;
+    }
   }
 
   _box(title) {
@@ -320,11 +499,13 @@ export class SetupView {
       small: family.parents.small,
       onClick: () => this._lead(family.parents.to),
     });
-    box.append(parents.el);
+    box.append(this._track(parents.el, family.parents.to));
     for (const child of family.children) {
       const person = personLetter(child.letter, child.color);
       if (child.to) {
-        box.append(leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) }).el);
+        const row = leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) });
+        if (child.pale) row.el.className = 'row pale';
+        box.append(this._track(row.el, child.to));
       } else {
         // Without an arrow: the row leads nowhere for this user.
         const row = settingRow({ lead: person, name: child.name, small: child.small });
@@ -334,17 +515,26 @@ export class SetupView {
     }
     if (family.add) {
       const actions = element('div', 'actions fit');
-      const add = button('button', () => this._lead(family.add));
+      const add = button('button', () => this._lead(family.add.to));
       const words = element('span');
       words.textContent = family.add.text;
       add.append(symbol('plus'), words);
-      actions.append(add);
+      actions.append(this._track(add, family.add.to));
       box.append(actions);
     }
     if (family.note) {
       const note = element('p', 'small');
       note.textContent = family.note;
       box.append(note);
+    }
+    return box;
+  }
+
+  _rulesBox(rules) {
+    const { box } = this._box(rules.title);
+    for (const row of [rules.nux, rules.limit]) {
+      const made = leadRow({ lead: roundSymbol(row.symbol), name: row.name, small: row.small, onClick: () => this._lead(row.to) });
+      box.append(this._track(made.el, row.to));
     }
     return box;
   }
@@ -360,7 +550,9 @@ export class SetupView {
     }
     const mark = element('span', `mark little ${link.status}`);
     mark.append(symbol(link.status === 'problem' ? 'close' : 'check'));
-    const row = settingRow({ name: link.name, small: link.line, control: mark });
+    // The mark stands before the text, as in the design.
+    const row = settingRow({ lead: mark, name: link.name, small: link.line });
+    row.control.hidden = true;
     box.append(row.el);
     if (link.problem) {
       const problem = element('p', 'problem-line');
@@ -372,12 +564,17 @@ export class SetupView {
 
   _pageBox(page) {
     const { box } = this._box(page.title);
-    box.append(leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) }).el);
+    const who = leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) });
+    // The same target as the parents row of the family box, so a key of its own.
+    box.append(this._track(who.el, page.who.to, 'who'));
+    // The last row of the box, in the settings' place below it.
+    this._humour.update(this._view?.plain === true, this._texts);
+    box.append(this._humour.el);
     if (page.settings) {
       const actions = element('div', 'actions fit');
       const open = button('button plain', () => this._lead(page.settings));
       open.textContent = page.settings.text;
-      actions.append(open);
+      actions.append(this._track(open, page.settings));
       box.append(actions);
     }
     return box;

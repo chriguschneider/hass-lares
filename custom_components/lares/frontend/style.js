@@ -185,8 +185,16 @@ export const STYLE = `
 }
 .locked {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s1);
+  max-width: 100%;
+}
+/* The expression behind "locked" (#93) wraps instead of widening the card. */
+.locked .quip,
+h2 .quip {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .locked .symbol {
   width: 16px;
@@ -318,8 +326,7 @@ export const STYLE = `
   width: 20px;
   height: 20px;
 }
-/* The buttons of every box, and Save of Rules, are as wide as their words. */
-.rules > .actions .button,
+/* The buttons of every box are as wide as their words. */
 .child .actions .button {
   flex: 0 1 auto;
 }
@@ -610,63 +617,73 @@ h3.sub {
 
 /* Setup, a child: the form of name and colour, and the ten colours. */
 .form { display: grid; gap: 16px; max-width: 640px; }
-.colors { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.colors { display: flex; flex-wrap: wrap; gap: 4px; }
+.child-main { display: grid; gap: var(--s3); }
 .colors button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .colors button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--primary-text-color); }
 .colors i { width: 30px; height: 30px; border-radius: 50%; }
-.child .end {
+.child-page .end {
   display: grid;
   gap: var(--s2);
   margin-top: var(--s3);
 }
 
-/* Rules: two columns on a wide screen, one on a narrow one; fields below
-   each other, the Save button and its answer below all. */
-.rules .columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s3);
-  align-items: start;
-}
-.rules .column {
-  display: grid;
-  gap: var(--s3);
-  min-width: 0;
-}
-.narrow .rules .columns,
-.narrow .rules .column {
+/* Setup, step by step: the choice at the top, the marks, one box per step. */
+.guide .parents {
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
 }
-.rules .field + .field {
-  margin-top: 12px;
+.guide .actions .button {
+  flex: 0 1 auto;
 }
-/* A number field is as wide as a number needs, never wider than its box. */
-.rules .field input {
-  width: 140px;
-  max-width: 100%;
-}
-/* Per child one row: letter, name, field; the line of 30 days below. */
-.child-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
+.guide {
+  display: grid;
+  gap: var(--s3);
   min-width: 0;
 }
-.child-row > h3 {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
+.guide .box > h2:focus,
+.guide .status:focus {
+  outline: none;
 }
-.child-row > .field {
-  flex: 0 1 140px;
+.guide .step .rows,
+.guide .end-of-steps .rows {
   min-width: 0;
 }
-.child-row > .shown .value {
+/* "What is set": the button stays beside the text in every row; the text
+   column shrinks instead of pushing the button below (the letters of the
+   parents make that row wider than the others). */
+.guide .end-of-steps .row.setting > .text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.guide .end-of-steps {
+  display: grid;
+  gap: var(--s3);
+}
+.guide .row.problem .small {
+  color: var(--error-color);
   font-weight: 600;
 }
-.rules > .actions,
-.rules > .answer {
-  margin-top: 0;
+.ways .step-of {
+  margin-inline-start: auto;
+}
+/* Adding a child: the users to choose from, one radio each. */
+.guide .picks {
+  display: grid;
+  min-width: 0;
+}
+.guide .pick {
+  text-align: start;
+}
+.guide .pick > i {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--secondary-text-color);
+}
+.guide .pick[aria-checked="true"] > i {
+  background: var(--primary-color);
+  box-shadow: inset 0 0 0 5px var(--card-background-color), 0 0 0 2px var(--primary-color);
 }
 `;

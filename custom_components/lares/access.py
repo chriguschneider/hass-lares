@@ -18,6 +18,7 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_PLAIN,
     CONF_SETUP_DONE,
     CONF_SETUP_STEP,
     CONF_TABLET,
@@ -65,6 +66,7 @@ class Family:
     waiting: Mapping[str, Child] = field(default_factory=dict)
     setup_done: bool = True
     setup_step: int = 1
+    plain: bool = False
 
     @classmethod
     def from_entry(cls, entry: ConfigEntry) -> Family:
@@ -96,6 +98,7 @@ class Family:
             children=children,
             waiting=waiting,
             # Unknown stored values fall back to done and step 1.
+            plain=entry.options.get(CONF_PLAIN) is True,
             setup_done=done if isinstance(done, bool) else True,
             setup_step=(
                 step

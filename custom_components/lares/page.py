@@ -265,6 +265,7 @@ async def async_family_view(
             "money": rules.money,
             "currency": hass.config.currency,
         },
+        "plain": family.plain,
         "rules": {
             "tablet": rules.tablet,
             "pocket_money": rules.pocket_money,

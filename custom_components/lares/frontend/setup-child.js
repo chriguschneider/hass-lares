@@ -16,6 +16,7 @@ import {
   element,
   leadRow,
   personLetter,
+  roundSymbol,
   selectControl,
   settingRow,
   showAnswer,
@@ -84,7 +85,8 @@ export class ChildPage {
     this._draft = null;
     this._answers = {};
 
-    this.root = element('div', 'view setup-page child');
+    // Not `child`: that is the card of a child on Today.
+    this.root = element('div', 'view setup-page child-page');
     this._back = wayBack({ label: '', title: '', onBack: () => this._goBack() });
 
     // -- the page of the child
@@ -93,16 +95,16 @@ export class ChildPage {
     this._letter = personLetter('?', null);
     this._nameRow = leadRow({ lead: this._letter, name: '', small: '', onClick: () => this._open('look') });
     this._userSelect = selectControl({ label: '', options: [], onChange: (value) => this._choose('user_id', this._userIds, value) });
-    this._userRow = settingRow({ name: '', small: '', control: this._userSelect.el });
+    this._userRow = settingRow({ lead: roundSymbol('account'), name: '', small: '', control: this._userSelect.el });
     this._stepper = stepper({ value: 0, min: 0, onChange: (value) => this._press(value) });
-    this._nucesRow = settingRow({ name: '', small: '', control: this._stepper.el });
+    this._nucesRow = settingRow({ lead: roundSymbol('hazelnut'), name: '', small: '', control: this._stepper.el });
     this._answerFirst = answerLine();
     first.append(this._nameRow.el, this._userRow.el, this._nucesRow.el, this._answerFirst);
 
     this._devices = element('section', 'box');
     this._devicesTitle = element('h2');
     this._tabletSelect = selectControl({ label: '', options: [], onChange: (value) => this._choose('tablet', this._tabletIds, value) });
-    this._tabletRow = settingRow({ name: '', small: '', control: this._tabletSelect.el });
+    this._tabletRow = settingRow({ lead: roundSymbol('tablet'), name: '', small: '', control: this._tabletSelect.el });
     this._answerDevices = answerLine();
     this._devices.append(this._devicesTitle, this._tabletRow.el, this._answerDevices);
 
@@ -142,9 +144,11 @@ export class ChildPage {
     this._fieldError = element('span', 'error');
     this._fieldError.id = 'child-name-error';
     this._field.append(this._fieldLabel, this._input, this._fieldError);
+    // Looks like the field Name: the same bold label and the same gap below it.
+    this._colorField = element('div', 'field');
     this._group = element('div', 'colors');
     this._group.setAttribute('role', 'radiogroup');
-    this._groupLabel = element('span', 'small');
+    this._groupLabel = element('span');
     this._colors = [];
     for (let index = 0; index < COLOR_COUNT; index += 1) {
       const radio = button('', () => this._pick(index, false));
@@ -158,10 +162,11 @@ export class ChildPage {
     this._group.append(...this._colors);
     const actions = element('div', 'actions');
     this._save_ = button('button main', () => this._save());
-    this._cancel = button('button plain', () => this._goBack());
-    actions.append(this._save_, this._cancel);
+    this._cancel = button('button', () => this._goBack());
+    actions.append(this._cancel, this._save_);
     this._answerForm = answerLine();
-    this._form.append(this._field, this._groupLabel, this._group, actions, this._answerForm);
+    this._colorField.append(this._groupLabel, this._group);
+    this._form.append(this._field, this._colorField, actions, this._answerForm);
 
     this.root.append(this._back.el, this._main, this._form);
     container.append(this.root);

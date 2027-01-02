@@ -95,15 +95,17 @@ describe('metadata', () => {
 });
 
 describe('tabs and addresses', () => {
-  it('has the four tabs, Today first', () => {
-    expect(TABS).toEqual(['today', 'activity', 'rules', 'setup']);
+  it('has the three tabs, Today first', () => {
+    expect(TABS).toEqual(['today', 'activity', 'setup']);
     expect(DEFAULT_TAB).toBe('today');
   });
 
   it('reads the tab from the address', () => {
     expect(tabFromPath('/today')).toBe('today');
     expect(tabFromPath('/activity')).toBe('activity');
-    expect(tabFromPath('/rules/')).toBe('rules');
+    expect(tabFromPath('/activity/')).toBe('activity');
+    // Rules is no tab any more.
+    expect(tabFromPath('/rules')).toBeNull();
     expect(tabFromPath('/setup/more')).toBe('setup');
   });
 
@@ -121,7 +123,7 @@ describe('tabs and addresses', () => {
       expect(path).toBe(`/lares/${tab}`);
       expect(tabFromPath(path.slice('/lares'.length))).toBe(tab);
     }
-    expect(pathForTab(undefined, 'rules')).toBe('/lares/rules');
+    expect(pathForTab(undefined, 'setup')).toBe('/lares/setup');
   });
 });
 
@@ -143,9 +145,52 @@ describe('tabs scroll on their own', () => {
     content.scrollTop = 800;
     page.narrow = true;
     expect(content.scrollTop).toBe(800);
-    page.route = { prefix: '/lares', path: '/rules' };
+    page.route = { prefix: '/lares', path: '/activity' };
     expect(content.scrollTop).toBe(0);
-    expect(content.dataset.tab).toBe('rules');
+    expect(content.dataset.tab).toBe('activity');
+    page.disconnectedCallback();
+  });
+});
+
+describe('the old address of the tab Rules', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+    vi.unstubAllGlobals();
+  });
+
+  const open = (view) => {
+    const replaced = [];
+    vi.stubGlobal('history', { state: null, replaceState: (...args) => replaced.push(args[2]) });
+    vi.stubGlobal('dispatchEvent', () => true);
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
+    page.connectedCallback();
+    page._view = view;
+    page.route = { prefix: '/lares', path: '/rules' };
+    return { page, replaced };
+  };
+
+  it('leads a parent to Setup, replacing the address', () => {
+    const { page, replaced } = open({ parent: true, children: [] });
+    expect(replaced[0]).toBe('/lares/setup');
+    expect(page._tab).toBe('setup');
+    page.disconnectedCallback();
+  });
+
+  it('leads a child, who has no Setup, on to Today', () => {
+    const { page, replaced } = open({ parent: false, access: 'child', children: [] });
+    expect(replaced).toEqual(['/lares/setup', '/lares/today']);
+    expect(page._tab).toBe('today');
+    page.disconnectedCallback();
+  });
+
+  it('keeps a parent on Setup while the view is not there yet', () => {
+    const { page } = open(undefined);
+    expect(page._tab).toBe('setup');
     page.disconnectedCallback();
   });
 });
@@ -205,11 +250,11 @@ describe('keyboard', () => {
     expect(nextTab('today', 'ArrowRight')).toBe('activity');
     expect(nextTab('setup', 'ArrowRight')).toBe('today');
     expect(nextTab('today', 'ArrowLeft')).toBe('setup');
-    expect(nextTab('rules', 'ArrowLeft')).toBe('activity');
+    expect(nextTab('setup', 'ArrowLeft')).toBe('activity');
   });
 
   it('jumps with Home and End', () => {
-    expect(nextTab('rules', 'Home')).toBe('today');
+    expect(nextTab('setup', 'Home')).toBe('today');
     expect(nextTab('activity', 'End')).toBe('setup');
   });
 
@@ -277,7 +322,6 @@ describe('the design of the family', () => {
     expect(TAB_SYMBOLS).toEqual({
       today: 'calendar-today',
       activity: 'history',
-      rules: 'tune-variant',
       setup: 'cog',
     });
     for (const name of Object.values(TAB_SYMBOLS)) expect(SYMBOLS[name]).toMatch(/^M/);
@@ -308,7 +352,8 @@ describe('style', () => {
     const modules = readdirSync(new URL(`../${FRONTEND}`, import.meta.url)).filter(
       (name) => name.endsWith('.js') && !['design.js', 'style.js', 'page-today.js'].includes(name),
     );
-    expect(modules).toContain('page-rules.js');
+    expect(modules).toContain('setup-rules.js');
+    expect(modules).not.toContain('page-rules.js');
     for (const name of modules) {
       expect(read(`${FRONTEND}/${name}`), name).not.toMatch(FIXED);
     }
@@ -711,7 +756,8 @@ describe('today: how things are, and what needs you', () => {
     alex({ tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null }, ...over });
 
   it('says All is well, with what runs in the second line', () => {
-    const model = todayModel(parentView(), INITIAL_STATE, en, 'en');
+    // Plain: the expressions are tested in quips.test.js.
+    const model = todayModel({ ...parentView(), plain: true }, INITIAL_STATE, en, 'en');
     expect(model.status).toEqual({
       tone: 'ok',
       symbol: 'check',
@@ -1829,7 +1875,7 @@ describe('today: the view in a page', () => {
     expect(STYLE).toMatch(/\.pair \.button\s*{[^}]*min-width:\s*0;/);
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
-    expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.setup .row .text', '.child-row > h3']);
+    expect(anywhere).toEqual(['.who > h3', '.week-child > .name', '.measure .text', '.setup .row .text']);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });
 
@@ -1837,7 +1883,7 @@ describe('today: the view in a page', () => {
     expect(STYLE).toMatch(/\.line1\s*{\s*display:\s*flex;\s*align-items:\s*center;\s*gap:\s*8px;\s*min-height:\s*44px;/);
     expect(STYLE).toMatch(/\.slider input\s*{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/);
     expect(STYLE).toMatch(/\.nut\s*{[^}]*min-width:\s*46px;[^}]*white-space:\s*nowrap;/);
-    expect(STYLE).toMatch(/\.rules > \.actions \.button,\n\.child \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
+    expect(STYLE).toMatch(/\.child \.actions \.button\s*{\s*flex:\s*0 1 auto;/);
     expect(STYLE).toMatch(/\.spend\s*{[^}]*min-width:\s*0;/);
   });
 
@@ -1884,10 +1930,9 @@ describe('today: the view in a page', () => {
 
   it('says on a busy use button what is going on, in every language, and turns a round one', async () => {
     expect(en.today.working).toEqual({ release: 'Releasing', pay_out: 'Paying' });
-    expect(en.rules.saveWorking).toBe('Saving');
     for (const tx of Object.values(TEXTS)) {
       expect(Object.keys(tx.today.working).sort()).toEqual(['pay_out', 'release']);
-      for (const text of [...Object.values(tx.today.working), tx.rules.saveWorking]) expect(text).toBeTruthy();
+      for (const text of Object.values(tx.today.working)) expect(text).toBeTruthy();
     }
     // Round buttons have no words at all: they turn, and the answer line speaks.
     const today = mount(parentView([locked(false)]));

@@ -12,6 +12,7 @@ from .access import Family
 from .actions import async_setup_actions
 from .const import (
     CONF_PARENTS,
+    CONF_PLAIN,
     CONF_SETUP_DONE,
     CONF_SETUP_STEP,
     CONF_SHOW_PAGE,
@@ -112,7 +113,7 @@ def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]
         k: v
         for k, v in entry.options.items()
         if k not in RULE_OPTIONS
-        and k not in (CONF_PARENTS, CONF_SETUP_DONE, CONF_SETUP_STEP)
+        and k not in (CONF_PARENTS, CONF_PLAIN, CONF_SETUP_DONE, CONF_SETUP_STEP)
     }
     # Saving the dialog writes the default explicitly; that is no change.
     options.setdefault(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE)

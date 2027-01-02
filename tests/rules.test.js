@@ -1,22 +1,18 @@
-// The tab Rules in Node: what is shown from what the server sent, and what
-// a parent sends back.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  INITIAL_STATE,
-  MIN_MINUTES,
-  RulesView,
-  checkDraft,
-  draftOf,
-  parseMoney,
-  parseWhole,
-  rulesMessage,
-  rulesModel,
-  savedMoney,
-} from '../custom_components/lares/frontend/page-rules.js';
+// The rules for everybody in Setup, as rows that work at once, in Node; and what
+// the rules do on Today. Removed with the tab Rules (#90): the tests of its
+// fields (parseWhole, parseMoney, checkDraft, savedMoney, rulesModel), of its
+// draft and of Save, its two columns and the line of 30 days.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STEPPER_DELAY } from '../custom_components/lares/frontend/blocks.js';
+import { SetupView, resolveSetupPath, setupModel } from '../custom_components/lares/frontend/page-setup.js';
 import { refusalValues, resultStatus, todayModel } from '../custom_components/lares/frontend/page-today.js';
+import { MAX_MINUTES, fieldsOf, nextLimit, nextMoney, rulesMessage, rulesSummary } from '../custom_components/lares/frontend/setup-rules.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument, wordsOf } from './fake-dom.js';
+
+// Money comes with a no-break space between the code and the number.
+const plain = (text) => text.replace(/\u00a0/g, ' ');
 
 const en = TEXTS.en;
 const de = TEXTS.de;
@@ -27,124 +23,14 @@ const CHILDREN = [
 ];
 const RULES = { tablet: true, pocket_money: true, tablet_limit: null };
 const view = (over = {}) => ({
+  access: 'parent',
   parent: true,
   children: CHILDREN,
-  nux: { minutes: 5, money: 0.25, currency: 'EUR' },
+  nux: { minutes: 5, money: 0.25, currency: 'CHF' },
   rules: RULES,
   ...over,
 });
-
-describe('rules: reading the fields', () => {
-  it('takes whole numbers in their range only', () => {
-    expect(parseWhole('5', 3, 1440)).toBe(5);
-    expect(parseWhole(' 12 ', 3)).toBe(12);
-    expect(parseWhole('2', 3)).toBeNull();
-    expect(parseWhole('1441', 3, 1440)).toBeNull();
-    expect(parseWhole('4.5', 3)).toBeNull();
-    expect(parseWhole('-1', 0)).toBeNull();
-    expect(parseWhole('', 0)).toBeNull();
-  });
-
-  it('takes money with a point or a comma, in cents, above 0', () => {
-    expect(parseMoney('0.25')).toBe(0.25);
-    expect(parseMoney('0,5')).toBe(0.5);
-    expect(parseMoney('1')).toBe(1);
-    expect(parseMoney('0.125')).toBe(0.13);
-    expect(parseMoney('0')).toBeNull();
-    expect(parseMoney('-1')).toBeNull();
-    expect(parseMoney('x')).toBeNull();
-  });
-
-  it('refuses a Nux below 3 minutes, like the server', () => {
-    expect(MIN_MINUTES).toBe(3);
-    const draft = { ...draftOf(view()), minutes: '2' };
-    expect(checkDraft(draft).ok).toBe(false);
-    expect(checkDraft({ ...draft, minutes: '3' }).ok).toBe(true);
-  });
-
-  it('reads an empty limit as no limit', () => {
-    const draft = draftOf(view({ rules: { ...RULES, tablet_limit: 60 } }));
-    expect(draft.tablet_limit).toBe('60');
-    expect(checkDraft({ ...draft, tablet_limit: '' }).values.tablet_limit).toBeNull();
-    expect(checkDraft({ ...draft, tablet_limit: '0' }).wrong.tablet_limit).toBe(true);
-  });
-
-  it('sends every value, checked', () => {
-    const { values } = checkDraft({ ...draftOf(view()), minutes: '10', money: '0,5', tablet_limit: '45' });
-    expect(rulesMessage(values)).toEqual({
-      type: 'lares/rules',
-      minutes: 10,
-      money: 0.5,
-      tablet: true,
-      pocket_money: true,
-      tablet_limit: 45,
-      nuces_per_day: { alex: 2, sam: 1 },
-    });
-  });
-});
-
-describe('rules: 30 days of saving', () => {
-  it('is the balance and 30 days of Nuces at the money value', () => {
-    expect(savedMoney(10, 2, 0.25)).toBe(17.5);
-    // A gap is filled first, and there is never less than nothing.
-    expect(savedMoney(-2, 1, 0.25)).toBe(7);
-    expect(savedMoney(-40, 1, 0.25)).toBe(0);
-  });
-
-  it('follows the fields while a parent writes', () => {
-    const model = rulesModel(view(), { ...INITIAL_STATE, draft: { ...draftOf(view()), money: '1' } }, en, 'en');
-    const alex = model.daily.children.find((c) => c.id === 'alex');
-    expect(alex.after).toBe('Saving everything: €70.00 in 30 days');
-    const stored = rulesModel(view(), INITIAL_STATE, en, 'en');
-    expect(stored.daily.children[0].after).toBe('Saving everything: €17.50 in 30 days');
-  });
-});
-
-describe('rules: what is shown', () => {
-  it('waits, then says when Lares is not set up or has no children', () => {
-    expect(rulesModel(undefined, INITIAL_STATE, en, 'en')).toEqual({ loading: true });
-    expect(rulesModel(null, INITIAL_STATE, en, 'en').empty.text).toBe(en.today.notLoaded);
-    expect(rulesModel(view({ children: [] }), INITIAL_STATE, en, 'en').empty.text).toBe(en.today.noChildren);
-  });
-
-  it('gives a parent fields and Save, off until something changed', () => {
-    const model = rulesModel(view(), INITIAL_STATE, en, 'en');
-    expect(model.parent).toBe(true);
-    expect(model.readOnly).toBeNull();
-    expect(model.worth.fields.map((f) => f.value)).toEqual(['5', '0.25']);
-    expect(model.save.disabled).toBe(true);
-    const changed = rulesModel(view(), { ...INITIAL_STATE, draft: { ...draftOf(view()), minutes: '6' } }, en, 'en');
-    expect(changed.save.disabled).toBe(false);
-  });
-
-  it('marks a wrong field and keeps Save off', () => {
-    const draft = { ...draftOf(view()), minutes: '2', nuces: { alex: 'x', sam: '1' } };
-    const model = rulesModel(view(), { ...INITIAL_STATE, draft }, en, 'en');
-    expect(model.worth.fields[0].error).toBe('Whole minutes from 3 to 1440.');
-    expect(model.daily.children[0].error).toBe(en.rules.wrongNuces);
-    expect(model.save.disabled).toBe(true);
-    expect(model.status).toEqual({ tone: 'error', text: en.rules.invalid });
-  });
-
-  it('shows everybody else the values and no Save, whatever the state says', () => {
-    const draft = { ...draftOf(view()), minutes: '9' };
-    const model = rulesModel(view({ parent: false }), { ...INITIAL_STATE, draft }, en, 'en');
-    expect(model.readOnly).toBe(en.rules.onlyParents);
-    expect(model.save).toBeNull();
-    expect(model.worth.shown).toEqual([
-      { label: 'Tablet minutes', value: '5 min' },
-      { label: 'Pocket money', value: '€0.25' },
-    ]);
-    expect(model.limit.shown).toBe('no limit');
-  });
-
-  it('speaks German', () => {
-    const model = rulesModel(view({ rules: { ...RULES, tablet_limit: 90 } }), INITIAL_STATE, de, 'de');
-    expect(model.worth.title).toBe('Was ein Nux wert ist');
-    expect(model.limit.shown).toBe('1 h 30 min');
-    expect(model.uses.items.map((u) => u.state)).toEqual(['an', 'an']);
-  });
-});
+const withRules = (rules, nux) => view({ rules: { ...RULES, ...rules }, nux: { minutes: 5, money: 0.25, currency: 'CHF', ...nux } });
 
 describe('today: the rules', () => {
   const state = { nuces: { alex: 2 }, busy: {}, status: {}, confirm: null };
@@ -193,210 +79,251 @@ describe('today: the rules', () => {
   });
 });
 
-// -- the view in a page ---------------------------------------------------------
+// -- the rows ---------------------------------------------------------------------
 
-function* all(el) {
-  yield el;
-  for (const child of el.children) yield* all(child);
-}
+describe('rules: the steps', () => {
+  it('moves the money by 0.05 from 0.05 and stops at the bottom', () => {
+    expect(nextMoney(0.25, 1)).toBe(0.3);
+    expect(nextMoney(0.25, -1)).toBe(0.2);
+    expect(nextMoney(0.1, -1)).toBe(0.05);
+    expect(nextMoney(0.05, -1)).toBeUndefined();
+    expect(nextMoney(0.05, 1)).toBe(0.1);
+  });
 
-const find = (root, test) => [...all(root)].find(test);
-const inputs = (root) => [...root.visible()].filter((el) => el.tagName === 'INPUT');
-const type = (input, value) => {
-  input.value = value;
-  for (const listener of input.listeners.input ?? []) listener();
-};
+  it('keeps a stored value between the steps until it is changed, then takes the next step', () => {
+    expect(nextMoney(0.13, 1)).toBe(0.15);
+    expect(nextMoney(0.13, -1)).toBe(0.1);
+    // Below the first step only + is there.
+    expect(nextMoney(0.03, -1)).toBeUndefined();
+    expect(nextMoney(0.03, 1)).toBe(0.05);
+  });
 
-describe('rules: the view', () => {
-  let calls;
-  let answer;
+  it('moves the limit by 5 minutes, and one step below 5 is no limit', () => {
+    expect(nextLimit(60, 1)).toBe(65);
+    expect(nextLimit(10, -1)).toBe(5);
+    expect(nextLimit(5, -1)).toBeNull();
+    expect(nextLimit(null, -1)).toBeUndefined();
+    expect(nextLimit(null, 1)).toBe(5);
+    expect(nextLimit(MAX_MINUTES, 1)).toBeUndefined();
+    expect(nextLimit(1435, 1)).toBe(1440);
+  });
+
+  it('moves a stored limit between the steps to the next step', () => {
+    expect(nextLimit(62, 1)).toBe(65);
+    expect(nextLimit(62, -1)).toBe(60);
+  });
+
+  it('sends one key per change', () => {
+    expect(rulesMessage('tablet_limit', null)).toEqual({ type: 'lares/rules', tablet_limit: null });
+    expect(rulesMessage('pocket_money', false)).toEqual({ type: 'lares/rules', pocket_money: false });
+  });
+
+  it('reads the fields of the view, a missing switch being on', () => {
+    expect(fieldsOf(view())).toEqual({ minutes: 5, money: 0.25, tablet: true, pocket_money: true, tablet_limit: null });
+    expect(fieldsOf({ nux: { minutes: 7, money: 1 }, rules: { tablet_limit: 90 } })).toMatchObject({ minutes: 7, tablet: true, tablet_limit: 90 });
+  });
+});
+
+describe('rules: the box in the overview', () => {
+  const summary = (v, texts = en, locale = 'en') => rulesSummary(v, texts, locale);
+
+  it('names both rows, the uses that are on, and leads on', () => {
+    const box = summary(view());
+    expect(box.title).toBe('Rules for everybody');
+    expect(box.nux).toMatchObject({ symbol: 'hazelnut', name: 'One Nux', small: '5 minutes or CHF\u00a00.25', to: { page: 'nux' } });
+    expect(box.limit).toMatchObject({ symbol: 'timer-sand', name: 'At most a day', small: 'no limit', to: { page: 'limit' } });
+  });
+
+  it('names only what is switched on, whatever the combination', () => {
+    expect(plain(summary(withRules({ tablet: false })).nux.small)).toBe('CHF 0.25');
+    expect(summary(withRules({ pocket_money: false })).nux.small).toBe('5 minutes');
+    expect(summary(withRules({ tablet: false, pocket_money: false })).nux.small).toBe('no use switched on');
+  });
+
+  it('says the limit per child, or no limit', () => {
+    expect(summary(withRules({ tablet_limit: 60 })).limit.small).toBe('60 minutes per child');
+    expect(summary(withRules({ tablet_limit: null })).limit.small).toBe('no limit');
+  });
+
+  it('speaks German, with du and ss', () => {
+    const box = summary(withRules({ tablet_limit: 60 }), de, 'de');
+    expect([box.title, box.nux.name, box.limit.name]).toEqual(['Regeln für alle', 'Eine Nux', 'Höchstens pro Tag']);
+    // The number follows the language of the user in Home Assistant.
+    expect(plain(box.nux.small)).toBe('5 Minuten oder 0,25 CHF');
+    expect(box.limit.small).toBe('60 Minuten pro Kind');
+    expect(summary(withRules({ tablet_limit: null }), de, 'de').limit.small).toBe('keine Grenze');
+  });
+
+  it('stands in the overview after Family, for a parent only', () => {
+    const state = { data: { parents: [], children: [], connection: { available: false } }, failed: null };
+    const model = setupModel(view(), state, en, 'en');
+    expect(Object.keys(model)).toEqual(['rules', 'family', 'connections', 'thisPage']);
+    expect(setupModel(view({ parent: false, access: 'child' }), state, en, 'en').rules).toBeUndefined();
+  });
+
+  it('has both rule pages as addresses below Setup', () => {
+    expect(resolveSetupPath('/setup/rule/nux')).toMatchObject({ page: 'nux', canonical: ['rule', 'nux'] });
+    expect(resolveSetupPath('/setup/rule/limit')).toMatchObject({ page: 'limit', canonical: ['rule', 'limit'] });
+    expect(resolveSetupPath('/setup/rule/other').page).toBe('overview');
+  });
+
+  it('has the same texts in both languages, and none of the old tab', () => {
+    expect(Object.keys(de.setup).sort()).toEqual(Object.keys(en.setup).sort());
+    for (const texts of [en, de]) {
+      expect(texts).not.toHaveProperty('rules');
+      expect(texts.tabs).not.toHaveProperty('rules');
+    }
+    expect(STYLE).not.toMatch(/\.rules\b/);
+  });
+});
+
+describe('rules: the pages', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     globalThis.document = fakeDocument();
-    calls = [];
-    answer = () => Promise.resolve({});
   });
   afterEach(() => {
+    vi.useRealTimers();
     delete globalThis.document;
   });
 
-  const mount = (v = view()) => {
-    const container = new FakeElement('div');
-    const rules = new RulesView(container, (msg) => {
-      calls.push(msg);
-      return answer(msg);
-    });
-    rules.update(v, en, 'en');
-    return rules;
+  const DATA = { parents: ['Kim'], children: [], admin: true, connection: { available: false, tablets: 0 } };
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+  const mount = async ({ path = '/setup/rule/nux', v = view(), texts = en, locale = 'en', answer } = {}) => {
+    const sent = [];
+    const led = [];
+    const callWS = async (msg) => {
+      sent.push(msg);
+      if (msg.type === 'lares/setup') return DATA;
+      if (msg.type === 'lares/rules') return answer ? answer(msg) : {};
+      return { users: [], tablets: [] };
+    };
+    const setup = new SetupView(new FakeElement('div'), callWS, { navigate: (action) => led.push(action) });
+    const show = (next = v, p = path) => setup.update(next, texts, locale, true, { prefix: '/lares', path: p });
+    show();
+    await flush();
+    const writes = () => sent.filter((m) => m.type === 'lares/rules');
+    return { setup, page: setup._rules, sent, led, show, writes };
   };
-  const save = (rules) => [...rules.root.visible()].find((el) => el.tagName === 'BUTTON' && wordsOf(el) === 'Save');
+  const all = (page) => [...page.root.visible()];
+  const answers = (page) => all(page).filter((el) => el.className.startsWith('answer')).map((el) => el.textContent);
+  const press = (page, label) => all(page).find((el) => el.tagName === 'BUTTON' && el.getAttribute('aria-label') === label).click();
+  const off = (el) => el.getAttribute('aria-disabled');
 
-  it('matches the draft to the children of a new view and keeps what is typed', async () => {
-    const rules = mount();
-    const [minutes, , , alex] = inputs(rules.root);
-    type(minutes, '8');
-    type(alex, '4');
-    // Sam is removed, Mia is new.
-    const mia = { id: 'mia', name: 'Mia', color: 2, balance: 0, nuces_per_day: 3 };
-    rules.update(view({ children: [CHILDREN[0], mia] }), en, 'en');
-    expect(rules._state.draft.nuces).toEqual({ alex: '4', mia: '3' });
-    expect(rules._state.draft.minutes).toBe('8');
-    expect(inputs(rules.root).map((i) => i.value)).toContain('3');
-    save(rules).click();
-    await Promise.resolve();
-    expect(calls[0].nuces_per_day).toEqual({ alex: 4, mia: 3 });
-    expect(calls[0].minutes).toBe(8);
+  it('shows One Nux: two steppers, each followed by the switch of its use, and the note', async () => {
+    const { page } = await mount();
+    expect(page._back.heading.textContent).toBe('One Nux');
+    expect(page._nuxBox.hidden).toBe(false);
+    expect(page._limitBox.hidden).toBe(true);
+    expect(page._minutes.value.textContent).toBe('5 min');
+    expect(plain(page._money.value.textContent)).toBe('CHF 0.25');
+    expect(page._tabletSwitch.el.getAttribute('aria-checked')).toBe('true');
+    const rows = page._nuxBox.children.map((el) => wordsOf(el));
+    const at = (word) => rows.findIndex((row) => row.includes(word));
+    expect(at('Worth on the tablet')).toBeLessThan(at('Tablet time'));
+    expect(at('Tablet time')).toBeLessThan(at('Worth as pocket money'));
+    expect(at('Worth as pocket money')).toBeLessThan(at('Pocket money'));
+    expect(rows).toContain('A change applies to later bookings.');
   });
 
-  it('sends what a parent changed, then shows the stored values again', async () => {
-    const rules = mount();
-    const [minutes, , limit, alex] = inputs(rules.root);
-    expect(minutes.value).toBe('5');
-    expect(save(rules).getAttribute('aria-disabled')).toBe('true');
-    type(minutes, '8');
-    type(limit, '60');
-    type(alex, '3');
-    const pocket = find(rules.root, (el) => el.getAttribute('role') === 'switch' && el.getAttribute('aria-label') === 'Pocket money');
-    pocket.click();
-    expect(pocket.getAttribute('aria-checked')).toBe('false');
-    expect(save(rules).getAttribute('aria-disabled')).toBe('false');
-
-    save(rules).click();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(calls).toEqual([
-      {
-        type: 'lares/rules',
-        minutes: 8,
-        money: 0.25,
-        tablet: true,
-        pocket_money: false,
-        tablet_limit: 60,
-        nuces_per_day: { alex: 3, sam: 1 },
-      },
-    ]);
-    expect(find(rules.root, (el) => el.className === 'answer done').textContent).toBe(en.rules.saved);
-    // The server's new view fills the fields.
-    rules.update(
-      view({ nux: { minutes: 8, money: 0.25, currency: 'EUR' }, rules: { ...RULES, pocket_money: false, tablet_limit: 60 } }),
-      en,
-      'en',
-    );
-    expect(inputs(rules.root)[0].value).toBe('8');
-    expect(save(rules).getAttribute('aria-disabled')).toBe('true');
+  it('says it in German', async () => {
+    const { page } = await mount({ texts: de, locale: 'de' });
+    expect(page._back.heading.textContent).toBe('Eine Nux');
+    const text = page._nuxBox.children.map((el) => wordsOf(el)).join('|');
+    for (const words of ['Wert am Tablet', 'Tablet-Zeit', 'Wert als Sackgeld', 'Sackgeld', 'Eine Änderung gilt für spätere Buchungen.']) {
+      expect(text).toContain(words);
+    }
   });
 
-  it('brings the answer of Save into view, also right above the bar with the tabs', async () => {
-    let done;
-    answer = () => new Promise((resolve) => (done = resolve));
-    const rules = mount();
-    type(inputs(rules.root)[0], '7');
-    const button = save(rules);
-    button.click();
-    const line = find(rules.root, (el) => el.getAttribute('role') === 'status');
-    expect(globalThis.document.scrolledTo).toEqual([{ el: line, options: { block: 'nearest' } }]);
-    // The button says what is going on, in place of Save.
-    expect(wordsOf(button)).toBe(en.rules.saveWorking);
-    done({});
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(line.textContent).toBe(en.rules.saved);
-    expect(globalThis.document.scrolledTo.at(-1).el).toBe(line);
-    expect(wordsOf(button)).toBe('Save');
+  it('stops the minutes at 3 and at 1440', async () => {
+    const low = await mount({ v: withRules({}, { minutes: 3 }) });
+    expect(off(low.page._minutes.minus)).toBe('true');
+    expect(off(low.page._minutes.plus)).toBe('false');
+    const high = await mount({ v: withRules({}, { minutes: 1440 }) });
+    expect(off(high.page._minutes.plus)).toBe('true');
   });
 
-  it('scrolls nothing when Rules is not shown', async () => {
-    const rules = mount();
-    type(inputs(rules.root)[0], '7');
-    const button = save(rules);
-    rules.root.hidden = true;
-    button.click();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(globalThis.document.scrolledTo).toBeUndefined();
+  it('stops the money at 0.05 and keeps a stored 0.13 until it is changed', async () => {
+    const low = await mount({ v: withRules({}, { money: 0.05 }) });
+    expect(off(low.page._money.minus)).toBe('true');
+    const between = await mount({ v: withRules({}, { money: 0.13 }) });
+    expect(plain(between.page._money.value.textContent)).toBe('CHF 0.13');
+    press(between.page, 'More: Worth as pocket money');
+    await vi.advanceTimersByTimeAsync(STEPPER_DELAY);
+    expect(between.writes()).toEqual([{ type: 'lares/rules', money: 0.15 }]);
   });
 
-  it('keeps what a parent writes when a new view comes in', () => {
-    const rules = mount();
-    type(inputs(rules.root)[0], '7');
-    rules.update(view(), en, 'en');
-    expect(inputs(rules.root)[0].value).toBe('7');
+  it('goes from the limit to no limit and back, and shows a stored 62 as it is', async () => {
+    const { page, writes } = await mount({ path: '/setup/rule/limit', v: withRules({ tablet_limit: 5 }) });
+    expect(page._back.heading.textContent).toBe('At most a day');
+    expect(page._limit.value.textContent).toBe('5 min');
+    press(page, 'Less: Time bought with Nuces, per child');
+    expect(page._limit.value.textContent).toBe('no limit');
+    expect(off(page._limit.minus)).toBe('true');
+    await vi.advanceTimersByTimeAsync(STEPPER_DELAY);
+    expect(writes()).toEqual([{ type: 'lares/rules', tablet_limit: null }]);
+    press(page, 'More: Time bought with Nuces, per child');
+    await vi.advanceTimersByTimeAsync(STEPPER_DELAY);
+    expect(writes().at(-1)).toEqual({ type: 'lares/rules', tablet_limit: 5 });
+    const stored = await mount({ path: '/setup/rule/limit', v: withRules({ tablet_limit: 62 }) });
+    expect(stored.page._limit.value.textContent).toBe('1 h 2 min');
   });
 
-  it('keeps the fields and says why when the server refuses', async () => {
-    answer = () => Promise.reject({ code: 'unauthorized', message: 'Only a parent can do this' });
-    const rules = mount();
-    type(inputs(rules.root)[0], '7');
-    save(rules).click();
-    await Promise.resolve();
-    await Promise.resolve();
-    // .answer.problem of design.js draws an error.
-    expect(find(rules.root, (el) => el.className === 'answer problem').textContent).toBe(
-      'Not saved: Only a parent can do this.',
-    );
-    expect(inputs(rules.root)[0].value).toBe('7');
+  it('sends five presses as one command, with only its own key', async () => {
+    const { page, writes } = await mount();
+    for (let i = 0; i < 5; i += 1) press(page, 'More: Worth on the tablet');
+    expect(writes()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(STEPPER_DELAY);
+    expect(writes()).toEqual([{ type: 'lares/rules', minutes: 10 }]);
+    expect(answers(page)).toContain(en.setup.saved);
   });
 
-  it('gives somebody who is no parent no field, no switch to press and no Save', () => {
-    const rules = mount(view({ parent: false }));
-    expect(inputs(rules.root)).toEqual([]);
-    expect(save(rules)).toBeUndefined();
-    const switches = [...rules.root.visible()].filter((el) => el.getAttribute('role') === 'switch');
-    expect(switches.map((el) => el.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
-    switches[0].click();
-    expect(calls).toEqual([]);
-    expect(switches[0].getAttribute('aria-checked')).toBe('true');
+  it('sends a switch at once, with only its own key', async () => {
+    const { page, writes } = await mount();
+    page._tabletSwitch.el.click();
+    await flush();
+    expect(writes()).toEqual([{ type: 'lares/rules', tablet: false }]);
+    page._moneySwitch.el.click();
+    await flush();
+    expect(writes().at(-1)).toEqual({ type: 'lares/rules', pocket_money: false });
   });
 
-  it('puts the worth and the uses at the left, the limit and the Nuces per day at the right', () => {
-    const rules = mount();
-    const columns = rules.root.children.find((el) => el.className === 'columns');
-    const titles = columns.children.map((column) => column.children.map((box) => box.children[0].textContent));
-    expect(titles).toEqual([
-      [en.rules.worthTitle, en.rules.usesTitle],
-      [en.rules.limitTitle, en.rules.dailyTitle],
-    ]);
-    expect(STYLE).toMatch(/\.rules \.columns\s*{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
-    expect(STYLE).toMatch(/\.narrow \.rules \.columns,\n\.narrow \.rules \.column\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
-    // Number fields as wide as a number needs, never wider than their box.
-    expect(STYLE).toMatch(/\.rules \.field input\s*{\s*width:\s*140px;\s*max-width:\s*100%;/);
+  it('takes a refused change back and says why', async () => {
+    const refuse = () => Promise.reject({ code: 'unauthorized', message: 'no' });
+    const { page } = await mount({ answer: refuse });
+    page._tabletSwitch.el.click();
+    await flush();
+    expect(page._tabletSwitch.el.getAttribute('aria-checked')).toBe('true');
+    expect(answers(page).join(' ')).toContain(en.errors.unauthorized);
+    press(page, 'More: Worth on the tablet');
+    await vi.advanceTimersByTimeAsync(STEPPER_DELAY);
+    expect(page._minutes.value.textContent).toBe('5 min');
   });
 
-  it('makes Save as wide as its word, at the left (#62)', () => {
-    const rules = mount();
-    const actions = rules.root.children.find((el) => el.className === 'actions');
-    expect(actions.children.map((el) => el.className)).toEqual(['button main']);
-    // Not over the full page: it does not grow, and .actions starts at the left.
-    expect(STYLE).toMatch(/\.rules > \.actions \.button,[^{]*{\s*flex:\s*0 1 auto;/);
-    expect(STYLE).not.toMatch(/\.rules > \.actions\s*{[^}]*justify-content/);
+  it('sends what was pressed when the parent leaves the page', async () => {
+    const { page, show, writes } = await mount();
+    press(page, 'More: Worth on the tablet');
+    show(view(), '/setup');
+    await flush();
+    expect(writes()).toEqual([{ type: 'lares/rules', minutes: 6 }]);
   });
 
-  it('gives every child one row: letter, name and field, the line of 30 days below', () => {
-    const rules = mount();
-    const group = find(rules.root, (el) => el.dataset.child === 'alex');
-    const [line, after] = group.children;
-    expect(line.className).toBe('child-row');
-    const [mark, name, field] = line.children;
-    expect(mark.textContent).toBe('A');
-    expect(name.textContent).toBe('Alex');
-    // No second label with the name; screen readers get it on the field.
-    const input = [...field.visible()].find((el) => el.tagName === 'INPUT');
-    expect([...field.visible()].map((el) => el.textContent).filter(Boolean)).toEqual([]);
-    expect(input.getAttribute('aria-label')).toBe('Nuces per day for Alex');
-    expect(after.textContent).toMatch(/^Saving everything: /);
-    // In German the same.
-    rules.update(view(), TEXTS.de, 'de');
-    expect(input.getAttribute('aria-label')).toBe('Nuces pro Tag für Alex');
+  it('keeps the page through a reload and shows the new values of the view', async () => {
+    const { page, show } = await mount();
+    show(null);
+    expect(page.root.hidden).toBe(false);
+    show(withRules({}, { minutes: 20 }));
+    expect(page._minutes.value.textContent).toBe('20 min');
   });
 
-  it('shows somebody who is no parent the Nuces per day beside the name, read with what they are', () => {
-    const rules = mount(view({ parent: false }));
-    const line = find(rules.root, (el) => el.className === 'child-row');
-    const value = [...line.visible()].find((el) => el.className === 'value');
-    expect(value.children.map((el) => el.textContent)).toEqual(['2', 'Nuces per day for Alex: 2']);
-  });
-
-  it('writes names as text', () => {
-    const rules = mount(view({ children: [{ ...CHILDREN[0], name: '<b>Alex</b>' }] }));
-    expect(find(rules.root, (el) => el.tagName === 'H3').textContent).toBe('<b>Alex</b>');
+  it('gives a child no page, and leads the overview on for a parent', async () => {
+    const child = await mount({ v: view({ parent: false, access: 'child' }) });
+    expect(child.page.root.hidden).toBe(true);
+    const { setup, led } = await mount({ path: '/setup' });
+    const rows = [...setup.root.visible()].filter((el) => el.tagName === 'BUTTON' && /One Nux|At most a day/.test(wordsOf(el)));
+    expect(rows.map((el) => wordsOf(el).includes('One Nux'))).toEqual([true, false]);
+    rows[0].click();
+    rows[1].click();
+    expect(led).toEqual([{ path: '/lares/setup/rule/nux' }, { path: '/lares/setup/rule/limit' }]);
   });
 });

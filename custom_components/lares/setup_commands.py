@@ -27,6 +27,7 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_PLAIN,
     CONF_SETUP_DONE,
     CONF_SETUP_STEP,
     CONF_TABLET,
@@ -79,6 +80,7 @@ def async_setup_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_setup_child_remove)
     websocket_api.async_register_command(hass, ws_setup_step)
     websocket_api.async_register_command(hass, ws_setup_finish)
+    websocket_api.async_register_command(hass, ws_setup_humour)
 
 
 def _loaded(hass: HomeAssistant):
@@ -531,3 +533,27 @@ async def ws_setup_finish(
         return
     _announce(entry, store)
     connection.send_result(msg["id"], result)
+
+
+# -- humour (#93) ---------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/setup/humour", vol.Required("plain"): bool}
+)
+@websocket_api.async_response
+async def ws_setup_humour(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Switch the jokes of the page off (``plain``) or on, for the household.
+    Nothing is reloaded: only texts change."""
+    if (allowed := _parent_store(hass, connection, msg)) is None:
+        return
+    entry, store = allowed
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_PLAIN: msg["plain"]}
+    )
+    _announce(entry, store)
+    connection.send_result(msg["id"], {})

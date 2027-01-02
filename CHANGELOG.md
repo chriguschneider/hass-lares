@@ -9,6 +9,31 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- A little humour: four short expressions beside plain statements (*Bread and
+  circuses* for the status field, *You shall not pass* behind a locked tablet,
+  *Who watches the watchmen?* behind *Who is in control?*, *What have the
+  Romans ever done for us?* once the setup is finished), English and German.
+  The plain words always stay. The last row of *This page* in Setup, *I have no
+  sense of humour*, ends them for the whole household; it is off from the
+  start. Requires restart.
+- Setup step by step: four questions (*Who is in control?*, *Who are the
+  children?*, *Which device belongs to whom?*, *What applies to everybody?*)
+  lead a new family through the setup, at the top of Setup next to the
+  overview. Every step is saved at once, so you can stop at any time and go on
+  later, also on another device; the children you choose wait until *Finish*,
+  and only then get their first Nuces. A parent of a family without any child
+  sees *Lares does not know your family yet* on Today and Activity, with
+  *Step by step* and *Do it myself*. Requires restart.
+- Add a child on the page: *Add a child* in the Setup overview now leads every
+  parent (no longer only administrators, and no longer to Home Assistant)
+  through three steps: *Which child is it?* (a user of Home Assistant, or
+  without a user of their own), *Which device does Mia have?* and *What applies
+  to Mia?*. The child waits, with no account and no Nuces, until *Finish*; in
+  between it stands pale at the end of *Family*, *not finished yet*, and *Do not
+  add Mia* removes it again. Requires restart.
+
 ### Changed
 
 - *Lares* in the sidebar only for whom the page is: parents, children, and an
@@ -19,6 +44,13 @@ release notes.
   it. This is no protection: the address still opens and shows only the note.
   For somebody who never used *Edit sidebar*, it goes after their next page
   load. Requires restart.
+- The rules for everybody moved into Setup, and the tab *Rules* is gone: the
+  box *Rules for everybody* has the rows *One Nux* (what a Nux is worth on the
+  tablet and as pocket money, each with a switch for the use) and *At most a
+  day* (the tablet time a child can buy per day, or no limit). There is no
+  *Save* any more; each row works at once and applies to later bookings. The
+  Nuces per day are on the page of each child. `/lares/rules` leads to Setup,
+  for a child to Today. Requires restart.
 
 - Times in English read *3:20 PM*, not *03:20 PM*, and German durations say
   *1 h 10 min* in place of *1 Std. 10 Min.*. Requires restart.
