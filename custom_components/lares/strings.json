@@ -49,12 +49,12 @@
             "name": "Name",
             "user_id": "Home Assistant user of the child",
             "nuces_per_day": "Nuces per day",
-            "tablet": "Tablet"
+            "tablets": "Devices"
           },
           "data_description": {
             "user_id": "Optional. A child signed in with this user sees only their own account.",
             "nuces_per_day": "Added to the account every midnight.",
-            "tablet": "Optional. Screen time and time left of this tablet appear for the child."
+            "tablets": "Optional. Screen time and time left of these devices appear for the child."
           }
         },
         "reconfigure": {
@@ -63,12 +63,12 @@
             "name": "Name",
             "user_id": "Home Assistant user of the child",
             "nuces_per_day": "Nuces per day",
-            "tablet": "Tablet"
+            "tablets": "Devices"
           },
           "data_description": {
             "user_id": "Optional. A child signed in with this user sees only their own account.",
             "nuces_per_day": "Added to the account every midnight.",
-            "tablet": "Optional. Screen time and time left of this tablet appear for the child."
+            "tablets": "Optional. Screen time and time left of these devices appear for the child."
           }
         }
       },
@@ -77,9 +77,9 @@
         "not_whole": "Only whole Nuces, zero or more.",
         "child_is_parent": "This user is a parent and cannot be a child as well.",
         "user_taken": "This user belongs to another child already.",
-        "tablet_taken": "This tablet belongs to another child already.",
+        "tablet_taken": "A device belongs to another child already.",
         "unknown_user": "This user is gone, switched off or made by the system.",
-        "unknown_tablet": "This tablet is not there any more."
+        "unknown_tablet": "A device is not there any more."
       }
     }
   },

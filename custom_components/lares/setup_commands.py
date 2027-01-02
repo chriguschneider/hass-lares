@@ -31,6 +31,7 @@ from .const import (
     CONF_SETUP_DONE,
     CONF_SETUP_STEP,
     CONF_TABLET,
+    CONF_TABLETS,
     CONF_USER_ID,
     CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
@@ -209,6 +210,18 @@ def _color(value: Any) -> int:
     return value
 
 
+def _msg_tablets(msg: dict[str, Any], current: tuple[str, ...]) -> tuple[str, ...]:
+    """The devices of a command: ``tablets``, the old ``tablet`` as a list of
+    one (None empties it), else what the child has. Duplicates go, order stays."""
+    if CONF_TABLETS in msg:
+        chosen = msg[CONF_TABLETS]
+    elif CONF_TABLET in msg:
+        chosen = [msg[CONF_TABLET]] if msg[CONF_TABLET] else []
+    else:
+        return current
+    return tuple(dict.fromkeys(item for item in chosen if item))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/setup/tablets"})
 @websocket_api.async_response
 async def ws_setup_tablets(
@@ -221,9 +234,9 @@ async def ws_setup_tablets(
     if (allowed := _parent_store(hass, connection, msg)) is None:
         return
     owners = {
-        child.tablet: child.child_id
+        tablet: child.child_id
         for child in allowed[1].family.children.values()
-        if child.tablet is not None
+        for tablet in child.tablets
     }
     connection.send_result(
         msg["id"],
@@ -302,7 +315,9 @@ async def _async_answer_after_reload(
         vol.Required(CONF_NAME): str,
         vol.Optional(CONF_USER_ID): vol.Any(None, str),
         vol.Optional(CONF_NUCES_PER_DAY, default=DEFAULT_NUCES_PER_DAY): _nuces,
-        vol.Optional(CONF_TABLET): vol.Any(None, str),
+        # The old field replaces the list; both at once are refused.
+        vol.Exclusive(CONF_TABLET, "devices"): vol.Any(None, str),
+        vol.Exclusive(CONF_TABLETS, "devices"): [str],
         vol.Optional(CONF_COLOR): _color,
         # Waits for the end of the setup: no account until then (#85).
         vol.Optional(CONF_WAITING, default=False): bool,
@@ -321,7 +336,7 @@ async def ws_setup_child_add(
     family = Family.from_entry(entry)
     name = msg[CONF_NAME].strip()
     user_id = msg.get(CONF_USER_ID) or None
-    tablet = msg.get(CONF_TABLET) or None
+    tablets = _msg_tablets(msg, ())
     nuces = msg[CONF_NUCES_PER_DAY]
     if await _async_refused(
         hass,
@@ -332,7 +347,7 @@ async def ws_setup_child_add(
         name=name,
         user_id=user_id,
         nuces_per_day=nuces,
-        tablet=tablet,
+        tablets=tablets,
     ):
         return
     data: dict[str, Any] = {
@@ -340,8 +355,8 @@ async def ws_setup_child_add(
         CONF_NUCES_PER_DAY: int(nuces),
         CONF_COLOR: msg.get(CONF_COLOR, family.free_color()),
     }
-    if tablet is not None:
-        data[CONF_TABLET] = tablet
+    if tablets:
+        data[CONF_TABLETS] = list(tablets)
     if msg[CONF_WAITING]:
         data[CONF_WAITING] = True
     subentry = ConfigSubentry(
@@ -369,7 +384,8 @@ async def ws_setup_child_add(
         # None clears them; a field that is missing stays as it is.
         vol.Optional(CONF_USER_ID): vol.Any(None, str),
         vol.Optional(CONF_NUCES_PER_DAY): _nuces,
-        vol.Optional(CONF_TABLET): vol.Any(None, str),
+        vol.Exclusive(CONF_TABLET, "devices"): vol.Any(None, str),
+        vol.Exclusive(CONF_TABLETS, "devices"): [str],
         vol.Optional(CONF_COLOR): _color,
     }
 )
@@ -392,7 +408,7 @@ async def ws_setup_child_save(
         return
     name = msg[CONF_NAME].strip() if CONF_NAME in msg else child.name
     user_id = (msg[CONF_USER_ID] or None) if CONF_USER_ID in msg else child.user_id
-    tablet = (msg[CONF_TABLET] or None) if CONF_TABLET in msg else child.tablet
+    tablets = _msg_tablets(msg, child.tablets)
     nuces = msg.get(CONF_NUCES_PER_DAY, child.nuces_per_day)
     if await _async_refused(
         hass,
@@ -403,7 +419,7 @@ async def ws_setup_child_save(
         name=name,
         user_id=user_id,
         nuces_per_day=nuces,
-        tablet=tablet,
+        tablets=tablets,
     ):
         return
     subentry = entry.subentries[child_id]
@@ -412,10 +428,11 @@ async def ws_setup_child_save(
         CONF_USER_ID: user_id,
         CONF_NUCES_PER_DAY: int(nuces),
     }
-    if tablet is None:
-        data.pop(CONF_TABLET, None)
+    data.pop(CONF_TABLET, None)
+    if tablets:
+        data[CONF_TABLETS] = list(tablets)
     else:
-        data[CONF_TABLET] = tablet
+        data.pop(CONF_TABLETS, None)
     if CONF_COLOR in msg:
         data[CONF_COLOR] = msg[CONF_COLOR]
     renamed = name != subentry.title

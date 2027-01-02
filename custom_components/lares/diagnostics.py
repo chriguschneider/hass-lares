@@ -87,6 +87,9 @@ async def async_get_config_entry_diagnostics(
                 "children_with_user": sum(
                     1 for child in family.children.values() if child.user_id
                 ),
+                "tablet_count": sum(
+                    len(child.tablets) for child in family.children.values()
+                ),
                 "children_with_tablet": sum(
                     1 for child in family.children.values() if child.tablet
                 ),

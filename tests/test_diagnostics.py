@@ -99,6 +99,7 @@ async def test_diagnostics_hold_counts_and_settings_only(
         "parent_count": 2,
         "child_count": 3,
         "children_with_user": 2,
+        "tablet_count": 2,
         "children_with_tablet": 2,
         "nuces_per_day": [3, 4, 6],
     }

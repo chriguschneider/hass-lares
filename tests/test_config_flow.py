@@ -17,6 +17,7 @@ from custom_components.lares.const import (
     CONF_PARENTS,
     CONF_SETUP_DONE,
     CONF_TABLET,
+    CONF_TABLETS,
     CONF_USER_ID,
     DEFAULT_NUCES_PER_DAY,
     DOMAIN,
@@ -170,20 +171,20 @@ async def test_stored_tablet_stays_while_others_are_offered(
     tablets.add("tablet-1", "Blue tablet")
     tablets.add("tablet-2", "Green tablet")
     entry = await _setup(hass, [users.robin.id])
-    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1"]})
     (child_id,) = entry.subentries
 
     del tablets.devices["tablet-1"]
     result = await _child_form(hass, entry, child_id)
-    assert _offered(result["data_schema"], CONF_TABLET) == ["tablet-2", "tablet-1"]
-    assert _suggested(result["data_schema"], CONF_TABLET) == "tablet-1"
+    assert _offered(result["data_schema"], CONF_TABLETS) == ["tablet-2", "tablet-1"]
+    assert _suggested(result["data_schema"], CONF_TABLETS) == ["tablet-1"]
 
     # A new name alone does not drop the tablet.
     result = await _change_child(
-        hass, entry, child_id, {CONF_NAME: "Alexa", CONF_TABLET: "tablet-1"}
+        hass, entry, child_id, {CONF_NAME: "Alexa", CONF_TABLETS: ["tablet-1"]}
     )
     assert result["reason"] == "reconfigure_successful"
-    assert Family.from_entry(entry).children[child_id].tablet == "tablet-1"
+    assert Family.from_entry(entry).children[child_id].tablets == ("tablet-1",)
 
 
 async def test_cleared_fields_stay_cleared_after_an_error(
@@ -194,14 +195,14 @@ async def test_cleared_fields_stay_cleared_after_an_error(
     await _add_child(
         hass,
         entry,
-        {CONF_NAME: "Alex", CONF_USER_ID: users.alex.id, CONF_TABLET: "tablet-1"},
+        {CONF_NAME: "Alex", CONF_USER_ID: users.alex.id, CONF_TABLETS: ["tablet-1"]},
     )
     (child_id,) = entry.subentries
 
     result = await _change_child(hass, entry, child_id, {CONF_NAME: " "})
     assert result["errors"] == {CONF_NAME: "no_name"}
     assert _suggested(result["data_schema"], CONF_USER_ID) is None
-    assert _suggested(result["data_schema"], CONF_TABLET) is None
+    assert _suggested(result["data_schema"], CONF_TABLETS) == []
 
 
 def _assert_no_choice_filled_in(schema) -> None:
@@ -394,12 +395,12 @@ async def test_no_tablet_offered_without_tablets(hass: HomeAssistant, users) -> 
     # Nothing but Home Assistant: the real adapter finds no tablet integration.
     entry = await _setup(hass, [users.robin.id])
     result = await _child_form(hass, entry)
-    assert CONF_TABLET not in result["data_schema"].schema
+    assert CONF_TABLETS not in result["data_schema"].schema
 
     result = await _add_child(hass, entry, {CONF_NAME: "Alex"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     (child,) = Family.from_entry(entry).children.values()
-    assert child.tablet is None
+    assert child.tablets == ()
 
 
 async def test_child_gets_a_tablet(hass: HomeAssistant, users, tablets) -> None:
@@ -407,17 +408,19 @@ async def test_child_gets_a_tablet(hass: HomeAssistant, users, tablets) -> None:
     tablets.add("tablet-2", "Green tablet")
     entry = await _setup(hass, [users.robin.id])
     result = await _child_form(hass, entry)
-    assert _offered(result["data_schema"], CONF_TABLET) == ["tablet-1", "tablet-2"]
+    assert _offered(result["data_schema"], CONF_TABLETS) == ["tablet-1", "tablet-2"]
 
-    result = await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    result = await _add_child(
+        hass, entry, {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1"]}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     (child_id,) = entry.subentries
-    assert Family.from_entry(entry).children[child_id].tablet == "tablet-1"
+    assert Family.from_entry(entry).children[child_id].tablets == ("tablet-1",)
 
     # Cleared in the form, the tablet is gone.
     result = await _change_child(hass, entry, child_id, {CONF_NAME: "Alex"})
     assert result["reason"] == "reconfigure_successful"
-    assert Family.from_entry(entry).children[child_id].tablet is None
+    assert Family.from_entry(entry).children[child_id].tablets == ()
 
 
 async def test_one_tablet_cannot_belong_to_two_children(
@@ -425,17 +428,19 @@ async def test_one_tablet_cannot_belong_to_two_children(
 ) -> None:
     tablets.add("tablet-1", "Blue tablet")
     entry = await _setup(hass, [users.robin.id])
-    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1"]})
 
-    result = await _add_child(hass, entry, {CONF_NAME: "Sam", CONF_TABLET: "tablet-1"})
+    result = await _add_child(
+        hass, entry, {CONF_NAME: "Sam", CONF_TABLETS: ["tablet-1"]}
+    )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_TABLET: "tablet_taken"}
+    assert result["errors"] == {CONF_TABLETS: "tablet_taken"}
     assert len(entry.subentries) == 1
 
     # The child that has it may keep it.
     (child_id,) = entry.subentries
     result = await _change_child(
-        hass, entry, child_id, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"}
+        hass, entry, child_id, {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1"]}
     )
     assert result["reason"] == "reconfigure_successful"
 
@@ -445,16 +450,82 @@ async def test_tablet_is_kept_while_the_integration_is_away(
 ) -> None:
     tablets.add("tablet-1", "Blue tablet")
     entry = await _setup(hass, [users.robin.id])
-    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLET: "tablet-1"})
+    await _add_child(hass, entry, {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1"]})
     (child_id,) = entry.subentries
 
     tablets.connected = False
     result = await _child_form(hass, entry, child_id)
-    assert CONF_TABLET not in result["data_schema"].schema
+    assert CONF_TABLETS not in result["data_schema"].schema
     result = await _change_child(
         hass, entry, child_id, {CONF_NAME: "Alex", CONF_NUCES_PER_DAY: 3}
     )
     assert result["reason"] == "reconfigure_successful"
     child = Family.from_entry(entry).children[child_id]
-    assert child.tablet == "tablet-1"
+    assert child.tablets == ("tablet-1",)
     assert child.nuces_per_day == 3
+
+
+async def test_a_child_gets_two_devices_and_keeps_the_rest(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    tablets.add("tablet-2", "Green tablet")
+    entry = await _setup(hass, [users.robin.id])
+    result = await _add_child(
+        hass,
+        entry,
+        {
+            CONF_NAME: "Alex",
+            CONF_USER_ID: users.alex.id,
+            CONF_TABLETS: ["tablet-1", "tablet-1"],
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (child_id,) = entry.subentries
+    assert entry.subentries[child_id].data[CONF_TABLETS] == ["tablet-1"]
+    color = entry.subentries[child_id].data["color"]
+
+    result = await _change_child(
+        hass,
+        entry,
+        child_id,
+        {
+            CONF_NAME: "Alex",
+            CONF_USER_ID: users.alex.id,
+            CONF_TABLETS: ["tablet-1", "tablet-2"],
+        },
+    )
+    assert result["reason"] == "reconfigure_successful"
+    data = entry.subentries[child_id].data
+    assert data[CONF_TABLETS] == ["tablet-1", "tablet-2"]
+    assert CONF_TABLET not in data
+    assert data["color"] == color
+    assert Family.from_entry(entry).children[child_id].tablet == "tablet-1"
+
+
+async def test_a_child_with_only_the_old_field_has_one_device(
+    hass: HomeAssistant, users, tablets
+) -> None:
+    tablets.add("tablet-1", "Blue tablet")
+    tablets.add("tablet-2", "Green tablet")
+    entry = await _setup(hass, [users.robin.id])
+    await _add_child(hass, entry, {CONF_NAME: "Alex"})
+    (child_id,) = entry.subentries
+    subentry = entry.subentries[child_id]
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, CONF_TABLET: "tablet-1"}
+    )
+    await hass.async_block_till_done()
+    assert Family.from_entry(entry).children[child_id].tablets == ("tablet-1",)
+
+    result = await _child_form(hass, entry, child_id)
+    assert _suggested(result["data_schema"], CONF_TABLETS) == ["tablet-1"]
+    await _change_child(
+        hass,
+        entry,
+        child_id,
+        {CONF_NAME: "Alex", CONF_TABLETS: ["tablet-1", "tablet-2"]},
+    )
+    data = entry.subentries[child_id].data
+    assert CONF_TABLET not in data
+    assert data[CONF_TABLETS] == ["tablet-1", "tablet-2"]
