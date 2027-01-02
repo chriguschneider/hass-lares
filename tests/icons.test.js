@@ -1,7 +1,17 @@
 // The icon set of the sidebar entry, in Node with stand-ins for the frontend.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ICONS, ICON_SET, getIcon, install, redrawEntry } from '../custom_components/lares/frontend/lares-icons.js';
+import {
+  ICONS,
+  ICON_SET,
+  SIDEBAR_TRIES,
+  SIDEBAR_WAIT,
+  getIcon,
+  install,
+  knownHidden,
+  redrawEntry,
+  sendSidebar,
+} from '../custom_components/lares/frontend/lares-icons.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -116,11 +126,134 @@ describe('an entry that is drawn already', () => {
   });
 
   it('uses no timer and no observer', () => {
-    const source = read('custom_components/lares/frontend/lares-icons.js');
-    expect(source).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|Observer/);
+    // Only the message about the sidebar tries again (#94); the redraw never.
+    expect(redrawEntry.toString()).not.toMatch(
+      /setTimeout|setInterval|requestAnimationFrame|Observer/,
+    );
+    expect(read('custom_components/lares/frontend/lares-icons.js')).not.toMatch(
+      /setInterval|requestAnimationFrame|Observer/,
+    );
     const spy = vi.spyOn(globalThis, 'setTimeout');
     redrawEntry(sidebarIcon(haIcon().icon));
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+// -- the hidden pages of this browser (#94) -----------------------------------
+
+const storage = (value) => ({
+  getItem: (key) => (key === 'sidebarHiddenPanels' ? value : null),
+});
+
+const frontend = (hass, local) => ({
+  document: { querySelector: (s) => (s === 'home-assistant' && hass ? { hass } : null) },
+  localStorage: local,
+});
+
+const caller = (answer = Promise.resolve({})) => {
+  const sent = [];
+  return {
+    sent,
+    hass: {
+      callWS: (msg) => {
+        sent.push(msg);
+        return answer;
+      },
+    },
+  };
+};
+
+describe('the hidden pages this browser knows', () => {
+  it('reads the list, or gives none', () => {
+    expect(knownHidden(storage('["energy","map"]'))).toEqual(['energy', 'map']);
+    expect(knownHidden(storage(null))).toEqual([]);
+    expect(knownHidden(storage('{broken'))).toEqual([]);
+    expect(knownHidden(storage('"energy"'))).toEqual([]);
+    expect(knownHidden(storage('["energy",3]'))).toEqual([]);
+    expect(knownHidden(undefined)).toEqual([]);
+    const denied = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(knownHidden(denied)).toEqual([]);
+  });
+
+  it('sends them once, with a list', () => {
+    const { sent, hass } = caller();
+    sendSidebar(frontend(hass, storage('["energy"]')));
+    expect(sent).toEqual([{ type: 'lares/sidebar', known: ['energy'] }]);
+  });
+
+  it('sends an empty list without one, and with broken JSON', () => {
+    for (const local of [storage(null), storage('[oops'), undefined]) {
+      const { sent, hass } = caller();
+      sendSidebar(frontend(hass, local));
+      expect(sent).toEqual([{ type: 'lares/sidebar', known: [] }]);
+    }
+  });
+
+  it('is sent when the set is installed, and install does not wait for it', async () => {
+    const { sent, hass } = caller(new Promise(() => {}));
+    await expect(install(frontend(hass, storage('["map"]')))).resolves.toBeUndefined();
+    expect(sent).toEqual([{ type: 'lares/sidebar', known: ['map'] }]);
+  });
+
+  it('ignores errors of the server and of the call', async () => {
+    const rejected = caller(Promise.reject(new Error('unknown command')));
+    expect(() => sendSidebar(frontend(rejected.hass, storage(null)))).not.toThrow();
+    const throwing = {
+      callWS: () => {
+        throw new Error('closed');
+      },
+    };
+    expect(() => sendSidebar(frontend(throwing, storage(null)))).not.toThrow();
+    await Promise.resolve();
+  });
+
+  it('waits for the frontend, a second at a time, and gives up quietly', () => {
+    vi.useFakeTimers();
+    try {
+      const { sent, hass } = caller();
+      const win = frontend(null, storage('["energy"]'));
+      sendSidebar(win);
+      vi.advanceTimersByTime(SIDEBAR_WAIT * 2);
+      expect(sent).toEqual([]);
+      win.document = frontend(hass).document;
+      vi.advanceTimersByTime(SIDEBAR_WAIT);
+      expect(sent).toEqual([{ type: 'lares/sidebar', known: ['energy'] }]);
+      vi.advanceTimersByTime(SIDEBAR_WAIT * 20);
+      expect(sent).toHaveLength(1);
+
+      // Never there: SIDEBAR_TRIES looks, then no timer is left.
+      let looks = 0;
+      const never = {
+        document: {
+          querySelector: () => {
+            looks += 1;
+            return null;
+          },
+        },
+      };
+      sendSidebar(never);
+      vi.advanceTimersByTime(SIDEBAR_WAIT * 60);
+      expect(looks).toBe(SIDEBAR_TRIES);
+      expect(SIDEBAR_TRIES).toBe(10);
+      expect(SIDEBAR_WAIT).toBe(1000);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing without a document', () => {
+    vi.useFakeTimers();
+    try {
+      install({});
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

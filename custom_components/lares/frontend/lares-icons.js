@@ -31,10 +31,56 @@ export async function redrawEntry(doc) {
   icon.icon = name;
 }
 
+// The pages this browser hides while the server has no list of its own
+// (docs/upstream.md, "The sidebar of a user"); [] when missing or no list of
+// strings.
+export function knownHidden(storage) {
+  try {
+    const list = JSON.parse(storage?.getItem?.('sidebarHiddenPanels') ?? 'null');
+    return Array.isArray(list) && list.every((p) => typeof p === 'string') ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export const SIDEBAR_TRIES = 10;
+export const SIDEBAR_WAIT = 1000;
+
+// Once per load: the server hides the entry for somebody the page is not for
+// (ADR-0008) and needs this list before it may write one that covers it.
+// Tried at once, then every second until the frontend has its hass, at most
+// SIDEBAR_TRIES times; then given up quietly. Errors are ignored.
+export function sendSidebar(win, tries = SIDEBAR_TRIES) {
+  let hass;
+  try {
+    hass = win?.document?.querySelector?.('home-assistant')?.hass;
+  } catch {
+    // The frontend may be half there; tried again like a missing hass.
+  }
+  if (typeof hass?.callWS !== 'function') {
+    if (tries > 1) setTimeout(() => sendSidebar(win, tries - 1), SIDEBAR_WAIT);
+    return;
+  }
+  let storage;
+  try {
+    storage = win.localStorage;
+  } catch {
+    // A browser that forbids storage hides nothing of its own.
+  }
+  try {
+    Promise.resolve(hass.callWS({ type: 'lares/sidebar', known: knownHidden(storage) })).catch(
+      () => {},
+    );
+  } catch {
+    // Sent once, whatever the answer.
+  }
+}
+
 export function install(win) {
   // The sets of other integrations stay.
   win.customIcons = win.customIcons ?? {};
   win.customIcons[ICON_SET] = { getIcon };
+  if (win.document) sendSidebar(win);
   return redrawEntry(win.document);
 }
 

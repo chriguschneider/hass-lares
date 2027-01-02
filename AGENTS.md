@@ -148,6 +148,7 @@ custom_components/lares/
 ├── services.yaml        # fields of the actions
 ├── rules.py             # what a Nux is worth, the uses, the daily limit
 ├── page.py              # the page in the sidebar and its commands (ADR-0006)
+├── sidebar.py           # the entry only for parents and children (ADR-0008)
 ├── setup_commands.py    # the commands of Setup: parents, children (ADR-0008)
 ├── tablets/             # interface, and family_link.py behind it (ADR-0005)
 ├── config_flow.py       # parents, children, options
@@ -159,7 +160,7 @@ custom_components/lares/
 │   ├── page-today.js, page-activity.js, page-setup.js
 │   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
 │   ├── setup-steps.js, setup-humour.js, first-time.js, quips.js
-│   ├── lares-icons.js   # icon set of the sidebar entry
+│   ├── lares-icons.js   # icon set of the sidebar entry, sends the hidden pages
 │   ├── design.js        # design.css of the family, unchanged
 │   ├── style.js, symbols.js, texts.js
 │   └── icon.svg
@@ -296,6 +297,11 @@ for the page's tests (vitest); nothing from npm is shipped.
   module that goes through `add_extra_js_url` is `lares-icons.js`, the icon
   set `lares:lares` of the sidebar entry, added and removed with the panel
   (ADR-0006). It imports nothing. `tests/test_page.py` checks it.
+  Once per load it also sends the hidden pages of its browser
+  (`lares/sidebar`, a few tries a second apart), so that `sidebar.py` can hide
+  the entry for whoever has `access` `none` without covering their own list
+  (ADR-0008, `docs/upstream.md` *The sidebar of a user*). That is comfort, not
+  protection; `tests/test_sidebar.py` and `tests/icons.test.js` check it.
 - **Shown by default; the option *show_page* hides it.** Changing it reloads
   the entry, so the page comes and goes without a restart. A taken address
   logs a warning, the rest works, and the other panel is never removed.

@@ -60,6 +60,7 @@ from .ledger import (
     NotEnoughNuces,
 )
 from .rules import Rules
+from .sidebar import ws_sidebar
 from .store import LaresStore
 from .tablets import App, AppsReading, TabletReading, get_adapter
 
@@ -176,6 +177,8 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_stop_tablet)
     websocket_api.async_register_command(hass, ws_lock_tablet)
     websocket_api.async_register_command(hass, ws_unlock_tablet)
+    # Open to every signed-in user, about themselves only (#94).
+    websocket_api.async_register_command(hass, ws_sidebar)
 
 
 @callback

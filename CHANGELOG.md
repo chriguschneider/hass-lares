@@ -36,6 +36,14 @@ release notes.
 
 ### Changed
 
+- *Lares* in the sidebar only for whom the page is: parents, children, and an
+  administrator while no parent is chosen. Everybody else (a wall tablet, an
+  administrator who is no parent) no longer has the entry; their other hidden
+  pages and the order stay. It comes back when they become a parent or a child,
+  or when Lares is removed, and whoever shows it again with *Edit sidebar* keeps
+  it. This is no protection: the address still opens and shows only the note.
+  For somebody who never used *Edit sidebar*, it goes after their next page
+  load. Requires restart.
 - The rules for everybody moved into Setup, and the tab *Rules* is gone: the
   box *Rules for everybody* has the rows *One Nux* (what a Nux is worth on the
   tablet and as pocket money, each with a switch for the use) and *At most a

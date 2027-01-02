@@ -28,6 +28,7 @@ from .page import (
 )
 from .rules import Rules
 from .setup_commands import async_setup_setup_commands
+from .sidebar import async_remove_sidebar, async_setup_sidebar
 from .store import LaresConfigEntry, LaresStore
 
 # Sensors only: a number, button, switch or select would let every signed-in
@@ -48,9 +49,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     # Changing the option reloads the entry, so the page comes and goes
     # without a restart. Removed only when it is ours: a taken address
     # belongs to somebody else.
-    if entry.options.get(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE) and (
+    page_shown = entry.options.get(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE) and (
         await async_register_page(hass)
-    ):
+    )
+    if page_shown:
         entry.async_on_unload(lambda: async_unregister_page(hass))
 
     # A child added, renamed or removed reloads the entry (update listener);
@@ -85,6 +87,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Before the announcement, which makes the first sync (#94). Only while the
+    # page is ours: otherwise nothing is hidden, and what is hidden stays.
+    entry.async_on_unload(await async_setup_sidebar(hass, bool(page_shown)))
     # Last, so an open page only hears of an entry that is fully set up.
     entry.async_on_unload(async_announce_store(hass, store))
     return True
@@ -96,8 +101,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> bo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> None:
-    """Lares is removed: delete the accounts and their bookings."""
+    """Lares is removed: delete the accounts and their bookings, and take the
+    entry back into every sidebar it was hidden from."""
     await LaresStore(hass, Family.from_entry(entry)).async_remove()
+    await async_remove_sidebar(hass)
 
 
 def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]:

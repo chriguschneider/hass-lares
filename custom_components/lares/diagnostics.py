@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant
 
 from .access import Family
 from .const import CONF_PARENTS, CONF_USER_ID, VERSION
+from .sidebar import get_sidebar
 from .store import LaresConfigEntry
 
 TO_REDACT = {
@@ -41,6 +42,16 @@ TO_REDACT = {
     "serial_number",
     "unique_id",
 }
+
+
+def _sidebar_counts(hass: HomeAssistant) -> dict[str, Any]:
+    sidebar = get_sidebar(hass)
+    marks = sidebar.marks.values()
+    return {
+        "readable": not sidebar.broken,
+        "hidden_by_lares": sum(1 for mark in marks if mark["ours"]),
+        "hidden_by_user": sum(1 for mark in marks if not mark["ours"]),
+    }
 
 
 async def async_get_config_entry_diagnostics(
@@ -80,6 +91,8 @@ async def async_get_config_entry_diagnostics(
                     sorted(Counter(b["kind"] for b in ledger.bookings).items())
                 ),
             },
+            # Counts only: whose sidebar it is stays out (ADR-0002, #94).
+            "sidebar": _sidebar_counts(hass),
         },
         TO_REDACT,
     )
