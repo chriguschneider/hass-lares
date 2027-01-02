@@ -115,6 +115,10 @@ class TabletAdapter(Protocol):
     def tablets(self, hass: HomeAssistant) -> list[Tablet]:
         """The tablets a child can be given, empty when not available."""
 
+    def name(self, hass: HomeAssistant, device_id: str) -> str | None:
+        """The name of one tablet as Home Assistant shows it; ``None`` when
+        it is gone."""
+
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         """The values of one tablet now; ``UNKNOWN`` when it is gone."""
 

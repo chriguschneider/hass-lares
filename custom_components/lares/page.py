@@ -9,8 +9,10 @@ sidebar is drawn before any panel module is loaded.
 The commands are registered once per Home Assistant run, not per entry: a
 changed parent or child reloads the entry, and an open page must get the new
 view instead of losing its subscription. The server decides what a user sees.
-No ID of a parent leaves it, only their names, and only to a parent; the user
-and tablet IDs of the children go to a parent in the setup alone (#84).
+No ID of a parent leaves it, only their names, and only to a parent. The user
+IDs of the children go to a parent in the setup alone (#84); the IDs of their
+devices go to a parent in the setup and in the view, because a command names
+the device (ADR-0009), never to a child.
 """
 
 from __future__ import annotations
@@ -221,6 +223,20 @@ def _tablet_view(reading: TabletReading) -> dict[str, Any]:
     }
 
 
+def _device_view(hass: HomeAssistant, device_id: str, parent: bool) -> dict[str, Any]:
+    """One device of a child: its name and values; the ID only for a parent,
+    who names it in a command (ADR-0009). A device that is gone keeps its
+    place, with ``name`` None and unknown values."""
+    adapter = get_adapter(hass)
+    view: dict[str, Any] = {
+        "name": adapter.name(hass, device_id),
+        **_tablet_view(adapter.read(hass, device_id)),
+    }
+    if parent:
+        view["id"] = device_id
+    return view
+
+
 async def async_family_view(
     hass: HomeAssistant, store: LaresStore, user_id: str
 ) -> dict[str, Any]:
@@ -252,8 +268,12 @@ async def async_family_view(
             "nuces_per_day": child.nuces_per_day,
         }
         # Only with a tablet: the page leaves its values out, not empty.
-        if child.tablet is not None:
-            item["tablet"] = _tablet_view(adapter.read(hass, child.tablet))
+        if child.tablets:
+            # The first, until the page reads ``tablets`` (ADR-0009).
+            item["tablet"] = _tablet_view(adapter.read(hass, child.tablets[0]))
+            item["tablets"] = [
+                _device_view(hass, device_id, parent) for device_id in child.tablets
+            ]
         children.append(item)
     view: dict[str, Any] = {
         "access": access,
@@ -295,13 +315,13 @@ async def _parent_names(hass: HomeAssistant, family: Family) -> list[str]:
 def _connection(hass: HomeAssistant, family: Family) -> dict[str, Any]:
     """The tablets connection: how many tablets, when one last gave a value.
 
-    A problem when a child has a tablet and no value came for
+    A problem when any child has any tablet and no value came for
     ``CONNECTION_STALE``, or none at all, or the connection is not set up.
     """
     adapter = get_adapter(hass)
     available = adapter.available(hass)
     last_value = adapter.last_value(hass) if available else None
-    used = any(child.tablet is not None for child in family.children.values())
+    used = any(child.tablets for child in family.children.values())
     silent = last_value is None or dt_util.utcnow() - last_value > CONNECTION_STALE
     return {
         "available": available,
@@ -807,6 +827,7 @@ def _parent_store(
 # text for each code.
 _REFUSED = {
     "no_tablet": "This child has no tablet",
+    "wrong_tablet": "This tablet is not one of the child's",
     "release_running": "Time for this child is being released already",
     "time_left_unknown": "The tablet does not say how much time is left",
     "tablet_refused": "The tablet did not accept it",
@@ -850,6 +871,7 @@ def _send_refused(
         vol.Required("type"): f"{DOMAIN}/release",
         vol.Required("child"): str,
         vol.Required("nuces"): whole_nuces,
+        vol.Optional("tablet"): str,
     }
 )
 @websocket_api.async_response
@@ -868,7 +890,7 @@ async def ws_release(
     child_id = msg["child"]
     try:
         result = await async_release(
-            hass, store, connection.user.id, child_id, msg["nuces"]
+            hass, store, connection.user.id, child_id, msg["nuces"], msg.get("tablet")
         )
     except NotEnoughNuces:
         connection.send_error(
@@ -886,7 +908,11 @@ async def ws_release(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/stop_tablet", vol.Required("child"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/stop_tablet",
+        vol.Required("child"): str,
+        vol.Optional("tablet"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_stop_tablet(
@@ -898,7 +924,9 @@ async def ws_stop_tablet(
     if (store := _parent_store(hass, connection, msg)) is None:
         return
     try:
-        result = await async_stop_tablet(hass, store, connection.user.id, msg["child"])
+        result = await async_stop_tablet(
+            hass, store, connection.user.id, msg["child"], msg.get("tablet")
+        )
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
         return
@@ -915,7 +943,7 @@ async def _async_set_lock(
         return
     try:
         result = await async_set_tablet_lock(
-            hass, store, connection.user.id, msg["child"], locked
+            hass, store, connection.user.id, msg["child"], locked, msg.get("tablet")
         )
     except ReleaseRefused as err:
         _send_refused(connection, msg, err)
@@ -924,7 +952,11 @@ async def _async_set_lock(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/lock_tablet", vol.Required("child"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/lock_tablet",
+        vol.Required("child"): str,
+        vol.Optional("tablet"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_lock_tablet(
@@ -937,7 +969,11 @@ async def ws_lock_tablet(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/unlock_tablet", vol.Required("child"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/unlock_tablet",
+        vol.Required("child"): str,
+        vol.Optional("tablet"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_unlock_tablet(

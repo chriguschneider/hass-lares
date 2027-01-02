@@ -160,6 +160,7 @@ async def test_a_parent_releases_by_action(
         "balance": 8,
         "time_left": 30,
         "ends_at": None,
+        "tablet": "tab-alex",
     }
     (booking,) = _tablet_bookings(store)
     assert (booking["user"], booking["amount"], booking["value"]) == (
