@@ -37,7 +37,7 @@ export const TEXTS = {
       ref: {
         day0: 'all of yesterday',
         day: 'the day before',
-        week0: 'last week by {weekday}',
+        week0: 'last week up to {weekday}',
         week: 'the week before',
         month0: 'the 30 days before',
         month: 'the month before',
@@ -48,7 +48,7 @@ export const TEXTS = {
       against: {
         day0: 'all of yesterday',
         day: 'the day before',
-        week0: 'last week by {weekday}',
+        week0: 'last week up to {weekday}',
         week: 'the week before',
         month0: 'the 30 days before',
         month: 'the month before',
@@ -105,7 +105,7 @@ export const TEXTS = {
       weekValues: 'Screen time per day',
       nucesAll: 'Nuces',
       factReceived: 'received',
-      factTablet: 'Tablet',
+      factTablet: 'tablet',
       factPocket: 'pocket money',
       factSaved: 'saved',
       shareLabel: '{name}: {received} received, {tablet} for the tablet, {pocket} for pocket money, {saved} saved',

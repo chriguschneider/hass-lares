@@ -398,7 +398,7 @@ describe('the sentences', () => {
   const cases = [
     ['day', 0, 'so far today, 8 min less than all of yesterday', 'heute bis jetzt, 8 min weniger als gestern den ganzen Tag'],
     ['day', -1, 'on this day, 8 min less than the day before', 'an diesem Tag, 8 min weniger als am Tag davor'],
-    ['week', 0, 'a day on average, 8 min less than last week by Thursday', 'im Schnitt pro Tag, 8 min weniger als letzte Woche bis Donnerstag'],
+    ['week', 0, 'a day on average, 8 min less than last week up to Thursday', 'im Schnitt pro Tag, 8 min weniger als letzte Woche bis Donnerstag'],
     ['week', -1, 'a day on average, 8 min less than the week before', 'im Schnitt pro Tag, 8 min weniger als in der Woche davor'],
     ['month', 0, 'a day on average, 8 min less than the 30 days before', 'im Schnitt pro Tag, 8 min weniger als in den 30 Tagen davor'],
     ['month', -1, 'a day on average, 8 min less than the month before', 'im Schnitt pro Tag, 8 min weniger als im Monat davor'],
@@ -431,7 +431,7 @@ describe('the sentences', () => {
     const { view } = make();
     await flush();
     expect(view._number.textContent).toBe('1 h 10');
-    expect(view._sentence.textContent).toBe('a day on average, 8 min less than last week by Thursday');
+    expect(view._sentence.textContent).toBe('a day on average, 8 min less than last week up to Thursday');
     expect(view._line.title.textContent).toMatch(/^Jan 4\s*–\s*10$/);
     view.update(VIEW, DE, 'de', { at: ALEX });
     expect(view._sentence.textContent).toBe('im Schnitt pro Tag, 8 min weniger als letzte Woche bis Donnerstag');
@@ -760,7 +760,7 @@ describe('the apps', () => {
     expect(rows.map((r) => byClass(r, 'named')[0].children.slice(1).map((n) => n.textContent))).toEqual([['always allowed'], [], []]);
     expect(view._model.apps.items.map((i) => i.icon)).toEqual(['star', 'apps', 'apps']);
     expect(note.hidden).toBe(false);
-    expect(note.textContent).toBe('Change: a day on average, against last week by Thursday.');
+    expect(note.textContent).toBe('Change: a day on average, against last week up to Thursday.');
     // Kept since before the period: no sentence, no hatched area.
     expect(since.hidden).toBe(true);
     expect(noData.hidden).toBe(true);

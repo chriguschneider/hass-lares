@@ -105,7 +105,7 @@ describe('the tiles', () => {
     expect(byClass(tiles[0], 'kid-name')[0].textContent).toBe('Alex');
     expect(all(tiles[0]).some((n) => n.tagName === 'IMG' && n.src === '/local/alex.png')).toBe(true);
     expect(byClass(tiles[0], 'number')[0].textContent).toBe('1 h 10');
-    expect(byClass(tiles[0], 'small')[0].textContent).toBe('a day on average · 8 min less than last week by Thursday');
+    expect(byClass(tiles[0], 'small')[0].textContent).toBe('a day on average · 8 min less than last week up to Thursday');
     // A child without a value: a dash, never 0.
     expect(byClass(tiles[1], 'number')[0].textContent).toBe('–');
     tiles[1].click();
@@ -242,7 +242,7 @@ describe('Nuces', () => {
 
   it('has received, tablet, pocket money and saved with a sign', () => {
     const { head, lines: [alex] } = model(nuces);
-    expect(head).toEqual(['received', 'Tablet', 'pocket money', 'saved']);
+    expect(head).toEqual(['received', 'tablet', 'pocket money', 'saved']);
     expect(alex.values).toEqual(['10', '3', '2', '+4']);
     expect(alex.saved).toBe(10 - 1 - 3 - 2);
     expect(alex.label).toBe('Alex: 10 received, 3 for the tablet, 2 for pocket money, +4 saved');
