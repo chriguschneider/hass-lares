@@ -329,6 +329,8 @@ export function cardFacts(child, texts, locale) {
 export const WEEK_SCALE_MIN = 60;
 // The chart is asked for when Today opens and then at most this often.
 export const WEEK_EVERY = 5 * 60 * 1000;
+// The chart shows this many days, today last.
+export const WEEK_DAYS = 7;
 
 export function screenWeekMessage() {
   return { type: 'lares/screen_week' };
@@ -356,7 +358,26 @@ export function dayLetter(iso, texts) {
  */
 export function chartModel(child, week, texts) {
   const devices = devicesOf(child);
-  if (!devices.length || !week || !Array.isArray(week.days)) return null;
+  if (!devices.length) return null;
+  // While the answer is on its way: an empty chart keeps the height of the
+  // card, so nothing jumps when it arrives. After an error there is none.
+  if (week === undefined) {
+    return {
+      loading: true,
+      bars: Array.from({ length: WEEK_DAYS }, (_, index) => ({
+        letter: '',
+        unknown: false,
+        pending: true,
+        share: 0,
+        today: index === WEEK_DAYS - 1,
+      })),
+      word: texts.today.weekToday,
+      value: '\u00a0',
+      label: '',
+      target: chartTarget(child.id),
+    };
+  }
+  if (!week || !Array.isArray(week.days)) return null;
   const entry = (week.children ?? []).find((e) => e.child === child.id);
   if (!entry || !Array.isArray(entry.minutes) || entry.minutes.length !== week.days.length) return null;
   const known = entry.minutes.filter((m) => m !== null && m !== undefined);
@@ -478,6 +499,14 @@ export function givesNoValues(device) {
   );
 }
 
+// "Tablet of Sam", but a device that already has the child's name in its own
+// (*Tablet Sam*) is not given the name twice.
+function deviceInNeeds(device, childName, texts) {
+  const name = deviceName(device, texts);
+  const child = String(childName ?? '').trim().toLocaleLowerCase();
+  return child && name.toLocaleLowerCase().includes(child) ? name : deviceOfChild(device, childName, texts);
+}
+
 /** The entries of Needs you, for a parent: each device that gives no values. */
 export function needsModel(children, texts, connectionProblem = false) {
   const t = texts.today;
@@ -505,7 +534,8 @@ export function needsModel(children, texts, connectionProblem = false) {
           id: `${child.id}/${deviceKey(device, index)}`,
           letter: letterOf(child.name),
           color: childColor(child.color),
-          title: fill(t.noValues, { device: deviceOfChild(device, child.name, texts) }),
+          picture: typeof child.picture === 'string' && child.picture ? child.picture : null,
+          title: fill(t.noValues, { device: deviceInNeeds(device, child.name, texts) }),
           // With several, the others may still take time.
           line: devices.length > 1 ? t.noValuesWhyDevice : t.noValuesWhy,
           action,
@@ -653,7 +683,7 @@ export function todayModel(view, state, texts, locale, since = null) {
       ]
         .map(([key, name]) => ({ key, symbol: name, f: fact(key) }))
         // The chart says today's screen time once it is there.
-        .filter((e) => e.f && !(chart && e.key === 'screenTime'))
+        .filter((e) => e.f && !(chart && !chart.loading && e.key === 'screenTime'))
         .map(({ key, symbol: name, f }) => ({
           key,
           symbol: name,
@@ -678,7 +708,16 @@ export function todayModel(view, state, texts, locale, since = null) {
     };
   });
   return {
-    status: statusModel(children, needs, texts, locale, since, view.plain, children.some((child) => isBusy(state, child.id))),
+    // The expression of the status is not said over a card that shows an error.
+    status: statusModel(
+      children,
+      needs,
+      texts,
+      locale,
+      since,
+      view.plain,
+      children.some((child) => isBusy(state, child.id) || state.status?.[child.id]?.tone === 'error'),
+    ),
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
     busy: children.some((child) => isBusy(state, child.id)),
@@ -698,6 +737,8 @@ export function rowsModel(child, parent, state, texts, locale, quip = null) {
   const kind = state.busy?.[child.id] ?? null;
   const said = statusAt(state, child.id, 'card');
   let quipLeft = quip;
+  // The note of Lock stands once per card, at its first running device.
+  let noteLeft = true;
   return devicesOf(child).map((device, index) => {
     const key = deviceKey(device, index);
     const locked = device.locked === true;
@@ -707,6 +748,8 @@ export function rowsModel(child, parent, state, texts, locale, quip = null) {
     const rowQuip = locked ? quipLeft : null;
     if (rowQuip) quipLeft = null;
     const status = parent && said?.device === key ? said : null;
+    const note = parent && lock === 'lock' && running && !status?.text && noteLeft ? t.lockEndsTime : null;
+    if (note) noteLeft = false;
     const pressed = parent && ROW_COMMANDS.includes(kind) && said?.device === key ? kind : null;
     return {
       key,
@@ -732,7 +775,7 @@ export function rowsModel(child, parent, state, texts, locale, quip = null) {
       // Locking ends the running bonus for good (docs/upstream.md), so the
       // parent reads it before the tap, at the row where time runs. An answer
       // takes the place of the note.
-      note: parent && lock === 'lock' && running && !status?.text ? t.lockEndsTime : null,
+      note,
       status,
     };
   });
@@ -1132,6 +1175,8 @@ export class TodayView {
     this._texts = texts;
     this._locale = locale;
     this._since = extra.since ?? null;
+    // So that a name breaks (hyphens) by the rules of the language.
+    this.root.setAttribute('lang', (typeof locale === 'string' ? locale : locale?.language) || 'en');
     this._prefix = extra.prefix;
     this._render();
     // With an incoming view (not with every re-render of the page).
@@ -1256,10 +1301,22 @@ export class TodayView {
     this._needsList.replaceChildren(
       ...needs.items.map((item) => {
         const row = element('div', 'row');
-        const person = element('span', item.symbol ? 'round' : 'person');
+        const person = element('span', item.symbol ? 'round' : item.picture ? 'face' : 'person');
         person.setAttribute('aria-hidden', 'true');
         if (item.symbol) {
           person.append(symbol(item.symbol));
+        } else if (item.picture) {
+          // The photo in the colour of the child; the letter when it fails.
+          person.style.setProperty('--c', item.color);
+          const picture = element('img');
+          picture.alt = '';
+          picture.src = item.picture;
+          picture.addEventListener('error', () => {
+            person.className = 'person';
+            person.style.setProperty('--person', item.color);
+            person.textContent = item.letter;
+          });
+          person.append(picture);
         } else {
           person.style.setProperty('--person', item.color);
           person.textContent = item.letter;
@@ -1396,7 +1453,7 @@ export class TodayView {
       card.facts.append(fact);
     }
     card.chart = this._buildChart(id);
-    el.append(top, amount, card.spend, devs, said, card.facts, card.chart.el);
+    el.append(top, amount, card.spend, devs, said, card.facts, card.chart.el, card.chart.hold);
     return card;
   }
 
@@ -1405,18 +1462,26 @@ export class TodayView {
   // the bars are hidden from screen readers.
   _buildChart(childId) {
     const el = button('week-chart', () => this._openChart(childId));
-    const graph = element('span', 'week-graph');
-    graph.setAttribute('aria-hidden', 'true');
-    const side = element('span', 'week-side');
-    side.setAttribute('aria-hidden', 'true');
-    const word = element('span', 'small');
-    const value = element('strong', 'week-value');
-    const arrow = element('span', 'what');
-    arrow.append(symbol('chevron-right'));
-    side.append(word, value, arrow);
-    el.append(graph, side);
+    const parts = (root) => {
+      const graph = element('span', 'week-graph');
+      graph.setAttribute('aria-hidden', 'true');
+      const side = element('span', 'week-side');
+      side.setAttribute('aria-hidden', 'true');
+      const word = element('span', 'small');
+      const value = element('strong', 'week-value');
+      const arrow = element('span', 'what');
+      arrow.append(symbol('chevron-right'));
+      side.append(word, value, arrow);
+      root.append(graph, side);
+      return { graph, word, value };
+    };
     el.hidden = true;
-    return { el, graph, word, value };
+    // The empty chart of the time before the answer: the same height, no
+    // numbers, nothing to press or to read.
+    const hold = element('span', 'week-chart pending');
+    hold.setAttribute('aria-hidden', 'true');
+    hold.hidden = true;
+    return { el, hold, ...parts(el), held: parts(hold) };
   }
 
   _openChart(childId) {
@@ -1427,14 +1492,17 @@ export class TodayView {
   }
 
   _updateChart(parts, chart) {
-    parts.el.hidden = !chart;
+    const loading = chart?.loading === true;
+    parts.el.hidden = !chart || loading;
+    parts.hold.hidden = !loading;
     if (!chart) return;
-    parts.el.setAttribute('aria-label', chart.label);
-    parts.word.textContent = chart.word;
-    parts.value.textContent = chart.value;
-    parts.graph.replaceChildren(
+    const into = loading ? parts.held : parts;
+    if (!loading) parts.el.setAttribute('aria-label', chart.label);
+    into.word.textContent = chart.word;
+    into.value.textContent = chart.value;
+    into.graph.replaceChildren(
       ...chart.bars.map((bar) => {
-        const day = element('span', bar.today ? 'day today' : 'day');
+        const day = element('span', ['day', bar.today && 'today', bar.pending && 'pending'].filter(Boolean).join(' '));
         const column = element('span', 'column');
         const part = element('i', bar.unknown ? 'unknown-area' : '');
         part.style.setProperty('height', `${Math.round(bar.share * 100)}%`);
@@ -1536,7 +1604,8 @@ export class TodayView {
     row.value.textContent = model.value ?? '';
     row.locked.hidden = !model.locked;
     row.lockedText.textContent = model.locked ?? '';
-    row.lockedQuip.textContent = model.quip ? ` · ${model.quip}` : '';
+    // The dot and the first word never part.
+    row.lockedQuip.textContent = model.quip ? `·\u00a0${model.quip}` : '';
     row.lockedQuip.hidden = !model.quip;
     showAnswer(row.status, model.status);
     row.note.hidden = !model.note;
@@ -1544,6 +1613,9 @@ export class TodayView {
     // A child sees the rows without buttons.
     row.controls.hidden = !parent || (!model.stop && !model.lock);
     const stop = model.stop;
+    // A button that goes away while it has the focus takes the focus with it:
+    // it goes to the Lock button of the row.
+    const lostFocus = !stop && !row.stop.hidden && this._focused() === row.stop;
     row.stop.hidden = !stop;
     if (stop) {
       row.stop.setAttribute('aria-label', stop.label);
@@ -1563,6 +1635,12 @@ export class TodayView {
       else row.lock.removeAttribute('aria-describedby');
     }
     row.lockKind = lock?.kind ?? null;
+    if (lostFocus && lock) row.lock.focus();
+  }
+
+  // Inside a shadow root the document only knows the host.
+  _focused() {
+    return this.root.getRootNode?.()?.activeElement ?? document.activeElement;
   }
 
   // The slider of the child, its note, a button per use, the question before
@@ -1582,8 +1660,7 @@ export class TodayView {
     card.sliderValue.htmlFor = card.slider.id;
     card.sliderValue.setAttribute('aria-hidden', 'true');
     card.sliderNumber = element('span');
-    card.sliderNut = nut('chosen');
-    card.sliderValue.append(card.sliderNut, card.sliderNumber);
+    card.sliderValue.append(card.sliderNumber);
     card.slider.addEventListener('input', () => {
       this._state = slidState(this._state, id, Number(card.slider.value));
       this._render();
@@ -1617,14 +1694,20 @@ export class TodayView {
       // The question goes away: the focus goes back to where it came from.
       card.useButtons.pay_out.focus();
     });
-    card.confirmNo = button('button', () => {
+    const cancel = () => {
       this._state = { ...this._state, confirm: null };
       this._render();
       card.useButtons.pay_out.focus();
-    });
+    };
+    card.confirmNo = button('button', cancel);
     const answers = element('div', 'actions');
     answers.append(card.confirmYes, card.confirmNo);
     card.confirm.append(card.confirmText, answers);
+    card.confirm.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !this._state.confirm) return;
+      event.preventDefault?.();
+      cancel();
+    });
 
     // Right below the buttons, so the answer is seen where it was asked for.
     card.useStatus = answerLine();
@@ -1719,6 +1802,9 @@ export class TodayView {
       card.ringBox.removeAttribute('aria-label');
     }
     card.badge.hidden = !ring?.locked;
+    // Without a device there is no ring: the letter circle has its own size.
+    if (ring) delete card.ringBox.dataset.bare;
+    else card.ringBox.dataset.bare = 'true';
     card.name.textContent = model.name;
 
     card.number.textContent = model.balance.number;
@@ -1768,8 +1854,6 @@ export class TodayView {
     card.slider.max = String(slider.max);
     card.slider.value = String(slider.value);
     card.slider.disabled = slider.disabled;
-    // Without Nuces the nut beside the number is only an outline.
-    card.sliderNut.setAttribute('class', slider.disabled ? 'chosen off' : 'chosen');
     card.slider.setAttribute('aria-valuetext', slider.valueText);
     // The track left of the thumb in the accent colour (design.js).
     card.slider.style.setProperty('--filled', `${slider.fill}%`);

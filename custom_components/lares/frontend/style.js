@@ -170,9 +170,12 @@ export const STYLE = `
   display: grid;
   grid-template-rows: 34px auto;
   min-width: 0;
-  color: color-mix(in srgb, var(--secondary-text-color) 60%, transparent);
-  font-size: 11px;
+  color: var(--secondary-text-color);
+  font-size: 12px;
   text-align: center;
+}
+.week-graph .letter {
+  min-height: 1.3em;
 }
 .week-graph .day.today {
   color: var(--accent-text);
@@ -182,27 +185,50 @@ export const STYLE = `
   display: flex;
   align-items: flex-end;
   min-width: 0;
+  border-bottom: 1px solid var(--divider-color);
 }
 .week-graph .column > i {
   display: block;
+  opacity: 0.6;
   width: 100%;
   min-height: 2px;
   border-radius: 3px 3px 0 0;
   background: currentColor;
 }
+.week-graph .day.pending .column > i {
+  opacity: 0;
+}
 .week-graph .column > i.unknown-area {
   background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px);
 }
+/* The word above its value, both right-aligned and never wrapped, so the bars
+   of all cards are equally wide; the arrow stands beside the two. */
 .week-side {
-  flex: 0 1 auto;
-  display: inline-flex;
+  flex: none;
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  column-gap: 6px;
   color: var(--secondary-text-color);
+  white-space: nowrap;
 }
-.week-side .week-value {
+.week-side > .small {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+.week-side > .week-value {
+  grid-area: 2 / 1;
+  justify-self: end;
   color: var(--primary-text-color);
+}
+.week-side > .what {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.week-chart.pending {
+  cursor: default;
+}
+.week-chart.pending .week-side {
+  opacity: 0;
 }
 /* A row per device: its name, its time or the lock, and the round buttons
    for it, a divider between rows. The line wraps before anything is wider
@@ -249,16 +275,27 @@ export const STYLE = `
 /* Which device gets the time: the choice of the family design, whose items
    may wrap and whose names may break, as they are typed in Family Link. */
 .on-which {
-  display: grid;
-  gap: var(--s1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
   min-width: 0;
 }
+.on-which > .small {
+  flex: none;
+}
+/* On the surface of spending, so on the colour of the card, as in the design. */
 .choice.devices {
+  flex: 1 1 auto;
   flex-wrap: wrap;
+  min-width: 0;
   border-radius: var(--part);
+  background: var(--card-background-color);
 }
 .choice.devices > button {
   min-width: 0;
+  border-radius: var(--part);
+  padding: 6px 14px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -275,7 +312,9 @@ export const STYLE = `
 }
 /* Only what people typed may break inside a word: a name. */
 .who > h3 {
+  flex: 1 1 0;
   min-width: 0;
+  hyphens: auto;
   overflow-wrap: anywhere;
 }
 /* The photo (the shared .face of design.js) inside a ring of 76 px: a pale
@@ -304,6 +343,10 @@ export const STYLE = `
 }
 .ring .open {
   stroke: var(--c);
+}
+.ring[data-bare] {
+  width: 60px;
+  height: 60px;
 }
 .ring .face {
   position: relative;
@@ -387,7 +430,7 @@ h2 .quip {
   min-height: 1.3em;
   font-size: 13px;
   line-height: 1.3;
-  overflow-wrap: break-word;
+  white-space: nowrap;
 }
 /* Three digits of balance push the buttons down, not out of the box. */
 .plus-minus {
@@ -406,7 +449,7 @@ h2 .quip {
 }
 /* A box too narrow for the answer beside the number (the number, about
    65 px of answer, − and +) keeps a line below them free for it. */
-@container child (max-width: 259px) {
+@container child (max-width: 299px) {
   .amount {
     grid-template-areas: "balance . plus-minus" "answer answer answer";
     grid-template-rows: auto 1.3em;
@@ -650,7 +693,7 @@ h2 .quip {
   max-width: 50%;
 }
 /* The days are the titles of the box, each one like the title of a box. */
-.day + .day {
+.days > .day + .day {
   margin-top: var(--s4);
 }
 .day-title {

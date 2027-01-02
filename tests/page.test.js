@@ -33,6 +33,7 @@ import {
   childColor,
   givesNoValues,
   needsModel,
+  chartModel,
   letterOf,
   statusModel,
   clampNuces,
@@ -807,6 +808,7 @@ describe('today: how things are, and what needs you', () => {
         id: 'alex/tab-alex',
         letter: 'A',
         color: childColor(0),
+        picture: null,
         title: 'Tablet of Alex gives no values',
         line: en.today.noValuesWhy,
         action: { text: 'Open Family Link', path: FAMILY_LINK_PATH },
@@ -1297,7 +1299,7 @@ describe('today: the view in a page', () => {
     vi.useFakeTimers();
     const today = mount(parentView([locked(false), mia()]));
     const card = cardOf(today, 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart']);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart', 'week-chart pending']);
     expect(saidOf(today, 'Alex').children.map((el) => el.className)).toEqual(['answer']);
     expect(rowsOf(today, 'Alex')[0].children.map((el) => el.className)).toEqual(['line dev-line', 'small lock-note', 'answer']);
     expect(lockNote(today, 'Alex').hidden).toBe(false);
@@ -1617,7 +1619,7 @@ describe('today: the view in a page', () => {
       // Not locked is not known either: no word, no round button.
       expect(line.children[1].children[2].hidden).toBe(true);
       expect(line.children[2].hidden).toBe(true);
-      expect(card.children.at(-2).children.map((el) => el.children[1].textContent)).toEqual([tx.today.unknown, tx.today.unknown]);
+      expect(card.children.at(-3).children.map((el) => el.children[1].textContent)).toEqual([tx.today.unknown, tx.today.unknown]);
     }
   });
 
@@ -1916,8 +1918,9 @@ describe('today: the view in a page', () => {
     // Seen: the hazelnut and the number; read: the words of aria-valuetext.
     const nut = slider.children[2];
     expect(nut.className).toBe('nut');
-    expect(nut.children[0].children.map((el) => el.getAttribute('fill'))).toEqual(['#ff9800', '#f3dcb4']);
-    expect(nut.children[1].textContent).toBe('1');
+    // Only the number beside the slider: no second small nut (#153).
+    expect(nut.children.map((el) => el.tagName)).toEqual(['SPAN']);
+    expect(nut.children[0].textContent).toBe('1');
     expect(nut.getAttribute('aria-hidden')).toBe('true');
     expect(slider.children[1].getAttribute('aria-valuetext')).toBe('1 Nux');
     expect(slider.children[1].getAttribute('aria-label')).toBe('Nuces to use for Alex');
@@ -1934,7 +1937,7 @@ describe('today: the view in a page', () => {
     ]);
     // Bedtime and screen time in one line at the bottom: symbol and value,
     // the words as label and title.
-    const facts = card.children.at(-2);
+    const facts = card.children.at(-3);
     expect(facts.className).toBe('facts');
     expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['unknown', '1 h 5 min']);
     expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual(['Bedtime', 'Screen time today']);
@@ -2091,11 +2094,11 @@ describe('today: the view in a page', () => {
     expect(sliderOf(today, 'Alex')).toBeUndefined();
   });
 
-  it('draws an outline nut beside the number when there is nothing to use, a full one else', () => {
+  it('draws no small nut beside the number of the slider, and the outline nut only when told', () => {
     const today = mount(parentView([alex({ balance: 0 }), mia()]));
-    const chosen = (name) => everything(spendIn(today, name)).find((el) => el.tagName === 'SVG');
-    expect(chosen('Alex').getAttribute('class')).toBe('chosen off');
-    expect(chosen('Mia').getAttribute('class')).toBe('chosen');
+    const chosen = (name) => everything(spendIn(today, name)).find((el) => /chosen/.test(el.getAttribute?.('class') ?? ''));
+    expect(chosen('Alex')).toBeUndefined();
+    expect(chosen('Mia')).toBeUndefined();
     expect(sliderOf(today, 'Alex').disabled).toBe(true);
     // The note stays.
     expect(texts(spendIn(today, 'Alex'))).toContain(fill(en.today.nothingToUse, { name: 'Alex' }));
@@ -2138,7 +2141,7 @@ describe('today: the view in a page', () => {
     expect(rule('\\.plus-minus')).toMatch(/min-width:\s*0;/);
     const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
     // Only the two of before: the container query of Activity and the form of Setup.
-    expect(widths.filter((w) => w > 288)).toEqual([759, 640]);
+    expect(widths.filter((w) => w > 288)).toEqual([299, 759, 640]);
     const three = mount(parentView([alex({ balance: 123 })]));
     expect(partOf(three, 'Alex', 'balance').getAttribute('aria-label')).toBe('123 Nuces');
   });
@@ -2188,8 +2191,8 @@ describe('today: the view in a page', () => {
     // What stands above the buttons takes the free part; the buttons are last.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView([locked(false)])), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart']);
-    expect(card.children.at(-2).className).toBe('facts');
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart', 'week-chart pending']);
+    expect(card.children.at(-3).className).toBe('facts');
   });
 
   it('puts the note of Lock below the row that has time running, and the error of − and + in the free part of the box', () => {
@@ -2853,7 +2856,13 @@ describe('today: a row per device, and where the time goes', () => {
     expect(rule('\\.week-chart')).toMatch(/flex-wrap:\s*wrap;/);
     expect(rule('\\.week-graph')).toMatch(/min-width:\s*0;/);
     expect(rule('\\.week-graph \\.day')).toMatch(/grid-template-rows:\s*34px auto;/);
-    expect(rule('\\.week-graph \\.day')).toMatch(/color-mix\(in srgb, var\(--secondary-text-color\) 60%, transparent\)/);
+    // The letters in the full colour at 12 px; only the bars are pale (#153).
+    expect(rule('\\.week-graph \\.day')).toMatch(/color:\s*var\(--secondary-text-color\);\s*font-size:\s*12px;/);
+    expect(rule('\\.week-graph \\.day')).not.toMatch(/color-mix/);
+    expect(rule('\\.week-graph \\.column > i')).toMatch(/opacity:\s*0\.6;/);
+    expect(rule('\\.week-graph \\.column')).toMatch(/border-bottom:\s*1px solid var\(--divider-color\);/);
+    expect(rule('\\.week-side')).toMatch(/white-space:\s*nowrap;/);
+    expect(rule('\\.week-side > \\.small')).toMatch(/justify-self:\s*end;/);
     expect(rule('\\.week-graph \\.day\\.today')).toMatch(/color:\s*var\(--accent-text\);[^}]*font-weight:\s*700;/);
   });
 
@@ -2869,6 +2878,152 @@ describe('today: a row per device, and where the time goes', () => {
     expect(rule('\\.dev-row')).toMatch(/min-height:\s*56px;/);
     expect(rule('\\.dev-row \\+ \\.dev-row')).toMatch(/border-top:\s*1px solid var\(--divider-color\);/);
     const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
-    expect(widths.filter((w) => w > 288)).toEqual([759, 640]);
+    expect(widths.filter((w) => w > 288)).toEqual([299, 759, 640]);
+  });
+});
+
+describe('today: faults found in a browser (#153)', () => {
+  let calls;
+  let answers;
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+    calls = [];
+    answers = [];
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const send = (msg) => {
+    calls.push(msg);
+    return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+  };
+  const mount = (view, { texts: tx = en, lang = 'en', active = false } = {}) => {
+    const today = new TodayView(new FakeElement('section'), send, { memory: {}, navigate: () => {}, icon: '/icon.svg' });
+    today.update(view, tx, lang, { active });
+    return today;
+  };
+  const cardIn = (today, name) =>
+    [...today.root.visible()].find(
+      (el) => el.tagName === 'ARTICLE' && [...el.visible()].some((c) => c.tagName === 'H3' && c.textContent === name),
+    );
+  const part = (el, className) => [...el.visible()].find((c) => c.className === className);
+  const dev = (id, over = {}) => ({ id, name: null, time_left: 20, ends_at: ENDS, length: 30, screen_time_today: 5, bedtime: null, locked: false, ...over });
+
+  it('holds the place of the chart while it loads, without numbers, and drops it after an error', async () => {
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      calls.length = 0;
+      answers.length = 0;
+      const today = mount(parentView([alex(), mia()]), { texts: tx, lang, active: true });
+      const card = cardIn(today, 'Alex');
+      const hold = card.children.find((el) => el.className === 'week-chart pending');
+      expect(hold.hidden).toBe(false);
+      expect(hold.getAttribute('aria-hidden')).toBe('true');
+      expect(hold.tagName).not.toBe('BUTTON');
+      expect(hold.children[0].children).toHaveLength(7);
+      expect(hold.children[0].children.every((day) => day.className.includes('pending'))).toBe(true);
+      // No number: the value is blank.
+      expect(hold.children[1].children[1].textContent.trim()).toBe('');
+      expect(card.children.find((el) => el.className === 'week-chart').hidden).toBe(true);
+      // A child without a device keeps no place.
+      expect(cardIn(today, 'Mia').children.find((el) => el.className === 'week-chart pending').hidden).toBe(true);
+      answers[0].reject(new Error('no'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(hold.hidden).toBe(true);
+      expect(card.children.find((el) => el.className === 'week-chart').hidden).toBe(true);
+    }
+    expect(chartModel(alex(), undefined, en).loading).toBe(true);
+    expect(chartModel(alex(), null, en)).toBeNull();
+  });
+
+  it('hands the focus to Lock when Stop goes away while it has it', () => {
+    const running = (time) => alex({ tablet: { ...TABLET, locked: false, ...(time ? {} : { ends_at: null, time_left: 0 }) } });
+    const today = mount(parentView([running(true)]));
+    const row = part(cardIn(today, 'Alex'), 'dev').children[0];
+    const [stop, lock] = [...row.visible()].filter((el) => el.tagName === 'BUTTON');
+    stop.focus();
+    today.update(parentView([running(false)]), en, 'en');
+    expect(stop.hidden).toBe(true);
+    expect(globalThis.document.activeElement).toBe(lock);
+    // Focus elsewhere stays where it is.
+    today.update(parentView([running(true)]), en, 'en');
+    lock.focus();
+    today.update(parentView([running(false)]), en, 'en');
+    expect(globalThis.document.activeElement).toBe(lock);
+  });
+
+  it('shows the note of Lock once per card, also with two running devices', () => {
+    for (const [tx, lang] of [[en, 'en'], [TEXTS.de, 'de']]) {
+      const two = alex({ tablets: [dev('a'), dev('b')] });
+      const model = todayModel(parentView([two]), INITIAL_STATE, tx, lang);
+      expect(model.cards[0].rows.map((row) => row.note)).toEqual([tx.today.lockEndsTime, null]);
+    }
+  });
+
+  it('closes the question of pocket money with Escape and returns the focus to its button', () => {
+    const today = mount(parentView([alex()]));
+    const card = cardIn(today, 'Alex');
+    const money = [...card.visible()].find((el) => (el.getAttribute?.('aria-label') ?? '').startsWith('Pocket money for'));
+    money.click();
+    const confirm = part(card, 'confirm');
+    expect(confirm.hidden).toBe(false);
+    confirm.listeners.keydown[0]({ key: 'Enter', preventDefault: () => {} });
+    expect(confirm.hidden).toBe(false);
+    confirm.listeners.keydown[0]({ key: 'Escape', preventDefault: () => {} });
+    expect(confirm.hidden).toBe(true);
+    expect(calls).toEqual([]);
+    expect(globalThis.document.activeElement).toBe(money);
+  });
+
+  it('keeps the dot of the expression beside locked with its first word', () => {
+    const view = parentView([alex({ tablet: { ...TABLET, ends_at: null, time_left: 0, locked: true } })]);
+    const today = mount(view);
+    const quip = [...today.root.visible()].find((el) => el.className === 'quip');
+    expect(quip.textContent).toMatch(/^·\u00a0\S/);
+  });
+
+  it('gives a child without a device a letter circle of its own size', () => {
+    const today = mount(parentView([alex(), mia()]));
+    expect(part(cardIn(today, 'Mia'), 'ring').dataset.bare).toBe('true');
+    expect(part(cardIn(today, 'Alex'), 'ring').dataset.bare).toBeUndefined();
+    expect(STYLE).toMatch(/\.ring\[data-bare\]\s*{[^}]*width:\s*60px;[^}]*height:\s*60px;/);
+  });
+
+  it('names the page language for the hyphens of a name', () => {
+    expect(mount(parentView(), { lang: 'de' }).root.getAttribute('lang')).toBe('de');
+    const object = mount(parentView(), { lang: { language: 'en-GB' } });
+    expect(object.root.getAttribute('lang')).toBe('en-GB');
+  });
+
+  it('shows the photo under Needs you, and a device without its child name repeated', () => {
+    const silent = (name, over = {}) =>
+      alex({ tablets: [{ id: 'x', name, time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null }], ...over });
+    const model = needsModel([silent('Tablet Alex', { picture: '/local/a.png' })], en);
+    expect(model[0].title).toBe('Tablet Alex gives no values');
+    expect(model[0].picture).toBe('/local/a.png');
+    expect(needsModel([silent('Tablet Alex')], TEXTS.de)[0].title).toBe('Tablet Alex gibt keine Werte');
+    expect(needsModel([silent('Blue')], en)[0].title).toBe('Blue of Alex gives no values');
+    const today = mount(parentView([silent('Blue', { picture: '/local/a.png' })]));
+    const face = [...today.root.visible()].find((el) => el.className === 'face' && el.children[0]?.src === '/local/a.png');
+    expect(face).toBeDefined();
+  });
+
+  it('says no expression of the status while a card shows an error', () => {
+    const view = parentView([alex()]);
+    const failed = { ...INITIAL_STATE, status: { alex: { tone: 'error', text: 'x', place: 'use' } } };
+    expect(todayModel(view, failed, en, 'en').status.title).toBe(en.today.allWell);
+  });
+
+  it('draws the rules of the chart, the choice, the names and the answers as the issue asks', () => {
+    const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
+    // Only the list of Activity spaces its days, never the bars of the chart.
+    expect(STYLE).not.toMatch(/\n\.day \+ \.day/);
+    expect(rule('\\.days > \\.day \\+ \\.day')).toMatch(/margin-top:/);
+    expect(rule('\\.choice\\.devices')).toMatch(/background:\s*var\(--card-background-color\);/);
+    expect(rule('\\.choice\\.devices > button')).toMatch(/border-radius:\s*var\(--part\);\s*padding:\s*6px 14px;/);
+    expect(rule('\\.on-which')).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule('\\.who > h3')).toMatch(/flex:\s*1 1 0;\s*min-width:\s*0;\s*hyphens:\s*auto;/);
+    expect(rule('\\.amount > \\.answer')).toMatch(/white-space:\s*nowrap;/);
+    expect(STYLE).toMatch(/@container child \(max-width: 299px\)/);
   });
 });
