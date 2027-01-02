@@ -11,6 +11,15 @@ export const LOADING_DELAY = 1000;
 // on + are one command.
 export const STEPPER_DELAY = 500;
 
+/**
+ * The element that has the focus, as seen from `node`. Inside a shadow root
+ * `document.activeElement` is the host, so ask the root the node is in.
+ */
+export function focusedIn(node) {
+  const root = node?.getRootNode?.();
+  return root?.activeElement ?? globalThis.document?.activeElement ?? null;
+}
+
 export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;

@@ -347,7 +347,7 @@ export function needsModel(children, texts, connectionProblem = false) {
  * ``since`` is the time of the last view when it is old; then the status says
  * so, and what is shown stays.
  */
-export function statusModel(children, needs, texts, locale, since, plain) {
+export function statusModel(children, needs, texts, locale, since, plain, busy = false) {
   const t = texts.today;
   const line = summaryText(children, texts, locale);
   if (since) {
@@ -358,7 +358,8 @@ export function statusModel(children, needs, texts, locale, since, plain) {
   // The expression is the title, and the plain statement starts the second
   // line, so it stays (#93). Only here: not while old or while something needs
   // a parent.
-  const quip = quipText('allWell', locale, plain);
+  // Never above a busy card.
+  const quip = busy ? null : quipText('allWell', locale, plain);
   if (quip !== null) return { tone: 'ok', symbol: 'check', title: quip, line: line ? `${t.allWell}. ${line}` : t.allWell };
   return { tone: 'ok', symbol: 'check', title: t.allWell, line };
 }
@@ -517,7 +518,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     };
   });
   return {
-    status: statusModel(children, needs, texts, locale, since, view.plain),
+    status: statusModel(children, needs, texts, locale, since, view.plain, children.some((child) => isBusy(state, child.id))),
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
     busy: children.some((child) => isBusy(state, child.id)),
