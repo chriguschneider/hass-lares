@@ -648,6 +648,13 @@ h3.sub {
 .guide .end-of-steps .rows {
   min-width: 0;
 }
+/* "What is set": the button stays beside the text in every row; the text
+   column shrinks instead of pushing the button below (the letters of the
+   parents make that row wider than the others). */
+.guide .end-of-steps .row.setting > .text {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .guide .end-of-steps {
   display: grid;
   gap: var(--s3);

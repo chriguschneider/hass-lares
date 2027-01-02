@@ -393,6 +393,29 @@ describe('the first time and the steps in the page', () => {
       expect(wordsOf(steps._main)).toBe('Use 0 children');
       expect(steps._main.getAttribute('aria-disabled')).toBe('true');
     });
+
+    it.each([
+      [en, 'Add a child without a user'],
+      [de, 'Kind ohne Benutzer hinzufügen'],
+    ])('offers a link to add a child without a user, which leads to Add a child (#116)', async (texts, words) => {
+      const { steps, led } = await mount({ path: '/setup/start/2', texts, view: VIEW({ done: false, step: 2, waiting: 0 }) });
+      expect(steps._withoutUserRow.hidden).toBe(false);
+      expect(steps._withoutUser.textContent).toBe(words);
+      expect(steps._withoutUser.className).toBe('button plain');
+      steps._withoutUser.click();
+      expect(led.at(-1)).toEqual({ path: '/lares/setup/add' });
+    });
+
+    it('shows the link in step 2 only (#116)', async () => {
+      const { steps, open } = await mount({ path: '/setup/start/2', view: VIEW({ done: false, step: 2, waiting: 0 }) });
+      open(VIEW({ done: false, step: 3, waiting: 0 }), '/setup/start/3');
+      await settle();
+      expect(steps._withoutUserRow.hidden).toBe(true);
+    });
+  });
+
+  it('keeps the button beside the text in every row of What is set (#116)', () => {
+    expect(STYLE).toMatch(/\.guide \.end-of-steps \.row\.setting > \.text\s*{\s*flex:\s*1 1 0;\s*min-width:\s*0;/);
   });
 
   it('keeps the focus on the switch of a child in step 2', async () => {
