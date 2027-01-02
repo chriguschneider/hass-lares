@@ -22,6 +22,7 @@ import {
 } from './blocks.js';
 import { emptyOrFirstTime } from './first-time.js';
 import { symbol } from './symbols.js';
+import { quipText } from './quips.js';
 import { fill } from './texts.js';
 
 export {
@@ -346,7 +347,7 @@ export function needsModel(children, texts, connectionProblem = false) {
  * ``since`` is the time of the last view when it is old; then the status says
  * so, and what is shown stays.
  */
-export function statusModel(children, needs, texts, locale, since) {
+export function statusModel(children, needs, texts, locale, since, plain) {
   const t = texts.today;
   const line = summaryText(children, texts, locale);
   if (since) {
@@ -354,6 +355,11 @@ export function statusModel(children, needs, texts, locale, since) {
     return { tone: 'notice', symbol: 'clock-alert-outline', title: fill(t.stale, { time }), line };
   }
   if (needs.length) return { tone: 'notice', symbol: 'alert-circle-outline', title: t.needsSomething, line };
+  // The expression is the title, and the plain statement starts the second
+  // line, so it stays (#93). Only here: not while old or while something needs
+  // a parent.
+  const quip = quipText('allWell', locale, plain);
+  if (quip !== null) return { tone: 'ok', symbol: 'check', title: quip, line: line ? `${t.allWell}. ${line}` : t.allWell };
   return { tone: 'ok', symbol: 'check', title: t.allWell, line };
 }
 
@@ -473,6 +479,11 @@ export function todayModel(view, state, texts, locale, since = null) {
           title: fill(t.fact, { label: f.label, value: f.value }),
         })),
       locked: child.tablet?.locked === true ? t.locked : null,
+      // Not while old, busy, in an error or while something needs a parent.
+      lockedQuip:
+        child.tablet?.locked === true && !since && !needs.length && !busy && !statusAt(state, child.id, 'card') && !balanceError
+          ? quipText('locked', locale, view.plain)
+          : null,
       // The button that was pressed turns while its command runs.
       pressed: parent ? (state.busy?.[child.id] ?? null) : null,
       controls: parent
@@ -506,7 +517,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     };
   });
   return {
-    status: statusModel(children, needs, texts, locale, since),
+    status: statusModel(children, needs, texts, locale, since, view.plain),
     needs: needs.length ? { title: t.needsYou, items: needs } : null,
     cards,
     busy: children.some((child) => isBusy(state, child.id)),
@@ -1029,7 +1040,9 @@ export class TodayView {
     // Never by colour alone: the lock and the word.
     const locked = element('span', 'small locked');
     const lockedText = element('span');
-    locked.append(symbol('lock'), lockedText);
+    const lockedQuip = element('span', 'quip');
+    lockedQuip.hidden = true;
+    locked.append(symbol('lock'), lockedText, lockedQuip);
     const controls = element('span', 'dev-buttons');
     leftLine.append(leftMark, leftValue, locked, controls);
     const bar = element('div', 'bar');
@@ -1042,7 +1055,7 @@ export class TodayView {
     // the line of facts, in place of the note of Lock.
     const status = answerLine();
     const card = {
-      el, person, name, locked, lockedText, amount, answer, steps, take, give, number, unit,
+      el, person, name, locked, lockedText, lockedQuip, amount, answer, steps, take, give, number, unit,
       left, leftMark, leftValue, bar, share, controls, status, lockKind: null,
     };
     this._buildSpend(card, id);
@@ -1151,6 +1164,8 @@ export class TodayView {
     // A lock never says it by colour alone: the symbol and the word.
     card.locked.hidden = !model.locked;
     card.lockedText.textContent = model.locked ?? '';
+    card.lockedQuip.textContent = model.lockedQuip ? ` · ${model.lockedQuip}` : '';
+    card.lockedQuip.hidden = !model.lockedQuip;
 
     card.number.textContent = model.balance.number;
     card.unit.textContent = model.balance.unit;

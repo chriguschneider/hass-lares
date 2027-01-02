@@ -18,6 +18,7 @@ import {
   wayBack,
 } from './blocks.js';
 import { CHILD_COLORS, errorCode, errorText, letterOf } from './page-today.js';
+import { behind, showQuip } from './quips.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -88,6 +89,7 @@ export class ParentsPage {
     this._back = wayBack({ label: '', title: '', onBack: () => this._navigate?.({ path: this._base }) });
     this._box = element('section', 'box');
     this._controlTitle = element('h2');
+    this._controlQuip = element('span', 'quip');
     this._list = element('div', 'rows');
     this._empty = element('p', 'small');
     this._answer = answerLine();
@@ -252,7 +254,11 @@ export class ParentsPage {
     this._back.back.setAttribute('aria-label', s.back);
     // Without a parent there is no overview to go back to.
     this._back.back.hidden = this._setupMode;
-    this._controlTitle.textContent = s.controlTitle;
+    // Behind the title, on the page and in step 1; not while loading, saving
+    // or after an error.
+    const quiet = this._failed || this._users === undefined || this._saving > 0;
+    showQuip(this._controlQuip, 'control', ctx.locale, quiet ? true : ctx.view?.plain);
+    behind(this._controlTitle, s.controlTitle, this._controlQuip);
     this._goodTitle.textContent = s.goodToKnowTitle;
     this._goodText.textContent = s.goodToKnow;
     this._addUser.textContent = s.addUser;

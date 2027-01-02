@@ -185,8 +185,16 @@ export const STYLE = `
 }
 .locked {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s1);
+  max-width: 100%;
+}
+/* The expression behind "locked" (#93) wraps instead of widening the card. */
+.locked .quip,
+h2 .quip {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .locked .symbol {
   width: 16px;

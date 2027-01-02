@@ -32,6 +32,7 @@ import { formatMinutes, formatMoney, childColor, errorCode, errorText, letterOf,
 import { choices, offeredTablets, saveMessage, tabletsMessage } from './setup-child.js';
 import { ParentsPage, USERS_PATH, usersMessage } from './setup-parents.js';
 import { MAX_MINUTES, MIN_MINUTES, fieldsOf, nextLimit, nextMoney, rulesMessage, rulesSummary } from './setup-rules.js';
+import { behind, showQuip } from './quips.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -163,6 +164,7 @@ export class StepsPage {
     this._setTitle = element('h2');
     this._setTitle.tabIndex = -1;
     this._setRows = element('div', 'rows');
+    this._setQuip = element('span', 'quip');
     this._setBox.append(this._setTitle, this._setRows);
     const toToday = element('div', 'actions');
     this._today = button('button main', () => this._navigate?.({ tab: 'today' }));
@@ -648,7 +650,8 @@ export class StepsPage {
     const line = finished && finished.started > 0 && n > 0 ? fill(s.firstNuces, { n }) : '';
     this._statusLine.textContent = line;
     this._statusLine.hidden = !line;
-    this._setTitle.textContent = s.setTitle;
+    showQuip(this._setQuip, 'setDone', ctx.locale, ctx.view?.plain);
+    behind(this._setTitle, s.setTitle, this._setQuip);
     this._setRows.replaceChildren(
       ...doneRows(ctx.data, ctx.view, ctx.texts, ctx.locale).map((item) => {
         const change = button('button plain', () => this._go(item.n));
@@ -757,6 +760,7 @@ export class AddChildPage {
     this._setTitle = element('h2');
     this._setTitle.tabIndex = -1;
     this._setRows = element('div', 'rows');
+    this._setQuip = element('span', 'quip');
     this._setBox.append(this._setTitle, this._setRows);
     const toToday = element('div', 'actions');
     this._today = button('button main', () => this._navigate?.({ tab: 'today' }));

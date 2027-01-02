@@ -31,6 +31,7 @@ import {
 } from './page-today.js';
 import { STEP_COUNT, storedStep } from './first-time.js';
 import { ChildPage } from './setup-child.js';
+import { HumourRow } from './setup-humour.js';
 import { ParentsPage } from './setup-parents.js';
 import { RulesPage, rulesSummary } from './setup-rules.js';
 import { AddChildPage, StepsPage } from './setup-steps.js';
@@ -179,6 +180,8 @@ export function setupModel(view, state, texts, locale) {
       title: s.thisPageTitle,
       who: { name: s.whoSees, small: s.parentsAndChildren, to: { page: 'parents' } },
       settings: admin ? settings : null,
+      // In the model so the box is built again when another device changes it.
+      plain: view.plain === true,
     },
   };
 }
@@ -226,6 +229,8 @@ export class SetupView {
     this._ways.append(this._choice);
     this.root.append(this._ways);
 
+    // Kept between renders: the overview is rebuilt, the switch is not.
+    this._humour = new HumourRow(callWS, () => this._texts);
     this._parents = new ParentsPage(this.root, callWS, options);
     this._steps = new StepsPage(this.root, callWS, options);
     this._add = new AddChildPage(this.root, callWS, options);
@@ -430,7 +435,10 @@ export class SetupView {
     const key = JSON.stringify(model);
     if (key === this._overviewKey) return;
     this._overviewKey = key;
+    // Rebuilding the box takes the focus from the switch; give it back.
+    const hadFocus = globalThis.document?.activeElement === this._humour.switch.el;
     this._boxes.replaceChildren(this._familyBox(model.family), this._rulesBox(model.rules), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
+    if (hadFocus) this._humour.switch.el.focus?.();
   }
 
   // The choice at the top of the overview and of the steps.
@@ -533,6 +541,9 @@ export class SetupView {
   _pageBox(page) {
     const { box } = this._box(page.title);
     box.append(leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) }).el);
+    // The last row of the box, in the settings' place below it.
+    this._humour.update(this._view?.plain === true, this._texts);
+    box.append(this._humour.el);
     if (page.settings) {
       const actions = element('div', 'actions fit');
       const open = button('button plain', () => this._lead(page.settings));

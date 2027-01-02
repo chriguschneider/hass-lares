@@ -756,7 +756,8 @@ describe('today: how things are, and what needs you', () => {
     alex({ tablet: { time_left: null, ends_at: null, screen_time_today: null, bedtime: null, locked: null }, ...over });
 
   it('says All is well, with what runs in the second line', () => {
-    const model = todayModel(parentView(), INITIAL_STATE, en, 'en');
+    // Plain: the expressions are tested in quips.test.js.
+    const model = todayModel({ ...parentView(), plain: true }, INITIAL_STATE, en, 'en');
     expect(model.status).toEqual({
       tone: 'ok',
       symbol: 'check',

@@ -70,3 +70,6 @@ CONF_WAITING = "waiting"
 CONF_SETUP_DONE = "setup_done"
 CONF_SETUP_STEP = "setup_step"
 SETUP_STEPS = 4
+# No jokes on the page (#93): one household-wide switch in the options, missing
+# means false. It changes texts only, so it never reloads.
+CONF_PLAIN = "plain"
