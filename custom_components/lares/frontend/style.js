@@ -931,6 +931,13 @@ h3.sub {
   margin-inline-start: min(20px, 4vw);
   border-inline-start: 2px solid var(--divider-color);
 }
+/* A row is as wide as the list (design.css), so the indent has to come off. */
+.guide .rows > .row.device {
+  width: calc(100% - min(20px, 4vw));
+}
+.guide .rows > .row.device > :first-child {
+  margin-inline-start: var(--s2);
+}
 .guide .device-none {
   margin-block: 0;
   padding: var(--s2);
