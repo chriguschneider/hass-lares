@@ -16,7 +16,7 @@ const en = TEXTS.en;
 const de = TEXTS.de;
 
 const CHILDREN = [
-  { id: 'alex', name: 'Alex', color: 0, balance: 10, nuces_per_day: 2, tablet: { time_left: 20 } },
+  { id: 'alex', name: 'Alex', color: 0, balance: 10, nuces_per_day: 2, tablets: [{ id: 'tab-alex', name: null, time_left: 20 }] },
   { id: 'sam', name: 'Sam', color: 1, balance: -2, nuces_per_day: 1 },
 ];
 const RULES = { tablet: true, pocket_money: true, tablet_limit: null };
