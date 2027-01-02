@@ -16,6 +16,12 @@ export const TEXTS = {
     noAccess: {
       text: 'This page is for the parents and the children of the family. A parent can add you in Lares.',
     },
+    stats: {
+      period: 'Period',
+      periods: { day: 'Day', week: 'Week', month: 'Month', year: 'Year' },
+      earlier: 'Earlier',
+      later: 'Later',
+    },
     empty: 'Nothing here yet.',
     loading: 'Loading…',
     tryAgain: 'Try again',
@@ -344,6 +350,12 @@ export const TEXTS = {
     },
     noAccess: {
       text: 'Diese Seite ist für die Eltern und Kinder der Familie. Ein Elternteil kann dich in Lares hinzufügen.',
+    },
+    stats: {
+      period: 'Zeitraum',
+      periods: { day: 'Tag', week: 'Woche', month: 'Monat', year: 'Jahr' },
+      earlier: 'Früher',
+      later: 'Später',
     },
     empty: 'Hier ist noch nichts.',
     loading: 'Wird geladen…',
