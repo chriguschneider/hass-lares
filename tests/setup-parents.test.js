@@ -11,6 +11,7 @@ import {
   parentsMessage,
   usersMessage,
 } from '../custom_components/lares/frontend/setup-parents.js';
+import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument } from './fake-dom.js';
 
@@ -90,7 +91,11 @@ describe('parents: the page', () => {
 
   it('asks who is in control, and lists parents first, then the other users, never the children', async () => {
     const { page } = await mount();
-    expect(page._back.heading.textContent).toBe('Who is in control?');
+    expect(page._back.heading.textContent).toBe('Parents');
+    expect(page._box.children[0].tagName).toBe('H2');
+    expect(page._box.children[0].textContent).toBe('Who is in control?');
+    expect(STYLE).toMatch(/\.parents\s*{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(page._more.className).toBe('actions fit');
     expect(rows(page).map((row) => row.children[1].children[0].textContent)).toEqual(['Kim', 'Robin (You)', 'Sam']);
     expect(rows(page).map((row) => row.children[1].children[1].textContent)).toEqual([
       'may book, lock and set up',
@@ -107,7 +112,8 @@ describe('parents: the page', () => {
 
   it('says it in German with du', async () => {
     const { page } = await mount({ texts: de, locale: 'de' });
-    expect(page._back.heading.textContent).toBe('Wer hat die Kontrolle?');
+    expect(page._back.heading.textContent).toBe('Eltern');
+    expect(page._box.children[0].textContent).toBe('Wer hat die Kontrolle?');
     expect(texts(page)).toContain('Andere Benutzer');
     expect(texts(page)).toContain('darf buchen, sperren und einrichten');
     expect(texts(page)).toContain('sieht nichts von den Kindern');

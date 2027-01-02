@@ -18,6 +18,7 @@ import {
   wayBack,
 } from './blocks.js';
 import { CHILD_COLORS, errorCode, errorText, letterOf } from './page-today.js';
+import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
 export const USERS_PATH = '/config/users';
@@ -86,6 +87,7 @@ export class ParentsPage {
     this.root = element('div', 'view setup-page parents');
     this._back = wayBack({ label: '', title: '', onBack: () => this._navigate?.({ path: this._base }) });
     this._box = element('section', 'box');
+    this._controlTitle = element('h2');
     this._list = element('div', 'rows');
     this._empty = element('p', 'small');
     this._answer = answerLine();
@@ -101,14 +103,14 @@ export class ParentsPage {
     const retryActions = element('div', 'actions');
     retryActions.append(this._retry);
     this._problem.append(this._what, this._why, retryActions);
-    this._box.append(this._problem, this._list, this._empty, this._notAmong, this._actions, this._answer);
+    this._box.append(this._controlTitle, this._problem, this._list, this._empty, this._notAmong, this._actions, this._answer);
 
     this._goodBox = element('section', 'box');
     this._goodTitle = element('h2');
     this._goodText = element('p', 'small');
     this._goodBox.append(this._goodTitle, this._goodText);
 
-    const more = element('div', 'actions');
+    const more = element('div', 'actions fit');
     this._addUser = button('button', () => this._navigate?.({ text: this._addUser.textContent, path: USERS_PATH }));
     more.append(this._addUser);
     this._more = more;
@@ -241,6 +243,7 @@ export class ParentsPage {
     this._back.back.setAttribute('aria-label', s.back);
     // Without a parent there is no overview to go back to.
     this._back.back.hidden = this._setupMode;
+    this._controlTitle.textContent = s.controlTitle;
     this._goodTitle.textContent = s.goodToKnowTitle;
     this._goodText.textContent = s.goodToKnow;
     this._addUser.textContent = s.addUser;

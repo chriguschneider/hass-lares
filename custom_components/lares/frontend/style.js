@@ -52,6 +52,42 @@ export const STYLE = `
   display: block;
 }
 
+/* Needs you: on a phone the text keeps a readable width and the button
+   drops below it instead of squeezing it. */
+.needs .row {
+  flex-wrap: wrap;
+}
+.needs .row > .text {
+  flex: 1 1 150px;
+}
+.needs .row > .button {
+  margin-left: auto;
+}
+/* The second line of the status field is as big and dark as the first. */
+.status .small {
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Parents: the box with the users and Good to know side by side on a wide
+   screen, one below the other on a narrow one. */
+.parents {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.parents > * {
+  grid-column: 1 / -1;
+}
+.parents > .box {
+  grid-column: auto;
+}
+.narrow .parents {
+  grid-template-columns: minmax(0, 1fr);
+}
+.narrow .parents > .box {
+  grid-column: 1 / -1;
+}
+
 /* Today: as many children beside each other as fit at about 260 px each, the
    boxes of a row equally high and their buttons at the bottom. */
 .kids {
@@ -276,7 +312,7 @@ export const STYLE = `
   min-width: 0;
   justify-content: center;
   gap: var(--s1);
-  white-space: nowrap;
+  white-space: normal;
 }
 .pair .button .symbol {
   width: 20px;
@@ -302,6 +338,10 @@ export const STYLE = `
   overflow-wrap: normal;
   word-break: normal;
   hyphens: manual;
+}
+/* Buttons in a box are as wide as their words, not as the box. */
+.actions.fit .button {
+  flex: 0 1 auto;
 }
 /* The answer to a button (design.js) stays clear of the edge when it is
    scrolled into view. */
@@ -331,6 +371,12 @@ export const STYLE = `
    words shown take room: the button is as wide as what it says now, and may
    grow while it works. */
 .words > [aria-hidden="true"] {
+  display: none;
+}
+
+/* design.js hides only a symbol that is a direct child of a busy button; ours
+   stands in span.what, in the round buttons and the buttons of a use. */
+.button[data-busy="true"] > .what {
   display: none;
 }
 
@@ -527,6 +573,8 @@ export const STYLE = `
 .setup .row .text {
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .setup .row.link {
   text-align: start;

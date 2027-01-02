@@ -11,6 +11,9 @@ release notes.
 
 ### Changed
 
+- Times in English read *3:20 PM*, not *03:20 PM*, and German durations say
+  *1 h 10 min* in place of *1 Std. 10 Min.*. Requires restart.
+
 - In Setup a parent changes and removes a child on the page: the row of a child
   in the overview leads to `/lares/setup/child/<id>` for every parent, no
   longer to Home Assistant. There the name and colour (ten named colours), the

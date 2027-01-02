@@ -333,9 +333,11 @@ export class SetupView {
       }
     }
     if (family.add) {
-      const actions = element('div', 'actions');
+      const actions = element('div', 'actions fit');
       const add = button('button', () => this._lead(family.add));
-      add.textContent = family.add.text;
+      const words = element('span');
+      words.textContent = family.add.text;
+      add.append(symbol('plus'), words);
       actions.append(add);
       box.append(actions);
     }
@@ -372,7 +374,7 @@ export class SetupView {
     const { box } = this._box(page.title);
     box.append(leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) }).el);
     if (page.settings) {
-      const actions = element('div', 'actions');
+      const actions = element('div', 'actions fit');
       const open = button('button plain', () => this._lead(page.settings));
       open.textContent = page.settings.text;
       actions.append(open);

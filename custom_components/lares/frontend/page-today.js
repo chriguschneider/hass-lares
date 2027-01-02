@@ -135,7 +135,7 @@ export function formatClock(iso, locale) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   const l = asLocale(locale);
-  return new Intl.DateTimeFormat(l.language, timeOptions(l, { hour: '2-digit', minute: '2-digit' })).format(date);
+  return new Intl.DateTimeFormat(l.language, timeOptions(l, { hour: usesAmPm(l) ? 'numeric' : '2-digit', minute: '2-digit' })).format(date);
 }
 
 export function formatMoney(amount, currency, locale) {
@@ -320,8 +320,7 @@ export function needsModel(children, texts, connectionProblem = false) {
     ? [
         {
           id: 'connection',
-          letter: '!',
-          color: childColor(0),
+          symbol: 'exclamation-thick',
           title: t.connectionProblem,
           line: t.connectionProblemWhy,
           action,
@@ -943,10 +942,14 @@ export class TodayView {
     this._needsList.replaceChildren(
       ...needs.items.map((item) => {
         const row = element('div', 'row');
-        const person = element('span', 'person');
+        const person = element('span', item.symbol ? 'round' : 'person');
         person.setAttribute('aria-hidden', 'true');
-        person.style.setProperty('--person', item.color);
-        person.textContent = item.letter;
+        if (item.symbol) {
+          person.append(symbol(item.symbol));
+        } else {
+          person.style.setProperty('--person', item.color);
+          person.textContent = item.letter;
+        }
         const text = element('div', 'text');
         const title = element('strong');
         title.textContent = item.title;
