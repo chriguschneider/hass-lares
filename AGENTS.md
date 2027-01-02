@@ -161,6 +161,7 @@ custom_components/lares/
 │   ├── page-today.js, page-activity.js, page-setup.js
 │   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
 │   ├── setup-steps.js, setup-humour.js, first-time.js, quips.js
+│   ├── nut.js           # the hazelnut and its data URL, the only fixed colours
 │   ├── lares-icons.js   # icon set of the sidebar entry, sends the hidden pages
 │   ├── design.js        # design.css of the family, unchanged
 │   ├── style.js, symbols.js, texts.js

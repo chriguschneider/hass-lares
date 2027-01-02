@@ -4,6 +4,7 @@
 // than the screen, so a phone 320 px wide does not scroll sideways.
 
 import { SYMBOLS } from './symbols.js';
+import { NUT_THUMB } from './nut.js';
 
 // A symbol of symbols.js as a mask, drawn in the colour of the text.
 const mask = (name) =>
@@ -171,6 +172,7 @@ export const STYLE = `
 }
 .who {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
   min-width: 0;
@@ -179,6 +181,62 @@ export const STYLE = `
 .who > h3 {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The photo (the shared .face of design.js) inside a ring of 76 px: a pale
+   track in the colour of the child and, while time runs, the share of it that
+   is left. The ring is 72 units wide, its stroke 6 wide inside r 33. */
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+}
+.ring > .arc {
+  position: absolute;
+  inset: 0;
+  width: 76px;
+  height: 76px;
+}
+.ring .track {
+  stroke: var(--c);
+  opacity: 0.22;
+}
+:host(.dark) .ring .track {
+  opacity: 0.35;
+}
+.ring .open {
+  stroke: var(--c);
+}
+.ring .face {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-width: 0;
+}
+.ring .face > .person {
+  width: 60px;
+  height: 60px;
+  border-radius: 0;
+  font-size: 26px;
+}
+/* A lock at the bottom right, when every device of the child is locked. */
+.badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--card-background-color);
+  box-shadow: 0 0 0 2px var(--c);
+}
+.badge .symbol {
+  width: 16px;
+  height: 16px;
 }
 .locked {
   display: inline-flex;
@@ -213,10 +271,19 @@ h2 .quip {
 .balance {
   grid-area: balance;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s1);
   white-space: nowrap;
   overflow-wrap: normal;
+}
+.balance > .purse {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.balance > .number {
+  font-size: 40px;
+  line-height: 1;
 }
 .amount > .answer {
   grid-area: answer;
@@ -226,10 +293,20 @@ h2 .quip {
   line-height: 1.3;
   overflow-wrap: break-word;
 }
+/* Three digits of balance push the buttons down, not out of the box. */
 .plus-minus {
   grid-area: plus-minus;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
   gap: var(--s2);
+}
+/* The outline nut says there is nothing to use. */
+.nut svg.off path {
+  fill: none;
+  stroke: var(--secondary-text-color);
+  opacity: 0.6;
 }
 /* A box too narrow for the answer beside the number (the number, about
    65 px of answer, − and +) keeps a line below them free for it. */
@@ -263,8 +340,11 @@ h2 .quip {
    slider takes the room its number leaves. */
 .spend {
   display: grid;
-  gap: var(--s2);
+  gap: 8px;
   margin-bottom: 12px;
+  padding: 10px;
+  border-radius: var(--part);
+  background: var(--soft);
   min-width: 0;
 }
 .spend > .actions,
@@ -291,12 +371,39 @@ h2 .quip {
   gap: 4px;
   min-width: 46px;
   justify-content: flex-end;
+  font-size: 18px;
   font-weight: 600;
   white-space: nowrap;
 }
-.nut .symbol {
-  width: 20px;
-  height: 20px;
+.nut svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+/* The handle is a nut. It sits on the surface of the spend area, so it has
+   a higher rank than the round one of design.js. */
+.spend input[type="range"]::-webkit-slider-thumb {
+  width: 36px;
+  height: 38px;
+  margin-top: -16px;
+  border-radius: 0;
+  background: ${NUT_THUMB} center / contain no-repeat;
+}
+.spend input[type="range"]::-moz-range-thumb {
+  width: 36px;
+  height: 38px;
+  border-radius: 0;
+  background: ${NUT_THUMB} center / contain no-repeat;
+}
+.spend input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* On the surface the second button is the colour of the card, so both read
+   as buttons; the filled one keeps its own. */
+.pair .button:nth-child(2):not(.main),
+.spend .confirm .button:not(.main) {
+  background: var(--card-background-color);
 }
 /* The two uses beside each other, equally wide. */
 .pair {
