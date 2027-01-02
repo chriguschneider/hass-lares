@@ -106,7 +106,10 @@ Used by the tablet adapter (ADR-0005). Google has no public API for this.
 - **Cadence and limits:** values are polled about once a minute;
   `homeassistant.update_entity` asks for fresh ones. A change takes 5 to 25 s to
   show. Entities become unavailable for seconds to half a minute several times a
-  day.
+  day. An open page follows the entities of *Which entity carries which value*
+  for the devices it shows and gets a new view at most once in 2 s after one
+  changed; the view of every minute stays for the time that runs down between
+  two polls (#167). That asks Google for nothing more.
 - **Not measured:** whether somebody using the tablet notices a second bonus
   (ADR-0005, *Not proven yet*).
 
@@ -155,12 +158,14 @@ Entities of a tablet, found by `translation_key`:
   while it lies ahead, else `next_scheduled_start` if its type is `bedtime`, else
   unknown.
 
-Entities of the account (for the apps):
+Entities of the account:
 
+- Sensor `always_allowed_apps`: attribute `apps`, a list of `name` and `package`,
+  missing when there is none. These apps count in the screen time too. Lares
+  reads it for the kept app times (ADR-0010).
 - Sensor `screen_time`: attribute `apps`, a list of `name`, `package`, `minutes`
   (one decimal) and `time`, most used first, over all devices of the child.
-- Sensor `always_allowed_apps`: attribute `apps`, a list of `name` and `package`,
-  missing when there is none. These apps count in the screen time too.
+  Lares no longer reads it (#167): the apps come per device, see below.
 - Both lists may be cut to fit 16 KB; then the attribute `truncated` is `true`.
 - The device of the tablet points to the account with `via_device_id`.
 

@@ -149,3 +149,7 @@ Decided by: owner (#18).
 ## Amendment 2027-01-02 (ADR-0009, ADR-0010)
 
 A child can have several devices; each of release, stop, lock and unlock acts on one (ADR-0009). The adapter also names a device, lists the devices of the same account with their screen time sensor and reads the apps of one device; the apps of a day are kept (ADR-0010). Decided by: ADR-0009, ADR-0010.
+
+## Amendment 2027-01-02 (#167)
+
+The adapter also names the entities it reads for a device (`entities`), so that an open page follows them, and says whether an entity is its own (`owns`), so that the app times are read within seconds when Family Link loads after Lares. Both only look at the registry and the states; nothing more is asked of Google. Its `apps()` of the account is gone. Decided by: owner (#167).
