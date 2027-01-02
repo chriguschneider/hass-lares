@@ -104,8 +104,14 @@ async def test_diagnostics_hold_counts_and_settings_only(
     }
     assert result["ledger"] == {
         "account_count": 3,
-        "booking_count": 3,
-        "bookings_by_kind": {"given": 1, "pocket_money": 1, "taken": 1},
+        # One daily booking each: the day a child starts counts.
+        "booking_count": 6,
+        "bookings_by_kind": {
+            "daily": 3,
+            "given": 1,
+            "pocket_money": 1,
+            "taken": 1,
+        },
     }
     dumped = json.dumps(result)
     for name in ("Alex", "Sam", "Mia", "Robin", "Kim"):

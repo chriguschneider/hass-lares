@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -69,7 +69,9 @@ class LaresStore:
                 self.ledger.remove_account(child_id)
         for child_id in self.family.children:
             if child_id not in self.ledger.accounts:
-                self.ledger.add_account(child_id, today)
+                # The day before today, so the daily Nuces of the day a child
+                # starts are credited at once (ADR-0003, amendment 2027-01-02).
+                self.ledger.add_account(child_id, today - timedelta(days=1))
         self._credit_daily(now)
         await self._async_save()
 

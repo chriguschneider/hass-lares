@@ -272,6 +272,11 @@ async def async_family_view(
         view["parents"] = await _parent_names(hass, family)
         # Only for parents: Today names it under Needs you.
         view["connection_problem"] = _connection(hass, family)["problem"]
+        view["setup"] = {
+            "done": family.setup_done,
+            "step": family.setup_step,
+            "waiting": len(family.waiting),
+        }
     return view
 
 
@@ -525,8 +530,22 @@ async def ws_setup(
                     "tablet": child.tablet,
                     "nuces_per_day": child.nuces_per_day,
                     "color": family.shown_color(child.child_id),
+                    "waiting": False,
                 }
                 for child in family.children.values()
+            ]
+            + [
+                {
+                    "id": child.child_id,
+                    "name": child.name,
+                    "own_user": child.user_id is not None,
+                    "user_id": child.user_id,
+                    "tablet": child.tablet,
+                    "nuces_per_day": child.nuces_per_day,
+                    "color": child.color if child.color is not None else 0,
+                    "waiting": True,
+                }
+                for child in family.waiting.values()
             ],
             # The link to the settings is for administrators only.
             "admin": connection.user.is_admin,

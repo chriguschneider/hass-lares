@@ -40,9 +40,11 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_SETUP_DONE,
     CONF_SHOW_PAGE,
     CONF_TABLET,
     CONF_USER_ID,
+    CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
     DEFAULT_SHOW_PAGE,
     DOMAIN,
@@ -96,7 +98,10 @@ class LaresConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             parents = list(user_input.get(CONF_PARENTS) or [])
             return self.async_create_entry(
-                title="Lares", data={}, options={CONF_PARENTS: parents}
+                title="Lares",
+                data={},
+                # A new installation sees the first start on the page.
+                options={CONF_PARENTS: parents, CONF_SETUP_DONE: False},
             )
         return self.async_show_form(
             step_id="user",
@@ -134,7 +139,7 @@ class LaresOptionsFlow(OptionsFlow):
             family = Family.from_entry(self.config_entry)
             if not parents:
                 errors[CONF_PARENTS] = "no_parent"
-            elif any(family.child_of(user_id) for user_id in parents):
+            elif any(family.assigned(user_id) for user_id in parents):
                 errors[CONF_PARENTS] = "parent_is_child"
             else:
                 return self.async_create_entry(
@@ -186,7 +191,7 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 CONF_NUCES_PER_DAY: DEFAULT_NUCES_PER_DAY,
             }
         else:
-            child = family.children[child_id]
+            child = family.children.get(child_id) or family.waiting[child_id]
             current = {
                 CONF_NAME: child.name,
                 CONF_USER_ID: child.user_id,
@@ -251,6 +256,9 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 subentry = entry.subentries[child_id]
                 if (color := subentry.data.get(CONF_COLOR)) is not None:
                     data[CONF_COLOR] = color
+                # The dialog never makes a child wait, and keeps one waiting.
+                if subentry.data.get(CONF_WAITING):
+                    data[CONF_WAITING] = True
                 return self.async_update_and_abort(
                     entry, subentry, title=name, data=data
                 )

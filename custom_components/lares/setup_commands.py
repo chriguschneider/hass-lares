@@ -27,10 +27,14 @@ from .const import (
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
+    CONF_SETUP_DONE,
+    CONF_SETUP_STEP,
     CONF_TABLET,
     CONF_USER_ID,
+    CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
     DOMAIN,
+    SETUP_STEPS,
     SUBENTRY_CHILD,
 )
 from .rules import Rules
@@ -59,6 +63,12 @@ _CHILD_ERRORS = {
 
 
 @callback
+def _announce(entry: Any, store: LaresStore) -> None:
+    """Take what changed in place, at once; the next command must see it."""
+    store.async_set_rules(Family.from_entry(entry), Rules.from_entry(entry))
+
+
+@callback
 def async_setup_setup_commands(hass: HomeAssistant) -> None:
     """Register the commands, once per Home Assistant run."""
     websocket_api.async_register_command(hass, ws_setup_users)
@@ -67,6 +77,8 @@ def async_setup_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_setup_child_add)
     websocket_api.async_register_command(hass, ws_setup_child_save)
     websocket_api.async_register_command(hass, ws_setup_child_remove)
+    websocket_api.async_register_command(hass, ws_setup_step)
+    websocket_api.async_register_command(hass, ws_setup_finish)
 
 
 def _loaded(hass: HomeAssistant):
@@ -124,7 +136,7 @@ async def ws_setup_users(
     for user in await hass.auth.async_get_users():
         if not is_choosable(user):
             continue
-        child = family.child_of(user.id)
+        child = family.assigned(user.id)
         role = "parent" if family.is_parent(user.id) else "child" if child else None
         users.append(
             {
@@ -161,7 +173,7 @@ async def ws_setup_parents(
         if not is_choosable(await hass.auth.async_get_user(user_id)):
             connection.send_error(msg["id"], ERR_UNKNOWN_USER, "No such user")
             return
-    if any(store.family.child_of(user_id) for user_id in parents):
+    if any(store.family.assigned(user_id) for user_id in parents):
         connection.send_error(
             msg["id"], ERR_PARENT_IS_CHILD, "A user of a child cannot be a parent"
         )
@@ -290,6 +302,8 @@ async def _async_answer_after_reload(
         vol.Optional(CONF_NUCES_PER_DAY, default=DEFAULT_NUCES_PER_DAY): _nuces,
         vol.Optional(CONF_TABLET): vol.Any(None, str),
         vol.Optional(CONF_COLOR): _color,
+        # Waits for the end of the setup: no account until then (#85).
+        vol.Optional(CONF_WAITING, default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -326,6 +340,8 @@ async def ws_setup_child_add(
     }
     if tablet is not None:
         data[CONF_TABLET] = tablet
+    if msg[CONF_WAITING]:
+        data[CONF_WAITING] = True
     subentry = ConfigSubentry(
         data=MappingProxyType(data),
         subentry_type=SUBENTRY_CHILD,
@@ -333,6 +349,11 @@ async def ws_setup_child_add(
         unique_id=None,
     )
     hass.config_entries.async_add_subentry(entry, subentry)
+    if msg[CONF_WAITING]:
+        # No reload: a waiting child has no device and no sensor.
+        _announce(entry, store)
+        connection.send_result(msg["id"], {"child": subentry.subentry_id})
+        return
     await _async_answer_after_reload(
         hass, connection, msg, entry, store, {"child": subentry.subentry_id}
     )
@@ -363,7 +384,8 @@ async def ws_setup_child_save(
     entry, store = allowed
     family = Family.from_entry(entry)
     child_id = msg["child"]
-    if (child := family.children.get(child_id)) is None:
+    child = family.children.get(child_id) or family.waiting.get(child_id)
+    if child is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
         return
     name = msg[CONF_NAME].strip() if CONF_NAME in msg else child.name
@@ -399,12 +421,13 @@ async def ws_setup_child_save(
         entry, subentry, title=name, data=data
     )
     result = {"child": child_id}
-    if changed and renamed:
+    # A waiting child has no device that carries the name: no reload.
+    if changed and renamed and child_id in family.children:
         await _async_answer_after_reload(hass, connection, msg, entry, store, result)
         return
     # At once, not only when the update listener runs: the next command must
     # already see the new user or tablet.
-    store.async_set_rules(Family.from_entry(entry), Rules.from_entry(entry))
+    _announce(entry, store)
     connection.send_result(msg["id"], result)
 
 
@@ -423,9 +446,88 @@ async def ws_setup_child_remove(
         return
     entry, store = allowed
     child_id = msg["child"]
-    if child_id not in Family.from_entry(entry).children:
+    family = Family.from_entry(entry)
+    if child_id not in family.children and child_id not in family.waiting:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
         return
     # Also clears the device and the sensor; the reload closes the account.
     hass.config_entries.async_remove_subentry(entry, child_id)
+    if child_id in family.waiting:
+        _announce(entry, store)
+        connection.send_result(msg["id"], {})
+        return
     await _async_answer_after_reload(hass, connection, msg, entry, store, {})
+
+
+# -- the end of the setup (#85) -------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/setup/step",
+        vol.Required("step"): vol.All(int, vol.Range(min=1, max=SETUP_STEPS)),
+    }
+)
+@websocket_api.async_response
+async def ws_setup_step(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store where the steps stand, so parents can go on on another device.
+    Nothing is reloaded."""
+    if (allowed := _parent_store(hass, connection, msg)) is None:
+        return
+    entry, store = allowed
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_SETUP_STEP: msg["step"]}
+    )
+    _announce(entry, store)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/setup/finish", vol.Optional("child"): str}
+)
+@websocket_api.async_response
+async def ws_setup_finish(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """A waiting child starts, or all do and the setup is done.
+
+    The first daily Nuces are booked when Lares loads again; the answer comes
+    then, with the children that started. Calling it again changes nothing.
+    """
+    if (allowed := _parent_store(hass, connection, msg)) is None:
+        return
+    entry, store = allowed
+    family = Family.from_entry(entry)
+    if "child" in msg:
+        child_id = msg["child"]
+        if child_id not in family.waiting and child_id not in family.children:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_NOT_FOUND, "No such child"
+            )
+            return
+        starting = [child_id] if child_id in family.waiting else []
+    else:
+        starting = list(family.waiting)
+        if not family.setup_done:
+            hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_SETUP_DONE: True}
+            )
+    for child_id in starting:
+        subentry = entry.subentries[child_id]
+        hass.config_entries.async_update_subentry(
+            entry,
+            subentry,
+            data={k: v for k, v in subentry.data.items() if k != CONF_WAITING},
+        )
+    result = {"children": starting}
+    if starting:
+        await _async_answer_after_reload(hass, connection, msg, entry, store, result)
+        return
+    _announce(entry, store)
+    connection.send_result(msg["id"], result)
