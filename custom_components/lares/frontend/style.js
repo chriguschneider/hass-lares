@@ -658,15 +658,16 @@ h2 .quip {
   border-top: 0;
 }
 /* Read by screen readers, not seen: "+1 Nux" for the "+1" shown. */
-/* Statistics (stats-blocks.js): Later is the arrow of Earlier turned around;
-   the average is a dashed line in the text colour; the chart takes the focus. */
+/* Statistics (stats-blocks.js): Earlier is the arrow of Later turned around;
+   the average is a dashed line in the text colour from the middle of the first
+   column to that of the last; the chart takes the focus. */
 .pager .symbol.flip {
   transform: scaleX(-1);
 }
 .bars > .area > .average {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: var(--half);
+  right: var(--half);
   bottom: var(--v);
   border-top: 2px dashed var(--primary-text-color);
   pointer-events: none;
@@ -677,6 +678,9 @@ h2 .quip {
 .bars .column {
   cursor: pointer;
 }
+.bars .column > i.unknown-area {
+  background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px);
+}
 .sr {
   position: absolute;
   width: 1px;
@@ -685,7 +689,7 @@ h2 .quip {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* A booking: the letter, what it was for with when and who below it, the
+/* A booking: the letter or the symbol, what it was for with when and who below it, the
    Nuces at the right. What it was for may break; the row may wrap. */
 .row.booking {
   flex-wrap: wrap;
@@ -857,43 +861,81 @@ h3.sub {
   background: var(--primary-color);
   box-shadow: inset 0 0 0 5px var(--card-background-color), 0 0 0 2px var(--primary-color);
 }
-/* Statistics of one child (page-statistics.js). Two thirds and one third
-   while they fit side by side, else one below the other; names shrink and break, rows may wrap. The heat
-   grid, its cells and the photo are the classes of design.js. */
+/* Statistics of one child (page-statistics.js). Two columns, two thirds and one
+   third, and one below the other where they do not fit; names shrink and break,
+   rows may wrap. The heat grid, its cells and the photo are the classes of
+   design.js. */
 .stats-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--s3);
-  align-items: flex-start;
+  align-items: start;
   margin-top: var(--s3);
 }
 .stats-grid > * {
-  flex: 1 1 100%;
   min-width: 0;
 }
-.stats-grid > .two-thirds {
-  flex: 2 1 384px;
+.stats-grid > .wide {
+  grid-column: 1 / -1;
 }
-.stats-grid > .third {
-  flex: 1 1 192px;
+@container page (width <= 860px) {
+  .stats-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-.statistics > .period {
-  margin-top: var(--s3);
+.narrow :is(.stats-grid, .stats-all) {
+  gap: 12px;
+  margin-top: 12px;
 }
 .statistics .chips {
   min-width: 0;
+  gap: 6px;
 }
 .chip {
   min-width: 0;
+}
+.statistics .chip {
+  padding: 0 12px 0 8px;
+}
+.narrow .statistics .chips {
+  width: 100%;
+  justify-content: space-between;
+}
+.narrow .statistics .chip {
+  padding: 0 8px 0 5px;
+  gap: 4px;
 }
 .chip-name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.chip .face > .person {
+.chip .symbol {
+  width: 22px;
+  height: 22px;
+}
+.chip .face {
   width: 28px;
   height: 28px;
-  font-size: 14px;
+}
+.chip[aria-pressed="true"] .face {
+  border-color: var(--on-accent);
+}
+/* Without a photo the letter fills the ring. */
+.statistics .face {
+  display: grid;
+  align-items: stretch;
+}
+.statistics .face > .person {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1;
+}
+/* The words of a legend are boxes too; the letter stays in the middle. */
+.statistics .legend .face > .person {
+  display: grid;
+  place-items: center;
 }
 .statistics .stat {
   min-width: 0;
@@ -901,19 +943,20 @@ h3.sub {
 .statistics .stat > span {
   min-width: 0;
 }
-.released {
-  margin: var(--s2) 0 0;
-}
-.released .small {
-  display: block;
+.statistics .box > .legend,
+.statistics .box > .legend ~ p.small,
+.statistics .app-list ~ p.small {
+  margin-top: var(--s2);
 }
 .values {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  margin-top: 4px;
+  margin-bottom: var(--s2);
   font-size: 12px;
+  line-height: 28px;
   text-align: center;
+  white-space: nowrap;
   color: var(--secondary-text-color);
   font-variant-numeric: tabular-nums;
 }
@@ -923,71 +966,64 @@ h3.sub {
 .no-data {
   display: grid;
   place-items: center;
-  min-height: 120px;
-  margin-top: var(--s3);
-  border-radius: 8px;
-  color: var(--secondary-text-color);
+  height: 96px;
+  margin-top: 12px;
+  border-radius: var(--part);
 }
 .no-data > span {
-  padding: 4px 10px;
+  padding: 2px 10px;
   border-radius: 99px;
   background: var(--card-background-color);
+  font-size: 13px;
+  color: var(--secondary-text-color);
 }
-.device-shares {
-  display: grid;
-  gap: 12px;
+/* A device or an app (shareRow): the name over its bar. */
+.device-row {
+  flex-wrap: wrap;
 }
-.device-share {
+.app-row {
+  flex-wrap: wrap;
+}
+:is(.device-row, .app-row) > .text {
+  flex: 1 1 0;
+}
+.released {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+}
+/* The bars of a list end at the same place, whatever the time beside them. */
+:is(.device-row, .app-row) > .value {
+  min-width: 60px;
+  white-space: nowrap;
+}
+:is(.device-row, .app-row) .bar {
+  margin-top: 6px;
+}
+.named {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 12px;
+  gap: 0 var(--s2);
 }
 .device-name {
-  flex: 1 1 100px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.device-share > .value {
-  flex: none;
-  font-weight: 600;
-}
-.device-share > .bar {
-  flex: 1 1 100%;
+.app-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .stat > .number.nut {
   min-width: 0;
+  gap: 8px;
   justify-content: flex-start;
   /* The size of .number: .nut comes later and would make it 18px. */
   font-size: 32px;
 }
 .stat > .number.nut svg {
-  width: 1em;
-  height: 1em;
-}
-.app-list {
-  display: grid;
-  gap: 12px;
-}
-.app-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-}
-.app-name {
-  flex: 1 1 100px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.app-row > .value {
-  flex: none;
-  font-weight: 600;
-}
-.app-row > .bar,
-.app-row > .app-note {
-  flex: 1 1 100%;
-  min-width: 0;
+  width: 28px;
+  height: 30px;
 }
 .bars > .area > .series {
   position: absolute;
@@ -999,22 +1035,22 @@ h3.sub {
 }
 .bars .series polyline {
   fill: none;
-  stroke: var(--primary-color);
-  stroke-width: 2;
+  stroke: var(--primary-text-color);
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 .stats-grid .heat {
-  grid-template-columns: auto repeat(24, minmax(0, 1fr));
+  grid-template-columns: auto repeat(var(--hours), minmax(0, 1fr));
 }
 .heat .hour,
 .heat .day-name {
   min-width: 0;
   white-space: nowrap;
 }
-.heat .hour {
-  overflow: visible;
+.heat .day-name {
+  padding-inline-end: 4px;
 }
 .heat button.cell {
   min-width: 0;
@@ -1022,35 +1058,82 @@ h3.sub {
   border: 0;
   cursor: pointer;
 }
-.heat button.cell.unknown-area {
-  background-color: transparent;
-}
 .heat button.cell:focus-visible {
   outline-offset: 1px;
+}
+.heat .gap {
+  grid-column: span var(--span);
+  height: 26px;
+  border-radius: 3px;
+}
+.heat .gap.ahead {
+  border: 1px dashed var(--divider-color);
+}
+.legend i.cell {
+  height: 12px;
 }
 .stats-failed {
   margin-top: var(--s3);
 }
+.statistics .stats-failed .button {
+  margin-top: var(--s2);
+}
+/* Where the focus goes by script, not by the keyboard: no ring. */
+.statistics :is(.pager strong, .way-back h2, .latest h2):focus {
+  outline: none;
+}
 
-/* Statistics of all children (statistics-all.js). A tile per child, then the
-   boxes one below the other; names shrink and break, rows may wrap. */
+/* Statistics of all children (statistics-all.js). A tile per child, the screen
+   time over the whole width, then Nuces and apps side by side; names shrink
+   and break, rows may wrap. */
 .stats-all {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
+  align-items: start;
   margin-top: var(--s3);
   min-width: 0;
 }
 .stats-all > * {
   min-width: 0;
 }
+.stats-all > :not(.half) {
+  grid-column: 1 / -1;
+}
+@container page (width <= 584px) {
+  .stats-all > .half {
+    grid-column: 1 / -1;
+  }
+}
 .all-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
-  gap: var(--s3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: inherit;
 }
 .all-tiles > .tile {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
-  cursor: pointer;
+}
+.tile > .face {
+  width: 56px;
+  height: 56px;
+  border-width: 3px;
+}
+.statistics .tile > .face > .person {
+  font-size: 24px;
+}
+.tile-words {
+  flex: 1 1 0;
+  display: grid;
+  min-width: 0;
+}
+.tile-words > .kid-name {
+  font-weight: 600;
+}
+.tile > .symbol {
+  color: var(--secondary-text-color);
 }
 .kid {
   display: inline-flex;
@@ -1063,63 +1146,119 @@ h3.sub {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.tile .small {
-  min-width: 0;
+:is(.kid, .week-who, .app-who) > .face {
+  width: 22px;
+  height: 22px;
 }
-.small-charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--s3);
+.statistics :is(.kid, .week-who, .app-who) > .face > .person {
+  font-size: 11px;
 }
+/* One small chart below the other; what is read stands beside the name. */
 .small-chart {
   min-width: 0;
+  margin-top: var(--s3);
 }
-.week-table {
-  display: grid;
-  gap: 8px;
-  margin-top: var(--s2);
-}
-.week-row {
+.of {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 12px;
+  gap: 0 12px;
 }
-.week-row > .kid-name {
-  flex: 1 1 100%;
+.of .kid-name {
   font-weight: 600;
 }
-.week-cell {
-  flex: 0 1 auto;
-  min-width: 0;
+.small-chart > .bars {
+  margin-top: 18px;
+}
+/* The week: the chart and the table below it share their columns. */
+.indent {
+  margin-inline-start: 30px;
+}
+.indent .bars .column {
+  padding: 0 12%;
+  gap: 2px;
+}
+.week-row {
+  display: grid;
+  grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+  align-items: center;
+  border-top: 1px solid var(--divider-color);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.nuces-lines {
-  display: grid;
-  gap: var(--s3);
+.week-row:not(.sr) {
+  min-height: 28px;
 }
-.nuces-line {
-  display: grid;
-  gap: 6px;
+.week-cell {
   min-width: 0;
 }
-.nuces-line .facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
+@container page (width <= 400px) {
+  .week-row {
+    font-size: 11px;
+    word-spacing: -1.5px;
+  }
 }
-.nuces-line .fact {
-  min-width: 0;
+.week-cell > i {
+  display: block;
+  height: 14px;
+  margin: 0 20%;
+  border-radius: 3px;
 }
-.app-row > .app-who {
-  flex: 1 1 100%;
+/* The Nuces of a child: four numbers over the bar with their shares. */
+.ledger {
+  display: grid;
+  grid-template-columns: 32px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--divider-color);
+  text-align: right;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ledger > .bar {
+  grid-column: 2 / -1;
+}
+.ledger > .face {
+  grid-row: span 2;
+}
+.ledger > .small {
+  grid-column: 2 / -1;
+  grid-row: span 2;
+  text-align: left;
+}
+.ledger.head {
+  align-items: end;
+  padding: 0 0 4px;
+  border-top: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--secondary-text-color);
+}
+.app-who {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-top: 6px;
   min-width: 0;
 }
-.app-who > .face {
-  width: 24px;
-  height: 24px;
+.bar i.of-child {
+  background: var(--c);
+}
+/* The colours of the children are made for a light surface: lighter in the dark,
+   which design.js sets as the color-scheme. */
+@supports (color: light-dark(white, white)) {
+  .stats-all .bars .column > i:not(.unknown-area),
+  .bar i.of-child {
+    background: color-mix(in srgb, var(--c) 75%, light-dark(var(--c), var(--primary-text-color)));
+  }
+  .statistics .chip[aria-pressed="false"] .face,
+  .stats-all .face {
+    border-color: color-mix(in srgb, var(--c) 75%, light-dark(var(--c), var(--primary-text-color)));
+  }
 }
 `;

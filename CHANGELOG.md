@@ -16,6 +16,11 @@ release notes.
 ### Changed
 
 - The tab *Activity* is now *Statistics*: per child the screen time, the devices and apps, the account of Nuces and the latest five bookings up to the end of the period. *Show all* opens every booking of the child by day, with who made it and *Load more*. The address names the child (`/lares/statistics/alex`), so a bookmark opens that child; an old bookmark of *Activity* leads to *Statistics*, and the chart on *Today* opens the statistics of its child. The week and the apps of today of *Activity* are in the statistics now; requires restart.
+- Statistics is laid out in two columns on a wide screen and reads more easily: every day of a week is named below its bar with its time, a day still to come is empty and only a past day without data is hatched, the grid *When on a device* shows the hours 6 to 22 (and others that were used) with a legend, devices and apps have a symbol and their bar, the account names the balance of each day and what was taken away, and the latest bookings say *today* and *yesterday*. The sentence of a day says that it compares with all of yesterday. Requires restart.
+
+### Fixed
+
+- Statistics asks again after a booking, a change in the family or at midnight, at most every 5 seconds, and keeps what it shows meanwhile. *Day*, *Week*, *Month* and *Year* follow the language of the page, a child without a device reads *No device*, the keyboard focus is no longer lost after *Show all*, the way back, *Try again* and the last *Load more*, and a list of more than 200 bookings stays as long as it was. Requires restart.
 
 ### Under the hood
 

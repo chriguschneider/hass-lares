@@ -91,6 +91,17 @@ describe('periodLine', () => {
     expect(line.later.getAttribute('aria-label')).toBe(later);
   });
 
+  it('changes its words with the language of the page', () => {
+    const { line } = make();
+    line.update({ language: 'de' });
+    expect(line.radios.map((r) => r.textContent)).toEqual(['Tag', 'Woche', 'Monat', 'Jahr']);
+    expect(line.choice.getAttribute('aria-label')).toBe('Zeitraum');
+    expect(line.earlier.getAttribute('aria-label')).toBe('Früher');
+    expect(line.later.getAttribute('aria-label')).toBe('Später');
+    line.update({ language: 'en' });
+    expect(line.radios[0].textContent).toBe('Day');
+  });
+
   it('has the same words in both languages', () => {
     expect(Object.keys(TEXTS.de.stats)).toEqual(Object.keys(TEXTS.en.stats));
     expect(Object.keys(TEXTS.de.stats.periods)).toEqual(PERIODS);
@@ -152,16 +163,31 @@ describe('Bars', () => {
     expect(bars._average.hidden).toBe(true);
   });
 
-  it('shows the value above the bar up to seven columns, unless the line crosses it', () => {
+  it('shows no value above a bar', () => {
     const { bars } = make();
-    const values = (n) => Array.from({ length: n }, () => [4]);
-    bars.update({ columns: values(7) });
-    expect(columnsOf(bars)[0].children.some((c) => c.tagName === 'B')).toBe(true);
-    bars.update({ columns: values(8) });
-    expect(columnsOf(bars)[0].children.some((c) => c.tagName === 'B')).toBe(false);
-    bars.update({ columns: [[4], [2]], average: 4.2 });
-    expect(columnsOf(bars)[0].children.some((c) => c.tagName === 'B')).toBe(false);
-    expect(columnsOf(bars)[1].children.some((c) => c.tagName === 'B')).toBe(true);
+    bars.update({ columns: [[4], [2]] });
+    expect(columnsOf(bars).every((c) => c.children.every((n) => n.tagName === 'I'))).toBe(true);
+  });
+
+  it('leaves a column still to come empty', () => {
+    const { bars } = make();
+    bars.update({ columns: [[1], [null], [null]], missing: [1], ahead: [2] });
+    expect(columnsOf(bars).map((c) => classes(c))).toEqual([['column', 'pile'], ['column', 'unknown-area'], ['column']]);
+    expect(columnsOf(bars)[2].children).toHaveLength(0);
+  });
+
+  it('draws the average from the middle of the first column to that of the last, in the text colour', () => {
+    const { bars } = make();
+    bars.update({ columns: [[2], [1], [1], [1], [1]], average: 1 });
+    expect(bars._average.style['--half']).toBe('10%');
+    expect(STYLE).toMatch(/\.bars > \.area > \.average\s*{[^}]*left:\s*var\(--half\);\s*right:\s*var\(--half\);[^}]*border-top:\s*2px dashed var\(--primary-text-color\);/);
+  });
+
+  it('names a current column in bold without the line for now', () => {
+    const { bars } = make();
+    bars.update({ columns: [[1], [1]], labels: ['a', 'b'], current: 1 });
+    expect(bars._ticks.map((t) => t.className)).toEqual(['', 'current']);
+    expect(bars._now.hidden).toBe(true);
   });
 
   it('writes the axis, drops every second label but never the current one', () => {
@@ -172,8 +198,16 @@ describe('Bars', () => {
     expect(bars._ticks[1].style['--x']).toBe('50%');
     expect(bars._now.hidden).toBe(false);
     bars.update({ columns: [[1], [1], [1]], labels: ['a', 'b', 'c'] });
-    expect(bars._ticks[1].className).toBe('spare');
     expect(bars._now.hidden).toBe(true);
+    // A week names every day, also where it is narrow.
+    const names = (n) => Array.from({ length: n }, (_, i) => `n${i}`);
+    bars.update({ columns: names(7).map(() => [1]), labels: names(7), current: 3 });
+    expect(bars._ticks.some((t) => t.className === 'spare')).toBe(false);
+    bars.update({ columns: names(12).map(() => [1]), labels: names(12), current: 11 });
+    expect(bars._ticks.map((t) => t.className)).toEqual(Array.from({ length: 12 }, (_, i) => (i === 11 ? 'current' : i % 2 ? '' : 'spare')));
+    // Without names no room is kept for them.
+    bars.update({ columns: [[1]], labels: [] });
+    expect(bars._scale.hidden).toBe(true);
   });
 
   it('copes with all values null and with all zero', () => {

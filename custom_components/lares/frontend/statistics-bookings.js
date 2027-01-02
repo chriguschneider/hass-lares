@@ -8,7 +8,7 @@
 // The models decide what is shown, the classes put it into the DOM, so every
 // rule can be tested in Node.
 
-import { EmptyState, button, element, spoken, wayBack } from './blocks.js';
+import { EmptyState, button, element, focusedIn, holds, roundSymbol, spoken, wayBack } from './blocks.js';
 import {
   asLocale,
   childColor,
@@ -66,6 +66,23 @@ export function dayTitle(key, now, texts, locale) {
   return new Intl.DateTimeFormat(asLocale(locale).language, options).format(date);
 }
 
+/** "today 14:02", "yesterday 14:02", else the date, for a list not grouped by day. */
+export function whenText(iso, now, texts, locale) {
+  const date = new Date(iso);
+  const time = formatClock(iso, locale);
+  if (time === null) return '';
+  const b = texts.bookings;
+  const key = dayKey(date);
+  if (key === dayKey(now)) return fill(b.todayAt, { time });
+  if (key === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return fill(b.yesterdayAt, { time });
+  const options = { day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  return fill(b.dateAt, { date: new Intl.DateTimeFormat(asLocale(locale).language, options).format(date), time });
+}
+
+// The symbol of each kind of booking; given has the nut of the page.
+const KIND_SYMBOLS = { daily: 'calendar-today', given: 'hazelnut', taken: 'minus', tablet: 'tablet', pocket_money: 'cash' };
+
 /** Who made a booking: a name, "a parent", "former user", or nobody. */
 export function byText(by, texts) {
   if (!by) return '';
@@ -98,15 +115,16 @@ export function useText(entry, nux, texts, locale) {
 /**
  * The rows of an entry the server sent, one per child: the daily Nuces of a
  * day come as one entry for all children, and each child has its letter.
- * ``small`` is the time and who; ``when`` the date and time and who, for a
+ * ``small`` is the time and who; ``when`` the day and time and who, for a
  * list that is not grouped by day.
  */
-export function bookingRows(entry, children, nux, texts, locale) {
+export function bookingRows(entry, children, nux, texts, locale, now = new Date()) {
   const names = new Map(children.map((child) => [child.id, child]));
   const use = useText(entry, nux, texts, locale);
   const by = byText(entry.by, texts);
   const time = formatClock(entry.time, locale) ?? '';
   const full = formatDateTime(entry.time, locale);
+  const when = whenText(entry.time, now, texts, locale);
   return entry.lines.map((line) => {
     const child = names.get(line.child);
     const name = child?.name ?? texts.bookings.unknownChild;
@@ -117,12 +135,13 @@ export function bookingRows(entry, children, nux, texts, locale) {
       letter: letterOf(name),
       color: childColor(child?.color),
       use,
+      icon: KIND_SYMBOLS[entry.kind] ?? 'hazelnut',
       iso: entry.time,
       full,
       time,
       by,
       small: by ? fill(texts.bookings.timeBy, { time, by }) : time,
-      when: by ? fill(texts.bookings.timeBy, { time: full, by }) : full,
+      when: by ? fill(texts.bookings.timeBy, { time: when, by }) : when,
       amount: signedNumber(line.amount),
       amountLabel: signed(line.amount, texts),
     };
@@ -161,13 +180,13 @@ function failure(what, code, texts) {
  * The box of the latest bookings. ``entries`` is undefined while loading and
  * null after a failure (with ``code``); ``child`` the child shown.
  */
-export function latestModel(entries, child, view, texts, locale, { code = null, offset = 0 } = {}) {
+export function latestModel(entries, child, view, texts, locale, { code = null, offset = 0, now = new Date() } = {}) {
   const b = texts.bookings;
   const model = { title: b.latestTitle, loading: false, error: null, rows: [], empty: null, all: null };
   if (entries === undefined) return { ...model, loading: true };
   if (entries === null) return { ...model, error: failure(b.failed, code ?? 'other', texts) };
   const children = view?.children ?? [];
-  model.rows = entries.flatMap((entry) => bookingRows(entry, children, view?.nux ?? {}, texts, locale)).slice(0, LATEST);
+  model.rows = entries.flatMap((entry) => bookingRows(entry, children, view?.nux ?? {}, texts, locale, now)).slice(0, LATEST);
   if (!model.rows.length) {
     model.empty = offset === 0 ? b.noBookings : b.noBookingsThen;
     return model;
@@ -183,6 +202,8 @@ export const INITIAL_LIST = Object.freeze({
   cursor: null,
   failed: null, // the code of the failure
 });
+
+const countRows = (bookings) => (bookings ?? []).reduce((sum, entry) => sum + entry.lines.length, 0);
 
 /** The full list of one child: by day, with Load more. */
 export function bookingsPageModel(view, child, state, texts, locale, now = new Date()) {
@@ -238,18 +259,18 @@ function person(row) {
   return mark;
 }
 
-/** One booking: the letter, what it was for, when and who, and the Nuces. */
-function bookingRow(row, small) {
+/** One booking: a mark, what it was for, when and who, and the Nuces. */
+function bookingRow(row, small, mark, tag = 'strong') {
   const el = element('div', 'row booking');
   const text = element('div', 'text');
-  const use = element('strong');
+  const use = element(tag);
   use.textContent = row.use;
   const time = element('time', 'small');
   time.dateTime = row.iso;
   time.title = row.full;
   time.textContent = small;
   text.append(use, time);
-  el.append(person(row), text, spoken('value', row.amount, row.amountLabel));
+  el.append(mark, text, spoken('value', row.amount, row.amountLabel));
   return el;
 }
 
@@ -258,11 +279,23 @@ export class LatestBookings {
   constructor(onAll, onRetry) {
     this.el = element('section', 'box third latest');
     this._title = element('h2');
+    this._title.tabIndex = -1;
     this._error = new ErrorNote(() => onRetry?.());
     this._list = element('div', 'rows');
     this._none = element('p', 'small');
     this._all = button('button plain more', () => onAll?.());
     this.el.append(this._title, this._error.el, this._list, this._none, this._all);
+  }
+
+  focusTitle() {
+    this._title.focus();
+  }
+
+  /** The focus to Show all; false when it is not there. */
+  focusAll() {
+    if (this.el.hidden || this._all.hidden) return false;
+    this._all.focus();
+    return true;
   }
 
   show(model) {
@@ -273,7 +306,7 @@ export class LatestBookings {
     this._error.show(model.error);
     // textContent, never innerHTML: names are not trusted markup.
     this._list.hidden = !model.rows.length;
-    this._list.replaceChildren(...model.rows.map((row) => bookingRow(row, row.when)));
+    this._list.replaceChildren(...model.rows.map((row) => bookingRow(row, row.when, roundSymbol(row.icon), 'span')));
     this._none.hidden = !model.empty;
     this._none.textContent = model.empty ?? '';
     this._all.hidden = !model.all;
@@ -302,6 +335,7 @@ export class BookingsPage {
     this._none = new EmptyState(options.icon, options.navigate);
     this._none.el.className = 'empty';
     this._moreButton = button('button plain more', () => this._load(false));
+    this._rows = new Map();
     this._box.append(this._error.el, this._list, this._none.el, this._moreButton);
     this.el.append(this._way.el, this._box);
   }
@@ -322,37 +356,46 @@ export class BookingsPage {
     if (active && changed && child) this._load(true);
   }
 
+  focusTitle() {
+    this._way.heading.focus();
+  }
+
   _retry() {
     this._state = { ...this._state, failed: null, bookings: undefined };
     this._render();
     this._load(true);
+    // The button is gone while it asks.
+    this.focusTitle();
   }
 
-  // Reload from the top (keeping as many rows as are shown), or add a page.
+  // Reload from the top (keeping as many bookings as are shown), or add a page.
   async _load(reload) {
     const request = ++this._requests;
     const state = this._state;
-    const shown = reload ? Math.max(BOOKINGS_PAGE, state.bookings?.length ?? 0) : BOOKINGS_PAGE;
-    const message = bookingsMessage({
-      child: this._child,
-      limit: Math.min(shown, PAGE_MAX),
-      before: reload ? null : state.cursor,
-    });
+    const wanted = reload ? Math.max(BOOKINGS_PAGE, state.bookings?.length ?? 0) : BOOKINGS_PAGE;
+    const loaded = [];
+    let cursor = reload ? null : state.cursor;
+    let more = true;
     try {
-      const page = await this._callWS(message);
-      // Only the newest answer counts.
-      if (request !== this._requests) return;
-      this._state = {
-        bookings: reload ? page.bookings : [...(state.bookings ?? []), ...page.bookings],
-        more: page.more,
-        cursor: page.cursor,
-        failed: null,
-      };
+      // More than the server gives at once: page by page.
+      while (more && loaded.length < wanted) {
+        const limit = Math.min(wanted - loaded.length, PAGE_MAX);
+        const page = await this._callWS(bookingsMessage({ child: this._child, limit, before: cursor }));
+        // Only the newest answer counts.
+        if (request !== this._requests) return;
+        loaded.push(...page.bookings);
+        ({ more, cursor } = page);
+        if (page.bookings.length < limit) break;
+      }
+      this._state = { bookings: reload ? loaded : [...(state.bookings ?? []), ...loaded], more, cursor, failed: null };
     } catch (error) {
       if (request !== this._requests) return;
       this._state = { ...this._state, failed: errorCode(error) ?? 'other' };
     }
+    const last = !reload && !this._state.more && holds(this._moreButton, focusedIn(this.el));
     this._render();
+    // The last Load more is gone: on to the first row it brought.
+    if (last) (this._rows.get(this._model.rows?.[countRows(state.bookings)]?.id) ?? this._way.heading).focus();
   }
 
   _render() {
@@ -366,7 +409,16 @@ export class BookingsPage {
     this._error.show(model.error ?? null);
     const ready = Boolean(model.rows);
     this._list.hidden = !ready;
-    this._list.replaceChildren(...(model.days ?? []).map((day) => this._day(day)));
+    // Built anew only when it changed; the focus goes to the same row.
+    const key = JSON.stringify(model.days ?? []);
+    if (key !== this._listKey) {
+      this._listKey = key;
+      const focused = focusedIn(this.el);
+      const at = [...this._rows].find(([, row]) => row === focused)?.[0];
+      this._rows.clear();
+      this._list.replaceChildren(...(model.days ?? []).map((day) => this._day(day)));
+      if (at !== undefined) (this._rows.get(at) ?? this._way.heading).focus();
+    }
     this._none.show(ready ? model.empty : null);
     this._moreButton.hidden = !model.more;
     this._moreButton.textContent = model.more ?? '';
@@ -376,7 +428,16 @@ export class BookingsPage {
     const el = element('div', 'day');
     const title = element('h2', 'day-title');
     title.textContent = day.title;
-    el.append(title, ...day.rows.map((row) => bookingRow(row, row.small)));
+    el.append(
+      title,
+      ...day.rows.map((row) => {
+        const line = bookingRow(row, row.small, person(row));
+        // Focusable by script, for the first new one after Load more.
+        line.tabIndex = -1;
+        this._rows.set(row.id, line);
+        return line;
+      }),
+    );
     return el;
   }
 }
