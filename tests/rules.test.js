@@ -141,7 +141,7 @@ describe('rules: what is shown', () => {
   it('speaks German', () => {
     const model = rulesModel(view({ rules: { ...RULES, tablet_limit: 90 } }), INITIAL_STATE, de, 'de');
     expect(model.worth.title).toBe('Was ein Nux wert ist');
-    expect(model.limit.shown).toBe('1 Std. 30 Min.');
+    expect(model.limit.shown).toBe('1 h 30 min');
     expect(model.uses.items.map((u) => u.state)).toEqual(['an', 'an']);
   });
 });
