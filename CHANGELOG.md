@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Finishing the setup with several waiting children loads Lares only once, so the page no longer waits for a second load. A child renamed while Lares loads again is no longer missed. Requires restart.
+
 ## [v0.1.0-beta.4] — 2027-01-02
 
 ![The tab Statistics of Lares: screen time of all children side by side for a week, and what each of them did with their Nuces](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/statistics.png)

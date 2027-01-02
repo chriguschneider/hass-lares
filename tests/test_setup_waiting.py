@@ -275,6 +275,109 @@ async def test_finish_with_all_children_reloads_once(
     assert reload.call_count == 1
 
 
+async def test_finish_reloads_only_after_every_child_started(
+    hass: HomeAssistant, make_entry, users: Users, connect
+) -> None:
+    """The reload must not start inside the first change (#165).
+
+    When nothing in unload and setup has to wait, a reload that starts there
+    runs to its end before the command has started the next child; the new
+    setup then reloads once more for it. That only happened under load, so
+    this looks at what the reload sees when it starts.
+    """
+    entry = await make_entry(
+        [_child("mia", "Mia", waiting=True), _child("sam", "Sam", waiting=True)],
+        {CONF_SETUP_DONE: False},
+    )
+    client = await connect(users.robin)
+    real_reload = hass.config_entries.async_reload
+    waiting_at_reload: list[list[str]] = []
+
+    async def _reload(entry_id: str) -> bool:
+        waiting_at_reload.append(
+            sorted(
+                child_id
+                for child_id, sub in entry.subentries.items()
+                if sub.data.get(CONF_WAITING)
+            )
+        )
+        return await real_reload(entry_id)
+
+    with patch.object(hass.config_entries, "async_reload", side_effect=_reload):
+        answer = await _send(client, type="lares/setup/finish")
+        await hass.async_block_till_done()
+    assert sorted(answer["result"]["children"]) == ["mia", "sam"]
+    assert waiting_at_reload == [[]]
+    assert set(entry.runtime_data.family.children) == {"mia", "sam"}
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        # While the new setup loads the store: no listener is registered yet,
+        # the setup takes it as soon as its listener is (#165).
+        "while_loading",
+        # After the platforms: the new setup's listener hears of it.
+        "after_setup",
+    ],
+)
+async def test_a_change_during_the_reload_is_taken(
+    hass: HomeAssistant, make_entry, users: Users, connect, when: str
+) -> None:
+    """A rename during the reload of finishing reloads once more, and is kept."""
+    entry = await make_entry(
+        [_child("mia", "Mia", waiting=True), _child("sam", "Sam", waiting=True)],
+        {CONF_SETUP_DONE: False},
+    )
+    client = await connect(users.robin)
+    renamed = False
+
+    def _rename() -> None:
+        nonlocal renamed
+        if renamed:
+            return
+        renamed = True
+        hass.config_entries.async_update_subentry(
+            entry, entry.subentries["sam"], title="Samuel"
+        )
+
+    from custom_components.lares.store import LaresStore
+
+    real_load = LaresStore.async_load
+    real_forward = hass.config_entries.async_forward_entry_setups
+
+    async def _load(self) -> None:
+        await real_load(self)
+        if when == "while_loading" and self is not store:
+            _rename()
+
+    async def _forward(entry_, platforms) -> None:
+        await real_forward(entry_, platforms)
+        if when == "after_setup" and entry_.runtime_data is not store:
+            _rename()
+
+    store = entry.runtime_data
+    with (
+        patch.object(LaresStore, "async_load", _load),
+        patch.object(hass.config_entries, "async_forward_entry_setups", _forward),
+        patch.object(
+            hass.config_entries, "async_reload", wraps=hass.config_entries.async_reload
+        ) as reload,
+    ):
+        answer = await _send(client, type="lares/setup/finish")
+        await hass.async_block_till_done()
+    assert renamed
+    assert sorted(answer["result"]["children"]) == ["mia", "sam"]
+    # Once for finishing, once for the new name.
+    assert reload.call_count == 2
+    assert entry.runtime_data.family.children["sam"].name == "Samuel"
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, "sam"), entry.entry_id
+    )
+    assert device is not None
+    assert device.name == "Samuel"
+
+
 async def test_finish_without_any_child_only_marks_the_setup_done(
     hass: HomeAssistant, make_entry, users: Users, connect
 ) -> None:
