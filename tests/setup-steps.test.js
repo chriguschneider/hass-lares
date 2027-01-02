@@ -525,11 +525,24 @@ describe('the first time and the steps in the page', () => {
     expect(commands(sent)).toEqual([]);
     expect(led.at(-1)).toEqual({ path: '/lares/setup/start/2' });
     flip(steps, 'Tablet A for Alex');
-    // Switched on for Alex: Sam is not offered it any more.
+    // Switched on for Alex: the row stays at Sam, off and disabled, and says
+    // who has it (the list does not jump under the finger).
     expect(labels(steps)).toEqual([
       ['Tablet A for Alex', 'true'],
+      ['Tablet A for Sam', 'false'],
       ['Tablet B for Sam', 'true'],
     ]);
+    expect(switchOf(steps, 'Tablet A for Sam').getAttribute('aria-disabled')).toBe('true');
+    expect(words(steps._body)).toContain('with Alex');
+    // Pressing it does nothing.
+    flip(steps, 'Tablet A for Sam');
+    expect(switchOf(steps, 'Tablet A for Sam').getAttribute('aria-checked')).toBe('false');
+    expect(switchOf(steps, 'Tablet A for Alex').getAttribute('aria-checked')).toBe('true');
+    // Switched off again: every row is usable again.
+    flip(steps, 'Tablet A for Alex');
+    expect(switchOf(steps, 'Tablet A for Sam').getAttribute('aria-disabled')).toBe('false');
+    expect(words(steps._body)).not.toContain('with Alex');
+    flip(steps, 'Tablet A for Alex');
     steps._main.click();
     await settle();
     // Only Alex changed: Sam is not sent.
@@ -547,15 +560,13 @@ describe('the first time and the steps in the page', () => {
     const { sent, steps } = await mount({ path: '/setup/start/3', data, tablets, view: VIEW({ done: false, step: 3, waiting: 2 }) });
     flip(steps, 'Tablet B for Alex');
     flip(steps, 'Tablet A for Sam');
-    const seen = labels(steps).map(([label]) => label);
-    for (const name of ['Tablet A', 'Tablet B', 'Tablet C']) {
-      expect(seen.filter((label) => label.startsWith(`${name} `)), name).toHaveLength(1);
-    }
-    expect(labels(steps)).toEqual([
-      ['Tablet B for Alex', 'true'],
-      ['Tablet C for Alex', 'true'],
-      ['Tablet A for Sam', 'true'],
-    ]);
+    // Every device is switched on at one child only; a row that was shown
+    // stays at the other, off.
+    const on = labels(steps).filter(([, checked]) => checked === 'true').map(([label]) => label);
+    expect(on).toEqual(['Tablet B for Alex', 'Tablet C for Alex', 'Tablet A for Sam']);
+    expect(switchOf(steps, 'Tablet B for Sam').getAttribute('aria-disabled')).toBe('true');
+    // Alex has two devices: the first is the main one, below its name.
+    expect(words(steps._body)).toContain('main device');
     steps._main.click();
     await settle();
     expect(sent.filter((m) => m.type === 'lares/setup/child/save')).toEqual([
@@ -599,10 +610,23 @@ describe('the first time and the steps in the page', () => {
     const sw = switchOf(steps, 'Tablet A für Alex');
     sw.focus();
     sw.click();
-    // Sam lost Tablet A, so the rows were built anew.
-    expect(labels(steps).map(([label]) => label)).toEqual(['Tablet A für Alex', 'Tablet B für Alex', 'Tablet B für Sam']);
+    // Sam's row of Tablet A stays (off, "bei Alex"), the rows are the same.
+    expect(labels(steps).map(([label]) => label)).toEqual(['Tablet A für Alex', 'Tablet B für Alex', 'Tablet A für Sam', 'Tablet B für Sam']);
+    expect(words(steps._body)).toContain('bei Alex');
     expect(globalThis.document.activeElement).toBe(switchOf(steps, 'Tablet A für Alex'));
-    expect(switchOf(steps, 'Tablet A für Alex')).not.toBe(sw);
+  });
+
+  it('step 3 shows the list without devices of others when it is opened anew, and "no device" for a child with no row', async () => {
+    const data = DATA([
+      { id: 'c-alex', name: 'Alex', waiting: true, nuces_per_day: 6, tablets: ['t1', 't2'], color: 0 },
+      { id: 'c-sam', name: 'Sam', waiting: true, nuces_per_day: 6, tablets: [], color: 1 },
+    ]);
+    const { steps } = await mount({ path: '/setup/start/3', data, view: VIEW({ done: false, step: 3, waiting: 2 }) });
+    expect(labels(steps).map(([label]) => label)).toEqual(['Tablet A for Alex', 'Tablet B for Alex']);
+    expect(words(steps._body)).toContain('no device');
+    expect(words(steps._body)).toContain('main device');
+    const none = [...shown(steps._body)].find((c) => c.className === 'small device-none');
+    expect(none.textContent).toBe('no device');
   });
 
   it('step 3 without Family Link says Lares works without it, and without tablets that none was found', async () => {
@@ -962,6 +986,19 @@ describe('adding a child: the page', () => {
     expect(add._choice.children.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
   });
 
+  it('step 1: with nothing chosen the arrow keys start from the focused entry', async () => {
+    const { add } = await mount();
+    const press = (key) => add._choice.listeners.keydown[0]({ key, preventDefault() {} });
+    add._choice.children[1].focus();
+    press('ArrowDown');
+    expect(add._choice.children.findIndex((r) => r.getAttribute('aria-checked') === 'true')).toBe(2);
+    add._pick = null;
+    add._render();
+    add._choice.children[1].focus();
+    press('ArrowUp');
+    expect(add._choice.children.findIndex((r) => r.getAttribute('aria-checked') === 'true')).toBe(0);
+  });
+
   it('step 1 shows the link to Home Assistant to administrators only', async () => {
     const { add } = await mount({ admin: false });
     expect(add._more.hidden).toBe(true);
@@ -1098,6 +1135,8 @@ describe('adding a child: the page', () => {
     expect(add._statusLine.textContent).toBe('6 Nuces are there, the next ones come at midnight.');
     expect(texts(add._setRows)).toEqual(['User', 'Mia', 'Change', 'Devices', 'no device', 'Change', 'Rules', '7 Nuces a day', 'Change']);
     expect(add._setRows.children[0].children.at(-1).children[0].getAttribute('aria-label')).toBe('Change: User');
+    // The same round symbols as the end of Step by step.
+    expect(add._setRows.children.map((r) => r.children[0].className)).toEqual(['round', 'round', 'round']);
     byText(add.root, 'Go to Today').click();
     expect(led.at(-1)).toEqual({ tab: 'today' });
   });

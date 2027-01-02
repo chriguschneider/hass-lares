@@ -130,6 +130,7 @@ export class StepsPage {
     this._rowErrors = new Map(); // user id or child id -> text
     this._tablets = undefined;
     this._chosen = new Map(); // child id -> tablet ids, the main one first
+    this._shownRows = new Set(); // "child\ndevice" rows shown in this visit of step 3
     this._rules = null;
     this._finished = null;
     this._requests = 0;
@@ -228,6 +229,7 @@ export class StepsPage {
       this._tablets = undefined;
       this._selected = new Map();
       this._chosen = new Map();
+      this._shownRows = new Set();
       this._rowErrors = new Map();
       this._rules = null;
       this._requests += 1;
@@ -244,6 +246,7 @@ export class StepsPage {
     this._rowErrors = new Map();
     this._answerStatus = null;
     if (step === 2 && this._users === undefined) this._loadUsers();
+    if (step === 3) this._shownRows = new Set();
     if (step === 3 && this._tablets === undefined) this._loadTablets();
     if (step !== 2) this._users = undefined;
     if (step !== 3) this._tablets = undefined;
@@ -555,15 +558,25 @@ export class StepsPage {
     this._note.textContent = note;
     const list = available && (tablets.length > 0 || anyStored) ? children : [];
 
-    // A device another child has switched on here is not offered twice.
-    const takenBy = (childId) => new Set([...this._chosen].filter(([id]) => id !== childId).flatMap(([, ids]) => ids));
+    // Who has a device switched on here.
+    const ownerOf = (deviceId, except) => children.find((other) => other.id !== except && (this._chosen.get(other.id) ?? []).includes(deviceId));
     const groups = list.map((child) => {
-      const taken = takenBy(child.id);
-      const offered = offeredTablets(tablets, child.id).filter((tablet) => !taken.has(tablet.id));
+      const offered = offeredTablets(tablets, child.id);
       // A lost device stays a row while it is stored, so it can be switched on again.
-      return { child, rows: deviceRows(offered, [...tabletsOf(child), ...this._chosen.get(child.id)], t.notFound, loaded) };
+      const all = deviceRows(offered, [...tabletsOf(child), ...this._chosen.get(child.id)], t.notFound, loaded);
+      // A device somebody else has is not offered, unless its row was shown
+      // here already in this visit: then it stays, off and disabled, so the
+      // list does not jump under the finger.
+      const rows = [];
+      for (const row of all) {
+        const key = `${child.id}\n${row.id}`;
+        if (ownerOf(row.id, child.id) && !this._shownRows.has(key)) continue;
+        this._shownRows.add(key);
+        rows.push(row);
+      }
+      return { child, rows };
     });
-    const key = JSON.stringify([groups.map((g) => [g.child.id, g.child.name, g.child.color, g.rows]), [...this._rowErrors], t.deviceFor]);
+    const key = JSON.stringify([groups.map((g) => [g.child.id, g.child.name, g.child.color, g.rows]), [...this._rowErrors], t.deviceFor, t.deviceWith, t.noDevice]);
     if (key !== this._bodyKey) {
       this._bodyKey = key;
       // Built anew only when the rows differ; the focus goes to the same switch.
@@ -580,20 +593,34 @@ export class StepsPage {
         });
         if (error) head.el.className = 'row setting problem';
         rows.push(head.el);
+        if (!devices.length) {
+          const none = element('p', 'small device-none');
+          none.textContent = t.noDevice;
+          rows.push(none);
+        }
         for (const device of devices) {
           const control = switchControl({
             label: fill(t.deviceFor, { device: device.name, name: child.name }),
             checked: false,
             onChange: (on) => this._switchDevice(child.id, device.id, control, on),
           });
-          this._deviceSwitches.set(`${child.id}\n${device.id}`, { child: child.id, device: device.id, control });
-          rows.push(settingRow({ lead: roundSymbol('tablet'), name: device.name, control: control.el }).el);
+          const line = settingRow({ lead: roundSymbol('tablet'), name: device.name, small: '', control: control.el });
+          line.el.className = 'row setting device';
+          this._deviceSwitches.set(`${child.id}\n${device.id}`, { child: child.id, device: device.id, control, line, name: device.name });
+          rows.push(line.el);
         }
       }
       this._body.replaceChildren(...rows);
       if (before) this._deviceSwitches.get(`${before.child}\n${before.device}`)?.control.el.focus?.();
     }
-    for (const entry of this._deviceSwitches.values()) entry.control.set((this._chosen.get(entry.child) ?? []).includes(entry.device));
+    for (const entry of this._deviceSwitches.values()) {
+      const chosen = this._chosen.get(entry.child) ?? [];
+      const on = chosen.includes(entry.device);
+      const owner = on ? undefined : ownerOf(entry.device, entry.child);
+      entry.control.set(on);
+      setOff(entry.control.el, Boolean(owner));
+      entry.line.update(entry.name, owner ? fill(t.deviceWith, { name: owner.name }) : chosen.length > 1 && chosen[0] === entry.device ? t.mainDevice : '');
+    }
     this._mainOff = false;
     this._button(s.next, s.working);
     const stepError = this._rowErrors.get('step');
@@ -601,7 +628,9 @@ export class StepsPage {
   }
 
   _switchDevice(childId, deviceId, control, on) {
-    if (this._busy) {
+    // Busy, or the device is with another child: the switch goes back.
+    const owner = on && (this._ctx.data.children ?? []).some((other) => other.id !== childId && (this._chosen.get(other.id) ?? []).includes(deviceId));
+    if (this._busy || owner) {
       control.set(!on);
       return;
     }
@@ -1070,7 +1099,12 @@ export class AddChildPage {
   _keys(event) {
     const order = [...(this._radios?.keys() ?? [])];
     if (!order.length) return;
-    const at = order.indexOf(this._pick);
+    // With nothing chosen the move starts from the entry that has the focus.
+    let at = order.indexOf(this._pick);
+    if (at < 0) {
+      const focused = focusedIn(this.root);
+      at = order.findIndex((key) => this._radios.get(key) === focused);
+    }
     const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     let next;
     if (move) next = order[(at < 0 ? (move > 0 ? 0 : order.length - 1) : (at + move + order.length) % order.length)];
@@ -1262,16 +1296,16 @@ export class AddChildPage {
       .map((id) => (this._tablets ?? []).find((item) => item.id === id)?.name ?? (loaded ? t.notFound : ''))
       .filter(Boolean);
     const rows = [
-      { name: t.userRow, value: child.user_id ? (user?.name ?? '') : s.addNoUser },
-      { name: s.addNames[1], value: tabletsOf(child).length ? devices.join(', ') : s.noDevices },
-      { name: s.addNames[2], value: fill(s.addPerDay, { nuces: nucesText(child.nuces_per_day ?? 0, ctx.texts) }) },
+      { name: t.userRow, symbol: 'account', value: child.user_id ? (user?.name ?? '') : s.addNoUser },
+      { name: s.addNames[1], symbol: 'tablet', value: tabletsOf(child).length ? devices.join(', ') : s.noDevices },
+      { name: s.addNames[2], symbol: 'hazelnut', value: fill(s.addPerDay, { nuces: nucesText(child.nuces_per_day ?? 0, ctx.texts) }) },
     ];
     this._setRows.replaceChildren(
       ...rows.map((item) => {
         const change = button('button', () => this._navigate?.({ path: `${ctx.base}/child/${child.id}` }));
         change.textContent = s.change;
         change.setAttribute('aria-label', fill(s.changeLabel, { what: item.name }));
-        return settingRow({ name: item.name, small: item.value, control: change }).el;
+        return settingRow({ lead: roundSymbol(item.symbol), name: item.name, small: item.value, control: change }).el;
       }),
     );
     this._today.textContent = s.goToday;

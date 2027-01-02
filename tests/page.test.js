@@ -2334,6 +2334,11 @@ describe('today: the view in a page', () => {
     expect(words(money)).toBe('Paying');
   });
 
+  it('indents the devices of a child by 20 px at most, and keeps "Step 3 of 4" beside the title (#155)', () => {
+    expect(STYLE).toMatch(/\.guide \.row\.device,[^{]*{[^}]*margin-inline-start:\s*min\(20px,/);
+    expect(STYLE).toMatch(/\.way-back > \.small\s*{\s*flex:\s*none;\s*white-space:\s*nowrap;/);
+  });
+
   it('reserves no room for the busy words (#62)', () => {
     // Seen in a browser: 29 to 38 px of air between the lock and its word,
     // and Lock 176 px wide. The hidden words take no room at all.
