@@ -434,7 +434,7 @@ describe('style', () => {
     expect(tab).not.toMatch(/word-break:\s*break-all/);
     expect(STYLE).not.toMatch(/text-transform:\s*uppercase/);
     expect(DESIGN).toMatch(/\.tabs :is\(button, a\) \{[^}]*white-space: nowrap/);
-    // On a narrow screen the four tabs share the width equally: 80 px each
+    // On a narrow screen the three tabs share the width equally: 106 px each
     // at 320 px, 12 px type, about 7 px a letter at most.
     expect(DESIGN).toMatch(/\.narrow \.tabs :is\(button, a\) \{ flex: 1; min-width: 0;[^}]*font-size: 12px/);
     for (const texts of Object.values(TEXTS)) {

@@ -105,9 +105,6 @@ export const STYLE = `
   flex-direction: column;
   container: child / inline-size;
 }
-.kid {
-  gap: 4px;
-}
 /* The note of Lock, or in its place the answer to Stop, Lock and Unlock or
    an error after − and +, takes its room from the free part of the box,
    right above the line of facts, so that stays level with those of the boxes
@@ -246,11 +243,6 @@ h2 .quip {
   width: 24px;
   height: 24px;
 }
-.left {
-  display: grid;
-  gap: var(--s1);
-  margin-bottom: var(--s2);
-}
 .line {
   display: flex;
   align-items: center;
@@ -265,10 +257,6 @@ h2 .quip {
   flex: none;
   align-items: center;
   color: inherit;
-}
-.lines {
-  display: grid;
-  gap: 2px;
 }
 /* In the card, below the balance: the slider with its number, its note, a
    button per use or the question about pocket money, and their answer. The
@@ -564,9 +552,8 @@ h2 .quip {
   display: block;
 }
 
-/* Setup: the areas at the left, Family Link at the right; one below the
-   other on a narrow screen. The second line of an area sits under its
-   name, and a row that leads on is a button over its whole width. */
+/* Setup: two columns of boxes, one below the other on a narrow screen. The
+   second line of an area sits under its name, and a row that leads on is a button over its whole width. */
 .setup .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

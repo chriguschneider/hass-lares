@@ -17,7 +17,7 @@ import {
   switchControl,
   wayBack,
 } from './blocks.js';
-import { CHILD_COLORS, childColor, errorCode, errorText, letterOf } from './page-today.js';
+import { childColor, errorCode, errorText, letterOf } from './page-today.js';
 import { behind, showQuip } from './quips.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
@@ -32,9 +32,6 @@ export function usersMessage() {
 export function parentsMessage(parents) {
   return { type: 'lares/setup/parents', parents };
 }
-
-/** Adults take the last colour; the colours of children come first. */
-export const ADULT_COLOR = CHILD_COLORS[CHILD_COLORS.length - 1];
 
 /** Parents start at the fourth colour, so that they rarely share one with a child. */
 export function parentColor(position) {

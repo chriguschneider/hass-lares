@@ -46,7 +46,6 @@ from .actions import (
     whole_nuces,
 )
 from .const import (
-    CONF_NUCES_PER_DAY,
     DOMAIN,
     MAX_MINUTES,
     MIN_NUX_MINUTES,
@@ -446,7 +445,6 @@ def _whole(low: int, high: int | None = None) -> vol.All:
         vol.Optional("pocket_money"): bool,
         # None is no limit.
         vol.Optional("tablet_limit"): vol.Any(None, _whole(1, MAX_MINUTES)),
-        vol.Optional("nuces_per_day"): {str: _whole(0)},
     }
 )
 @websocket_api.async_response
@@ -455,10 +453,10 @@ async def ws_rules(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Change the rules and the Nuces per day, for parents only (ADR-0004).
+    """Change the rules for everybody, for parents only (ADR-0004).
 
     Balances and bookings stay as they are; a new value applies to later
-    bookings, new Nuces per day from the next midnight (ADR-0003).
+    bookings (ADR-0003). Nuces per day belong to a child: setup/child/save.
     """
     store = _loaded_store(hass)
     # Before anything else; without a loaded entry nobody is a parent.
@@ -466,10 +464,6 @@ async def ws_rules(
         connection.send_error(
             msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only a parent can do this"
         )
-        return
-    nuces_per_day: dict[str, int] = msg.get("nuces_per_day", {})
-    if any(child_id not in store.family.children for child_id in nuces_per_day):
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such child")
         return
     entry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
     rules = store.rules
@@ -484,12 +478,6 @@ async def ws_rules(
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, **changed.to_options()}
         )
-    for child_id, nuces in nuces_per_day.items():
-        subentry = entry.subentries[child_id]
-        if subentry.data.get(CONF_NUCES_PER_DAY) != nuces:
-            hass.config_entries.async_update_subentry(
-                entry, subentry, data={**subentry.data, CONF_NUCES_PER_DAY: nuces}
-            )
     # At once, not only when the update listener runs: the next booking of
     # this parent must already see the new value.
     store.async_set_rules(Family.from_entry(entry), Rules.from_entry(entry))

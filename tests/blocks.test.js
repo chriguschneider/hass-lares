@@ -27,9 +27,7 @@ const NEW_SYMBOLS = [
   'timer-sand',
   'account-group',
   'account',
-  'check-circle',
   'exclamation-thick',
-  'help',
 ];
 
 beforeEach(() => {
