@@ -7,6 +7,10 @@ import { symbol } from './symbols.js';
 // a quick answer does not flash.
 export const LOADING_DELAY = 1000;
 
+// A stepper sends its value this long after the last press, so five presses
+// on + are one command.
+export const STEPPER_DELAY = 500;
+
 export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;

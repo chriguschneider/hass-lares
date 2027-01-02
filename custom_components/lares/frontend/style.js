@@ -560,6 +560,18 @@ h3.sub {
   gap: var(--s2);
 }
 
+/* Setup, a child: the form of name and colour, and the ten colours. */
+.form { display: grid; gap: 16px; max-width: 640px; }
+.colors { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.colors button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.colors button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--primary-text-color); }
+.colors i { width: 30px; height: 30px; border-radius: 50%; }
+.child .end {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
 /* Rules: two columns on a wide screen, one on a narrow one; fields below
    each other, the Save button and its answer below all. */
 .rules .columns {
