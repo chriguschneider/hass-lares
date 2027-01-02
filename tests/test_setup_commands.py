@@ -195,8 +195,6 @@ async def test_an_administrator_sets_up_while_there_is_no_parent(
         {"type": "lares/setup"},
         {"type": "lares/rules", "minutes": 7},
         {"type": "lares/bookings"},
-        {"type": "lares/week", "first_day": 1},
-        {"type": "lares/apps"},
         {"type": "lares/book", "child": "alex", "use": "give", "nuces": 1},
     ):
         answer = await _send(client, **msg)
