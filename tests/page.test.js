@@ -426,6 +426,8 @@ describe('style', () => {
     expect(STYLE).not.toMatch(/\b(100dvh|100vh)\b/);
     expect(STYLE).not.toMatch(/safe-area-inset/);
     expect(STYLE).not.toMatch(/height:\s*100%/);
+    // The rows of the family are 100% wide: what is indented gives that back.
+    expect(STYLE).toMatch(/\.guide \.rows > \.row\.device\s*{\s*width:\s*calc\(100% - min\(20px, 4vw\)\);/);
     expect(STYLE).not.toMatch(/\[hidden\]/);
     expect(STYLE.replace(THUMBS, '')).not.toMatch(/range|slider-thumb|slider-runnable-track/);
     // design.js hides only a direct child symbol of a busy button; the one rule

@@ -598,8 +598,10 @@ export class ChildPage {
       row.control.set(stored.includes(row.id));
       row.line.update(row.name, several && stored[0] === row.id ? t.mainDevice : '');
     }
-    this._mainNote.textContent = several ? t.mainDeviceNote : '';
-    this._mainNote.hidden = !several;
+    // A box with nothing but its title would look broken.
+    const none = !rows.length && s.tablets !== undefined;
+    this._mainNote.textContent = several ? t.mainDeviceNote : none ? t.noFreeDevice : '';
+    this._mainNote.hidden = !several && !none;
   }
 
   // What a select shows: the choice not sent yet, else what the server has.
