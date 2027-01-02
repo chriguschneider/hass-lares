@@ -140,6 +140,70 @@ export const STYLE = `
   width: 18px;
   height: 18px;
 }
+/* The last seven days below the bedtime: one button over the whole width, the
+   bars share what the word and the value leave. */
+.week-chart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.week-graph {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.week-graph .day {
+  display: grid;
+  grid-template-rows: 34px auto;
+  min-width: 0;
+  color: color-mix(in srgb, var(--secondary-text-color) 60%, transparent);
+  font-size: 11px;
+  text-align: center;
+}
+.week-graph .day.today {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.week-graph .column {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.week-graph .column > i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: currentColor;
+}
+.week-graph .column > i.unknown-area {
+  background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px);
+}
+.week-side {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--secondary-text-color);
+}
+.week-side .week-value {
+  color: var(--primary-text-color);
+}
 /* A row per device: its name, its time or the lock, and the round buttons
    for it, a divider between rows. The line wraps before anything is wider
    than the box; the note of Lock and the answers stand below their row. */

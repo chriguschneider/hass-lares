@@ -378,7 +378,7 @@ export class LaresPage extends Base {
     // Without a parent the other tabs have nothing to show and ask nothing.
     if (!setupOnly) {
       const prefix = this._route?.prefix;
-      this._today.update(this._view, texts, locale, { since, prefix });
+      this._today.update(this._view, texts, locale, { since, prefix, active: tab === 'today' });
       this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, prefix);
     }
     this._setup.root.hidden = tab !== 'setup';
