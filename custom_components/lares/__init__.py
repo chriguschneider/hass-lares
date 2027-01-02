@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from homeassistant.const import Platform
@@ -58,7 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
 
     # A child added, renamed or removed reloads the entry (update listener);
     # anything else of the family is taken in place, so the store always
-    # works with the family as it is now.
+    # works with the family as it is now. The key is read with the family, so
+    # both describe the same moment (#165).
+    setup = _setup_key(entry)
     store = LaresStore(hass, Family.from_entry(entry), Rules.from_entry(entry))
     await store.async_load()
     entry.async_on_unload(store.async_unload)
@@ -70,9 +73,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     entry.async_on_unload(usage.async_unload)
     store.usage = usage
 
-    setup = _setup_key(entry)
     # Several changes at once (finishing the setup) start one listener task
-    # each; only the first may reload.
+    # each; only the first may reload. A change that arrives after the setup
+    # has read the entry reaches the new listener and reloads again.
     reloading = False
 
     async def _async_update_listener(
@@ -90,9 +93,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
         if reloading:
             return
         reloading = True
+        # Listener tasks start eagerly, and when nothing in unload and setup
+        # has to wait, the whole reload runs inside the first change, before
+        # the caller made the others: the new setup would read a family that
+        # is not complete and reload for the next change (#165). One yield
+        # lets the caller finish its changes first.
+        await asyncio.sleep(0)
         await hass.config_entries.async_reload(entry.entry_id)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    # A change while the store and the app times loaded had no listener to
+    # hear it: take it now. Changes nothing when the entry is as it was read.
+    # Not a task of the entry, like the update listeners: unloading waits for
+    # those, and this one may be the reload itself.
+    hass.async_create_task(
+        _async_update_listener(hass, entry), f"lares catch-up {entry.entry_id}"
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Before the announcement, which makes the first sync (#94). Only while the
     # page is ours: otherwise nothing is hidden, and what is hidden stays.
