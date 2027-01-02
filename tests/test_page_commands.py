@@ -420,27 +420,30 @@ def _listeners(hass: HomeAssistant) -> int:
 async def test_unsubscribe_leaves_no_listener(
     hass: HomeAssistant, entry, users: Users, connect
 ) -> None:
+    # Relative: Lares itself listens too (the sidebar entry, #94).
+    before = _listeners(hass)
     client = await connect(users.robin)
     sub = await _subscribe(client)
     await _event(client, sub)
-    assert _listeners(hass) == 1
+    assert _listeners(hass) == before + 1
 
     answer = await _send(client, type="unsubscribe_events", subscription=sub)
     assert answer["success"]
-    assert _listeners(hass) == 0
+    assert _listeners(hass) == before
 
 
 async def test_closing_the_connection_leaves_no_listener(
     hass: HomeAssistant, entry, users: Users, connect
 ) -> None:
+    before = _listeners(hass)
     client = await connect(users.robin)
     sub = await _subscribe(client)
     await _event(client, sub)
-    assert _listeners(hass) == 1
+    assert _listeners(hass) == before + 1
 
     await client.close()
     await hass.async_block_till_done()
-    assert _listeners(hass) == 0
+    assert _listeners(hass) == before
 
 
 # -- lares/bookings and lares/week --------------------------------------------
