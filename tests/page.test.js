@@ -1297,7 +1297,7 @@ describe('today: the view in a page', () => {
     vi.useFakeTimers();
     const today = mount(parentView([locked(false), mia()]));
     const card = cardOf(today, 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts']);
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart']);
     expect(saidOf(today, 'Alex').children.map((el) => el.className)).toEqual(['answer']);
     expect(rowsOf(today, 'Alex')[0].children.map((el) => el.className)).toEqual(['line dev-line', 'small lock-note', 'answer']);
     expect(lockNote(today, 'Alex').hidden).toBe(false);
@@ -1449,6 +1449,115 @@ describe('today: the view in a page', () => {
     }
   });
 
+  // The chart of the last seven days (#129). 2027-01-01 is a Friday.
+  const WEEK = {
+    days: ['2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'],
+    children: [{ child: 'alex', minutes: [30, null, 120, 60, 0, 45, 70] }],
+  };
+  const chartOf = (today, name) =>
+    cardOf(today, name).children.find((el) => el.className === 'week-chart');
+  const openAt = (view, { texts: tx = en, lang = 'en', now = () => 0, memory = {} } = {}) => {
+    const today = new TodayView(new FakeElement('section'), send, {
+      memory,
+      navigate: (action) => led.push(action),
+      icon: '/icon.svg',
+      now,
+    });
+    today.update(view, tx, lang, { active: true });
+    return today;
+  };
+
+  it('draws seven bars with the scale of the highest day, today bold, a missing day hatched', async () => {
+    const today = openAt(parentView([alex(), mia()]));
+    // While loading: no chart, and the screen time fact stays as it was.
+    expect(calls).toEqual([{ type: 'lares/screen_week' }]);
+    expect(chartOf(today, 'Alex').hidden).toBe(true);
+    const facts = cardOf(today, 'Alex').children.find((el) => el.className === 'facts');
+    expect(facts.children.map((el) => el.hidden)).toEqual([false, false]);
+    answers[0].resolve(WEEK);
+    await settle();
+    const chart = chartOf(today, 'Alex');
+    expect(chart.hidden).toBe(false);
+    // The fact goes, bedtime stays on its own line.
+    expect(facts.children.map((el) => el.hidden)).toEqual([false, true]);
+    const days = chart.children[0].children;
+    expect(days.length).toBe(7);
+    expect(days.map((d) => d.children[1].textContent)).toEqual(['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr']);
+    expect(days.map((d) => d.children[0].children[0].style.height)).toEqual(['25%', '100%', '100%', '50%', '0%', '38%', '58%']);
+    expect(days.map((d) => d.className)).toEqual(Array(6).fill('day').concat('day today'));
+    expect(days[1].children[0].children[0].className).toBe('unknown-area');
+    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 1 h 5 min today. Open Activity');
+    // Beside the bars: the word, the value (the view, not the command) and the arrow.
+    const [word, value] = chart.children[1].children;
+    expect([word.textContent, value.textContent]).toEqual(['today', '1 h 5 min']);
+    // Mia has no device: no chart.
+    expect(chartOf(today, 'Mia').hidden).toBe(true);
+  });
+
+  it('keeps a scale of at least 60 minutes for little use, and takes the value from the command without one from the view', async () => {
+    const today = openAt(parentView([alex({ tablet: { ...TABLET, screen_time_today: null } })]));
+    answers[0].resolve({ ...WEEK, children: [{ child: 'alex', minutes: [6, 12, null, 30, 0, 3, 15] }] });
+    await settle();
+    const chart = chartOf(today, 'Alex');
+    expect(chart.children[0].children.map((d) => d.children[0].children[0].style.height)).toEqual(['10%', '20%', '100%', '50%', '0%', '5%', '25%']);
+    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 15 min today. Open Activity');
+  });
+
+  it('says the label in German too', async () => {
+    const de = TEXTS.de;
+    const today = openAt(parentView([alex()]), { texts: de, lang: 'de' });
+    answers[0].resolve(WEEK);
+    await settle();
+    const chart = chartOf(today, 'Alex');
+    expect(chart.getAttribute('aria-label')).toBe('Bildschirmzeit von Alex: 1 h 5 min heute. Aktivität öffnen');
+    expect(chart.children[1].children[0].textContent).toBe('heute');
+    expect(chart.children[0].children.map((d) => d.children[1].textContent)).toEqual(['Sa', 'So', 'Mo', 'Di', 'Mi', 'Do', 'Fr']);
+    expect(chart.children[0].getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('asks only while Today is shown and not more often than every 5 minutes, and an error leaves the fact', async () => {
+    let at = 0;
+    const view = parentView([alex()]);
+    const container = new FakeElement('section');
+    const today = new TodayView(container, send, { memory: {}, navigate: () => {}, icon: '/icon.svg', now: () => at });
+    // Another tab: nothing is asked.
+    today.update(view, en, 'en', { active: false });
+    expect(calls).toEqual([]);
+    // It opens: asked, and the error leaves no chart and the old fact.
+    today.update(view, en, 'en', { active: true });
+    expect(calls.length).toBe(1);
+    answers[0].reject(new Error('no'));
+    await settle();
+    expect(chartOf(today, 'Alex').hidden).toBe(true);
+    const facts = cardOf(today, 'Alex').children.find((el) => el.className === 'facts');
+    expect(facts.children.map((el) => el.hidden)).toEqual([false, false]);
+    // A new view within 5 minutes: not asked again.
+    at = 4 * 60 * 1000;
+    today.update({ ...view }, en, 'en', { active: true });
+    expect(calls.length).toBe(1);
+    // The same view again: not asked either, even when late.
+    at = 6 * 60 * 1000;
+    today.update(today._view, en, 'en', { active: true });
+    expect(calls.length).toBe(1);
+    // A new view after 5 minutes: asked.
+    today.update({ ...view }, en, 'en', { active: true });
+    expect(calls.length).toBe(2);
+    // Not while the answer is on its way.
+    at = 20 * 60 * 1000;
+    today.update({ ...view }, en, 'en', { active: true });
+    expect(calls.length).toBe(2);
+  });
+
+  it('opens Activity with the child chosen when the chart is pressed', async () => {
+    const memory = {};
+    const today = openAt(parentView([alex(), mia()]), { memory });
+    answers[0].resolve(WEEK);
+    await settle();
+    chartOf(today, 'Alex').click();
+    expect(led).toEqual([{ tab: 'activity' }]);
+    expect(memory.activity).toEqual({ filter: 'alex' });
+  });
+
   it('says every row of the card with a symbol, a short text and the words for those who listen, in both languages', () => {
     const evening = new Date(2027, 0, 1, 17, 30).toISOString();
     const values = { time_left: 20, length: 30, ends_at: evening, bedtime: new Date(2027, 0, 1, 20, 30).toISOString(), screen_time_today: 70 };
@@ -1484,7 +1593,7 @@ describe('today: the view in a page', () => {
         SYMBOLS['lock-open-variant'],
       ]);
       // Facts: bedtime, then screen time, with the value as it is.
-      const facts = card.children.at(-1);
+      const facts = card.children.find((el) => el.className === 'facts');
       expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['20:30', '1 h 10 min']);
       expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual([tx.today.bedtime, tx.today.screenTime]);
       // Pocket money: the currency is in the label, not on the button.
@@ -1508,7 +1617,7 @@ describe('today: the view in a page', () => {
       // Not locked is not known either: no word, no round button.
       expect(line.children[1].children[2].hidden).toBe(true);
       expect(line.children[2].hidden).toBe(true);
-      expect(card.children.at(-1).children.map((el) => el.children[1].textContent)).toEqual([tx.today.unknown, tx.today.unknown]);
+      expect(card.children.at(-2).children.map((el) => el.children[1].textContent)).toEqual([tx.today.unknown, tx.today.unknown]);
     }
   });
 
@@ -1825,7 +1934,7 @@ describe('today: the view in a page', () => {
     ]);
     // Bedtime and screen time in one line at the bottom: symbol and value,
     // the words as label and title.
-    const facts = card.children.at(-1);
+    const facts = card.children.at(-2);
     expect(facts.className).toBe('facts');
     expect(facts.children.map((el) => el.children[1].textContent)).toEqual(['unknown', '1 h 5 min']);
     expect(facts.children.map((el) => el.children[0].getAttribute('aria-label'))).toEqual(['Bedtime', 'Screen time today']);
@@ -2079,8 +2188,8 @@ describe('today: the view in a page', () => {
     // What stands above the buttons takes the free part; the buttons are last.
     expect(STYLE).toMatch(/\.child > \.said\s*{\s*margin-top:\s*auto;/);
     const card = cardOf(mount(parentView([locked(false)])), 'Alex');
-    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts']);
-    expect(card.children.at(-1).className).toBe('facts');
+    expect(card.children.map((el) => el.className)).toEqual(['top', 'amount', 'spend', 'dev', 'said', 'facts', 'week-chart']);
+    expect(card.children.at(-2).className).toBe('facts');
   });
 
   it('puts the note of Lock below the row that has time running, and the error of − and + in the free part of the box', () => {
@@ -2736,6 +2845,16 @@ describe('today: a row per device, and where the time goes', () => {
     expect(unknown[1].value).toBe('unknown');
     expect(unknown[2].value).toBe('20:00');
     expect(cardFacts(kid([dev('a', null)]), en, lang)[2].value).toBe('unknown');
+  });
+
+  it('draws the chart as one button of at least 44 px that wraps, with the colours of the rules', () => {
+    const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
+    expect(rule('\\.week-chart')).toMatch(/min-height:\s*44px;/);
+    expect(rule('\\.week-chart')).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule('\\.week-graph')).toMatch(/min-width:\s*0;/);
+    expect(rule('\\.week-graph \\.day')).toMatch(/grid-template-rows:\s*34px auto;/);
+    expect(rule('\\.week-graph \\.day')).toMatch(/color-mix\(in srgb, var\(--secondary-text-color\) 60%, transparent\)/);
+    expect(rule('\\.week-graph \\.day\\.today')).toMatch(/color:\s*var\(--accent-text\);[^}]*font-weight:\s*700;/);
   });
 
   it('lets names shrink and break and rows wrap, at least 56 px high, with no new fixed width above 288 px', () => {

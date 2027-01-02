@@ -325,6 +325,59 @@ export function cardFacts(child, texts, locale) {
   return facts;
 }
 
+// The scale of the small chart: the highest day of the child, at least this.
+export const WEEK_SCALE_MIN = 60;
+// The chart is asked for when Today opens and then at most this often.
+export const WEEK_EVERY = 5 * 60 * 1000;
+
+export function screenWeekMessage() {
+  return { type: 'lares/screen_week' };
+}
+
+/**
+ * Where a press on the chart leads: Activity, filtered to the child. One place,
+ * so the statistics can take over the target later.
+ */
+export function chartTarget(childId) {
+  return { tab: 'activity', filter: childId };
+}
+
+/** The day letter of an ISO date ("2027-01-01"), Monday first. */
+export function dayLetter(iso, texts) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return texts.today.weekLetters.split(',')[(weekday + 6) % 7] ?? '';
+}
+
+/**
+ * The chart at the foot of a card from the answer of ``lares/screen_week``
+ * (``week``: undefined while loading, null after an error). Null means no
+ * chart: no device, nothing loaded, or nothing for this child.
+ */
+export function chartModel(child, week, texts) {
+  const devices = devicesOf(child);
+  if (!devices.length || !week || !Array.isArray(week.days)) return null;
+  const entry = (week.children ?? []).find((e) => e.child === child.id);
+  if (!entry || !Array.isArray(entry.minutes) || entry.minutes.length !== week.days.length) return null;
+  const known = entry.minutes.filter((m) => m !== null && m !== undefined);
+  const scale = Math.max(WEEK_SCALE_MIN, ...known);
+  const last = entry.minutes.length - 1;
+  const today = screenTimeSum(devices) ?? entry.minutes[last] ?? null;
+  const value = formatMinutes(today, texts);
+  return {
+    bars: entry.minutes.map((minutes, index) => ({
+      letter: dayLetter(week.days[index], texts),
+      unknown: minutes === null || minutes === undefined,
+      share: minutes === null || minutes === undefined ? 1 : Math.min(1, Math.max(0, minutes / scale)),
+      today: index === last,
+    })),
+    word: texts.today.weekToday,
+    value,
+    label: fill(texts.today.weekLabel, { name: child.name, value }),
+    target: chartTarget(child.id),
+  };
+}
+
 /**
  * How many devices are on, over all children: with one the time it has left,
  * with several when the first of them ends. Without the number it needs,
@@ -575,6 +628,7 @@ export function todayModel(view, state, texts, locale, since = null) {
     const balanceError = atBalance?.tone === 'error' ? atBalance : null;
     const atCard = statusAt(state, child.id, 'card');
     // Not while old, busy, in an error or while something needs a parent.
+    const chart = chartModel(child, state.screenWeek, texts);
     const quiet = !since && !needs.length && !busy && !atCard && !balanceError;
     const rows = rowsModel(child, parent, state, texts, locale, quiet ? quipText('locked', locale, view.plain) : null);
     return {
@@ -598,7 +652,8 @@ export function todayModel(view, state, texts, locale, since = null) {
         ['screenTime', 'chart-bar'],
       ]
         .map(([key, name]) => ({ key, symbol: name, f: fact(key) }))
-        .filter((e) => e.f)
+        // The chart says today's screen time once it is there.
+        .filter((e) => e.f && !(chart && e.key === 'screenTime'))
         .map(({ key, symbol: name, f }) => ({
           key,
           symbol: name,
@@ -606,6 +661,7 @@ export function todayModel(view, state, texts, locale, since = null) {
           value: f.value,
           title: fill(t.fact, { label: f.label, value: f.value }),
         })),
+      chart,
       // The expression beside "locked" (#93), at most once per card.
       lockedQuip: rows.find((row) => row.quip)?.quip ?? null,
       // The button that was pressed turns while its command runs.
@@ -1029,6 +1085,10 @@ export class TodayView {
     };
     this._cards = new Map();
     this._since = null;
+    this._now = options.now ?? Date.now;
+    this._weekAt = null;
+    this._weekLoading = false;
+    this._active = undefined;
 
     this.root = element('div', 'view today');
     this._placeholder = new Placeholder(['status', 'child', 'child', 'child']);
@@ -1067,12 +1127,16 @@ export class TodayView {
 
   /** ``extra``: ``since`` when the view is old. */
   update(view, texts, locale, extra = {}) {
+    const previous = this._view;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._since = extra.since ?? null;
     this._prefix = extra.prefix;
     this._render();
+    // With an incoming view (not with every re-render of the page).
+    if (view !== previous || extra.active !== this._active) this._maybeLoadWeek(extra.active === true);
+    this._active = extra.active;
   }
 
   _child(id) {
@@ -1331,8 +1395,78 @@ export class TodayView {
       card.factEls[key] = { fact, mark, value, symbol: null };
       card.facts.append(fact);
     }
-    el.append(top, amount, card.spend, devs, said, card.facts);
+    card.chart = this._buildChart(id);
+    el.append(top, amount, card.spend, devs, said, card.facts, card.chart.el);
     return card;
+  }
+
+  // The last seven days: one button, the bars and the letters at the left,
+  // the word, the value and an arrow beside them. The label says it all, so
+  // the bars are hidden from screen readers.
+  _buildChart(childId) {
+    const el = button('week-chart', () => this._openChart(childId));
+    const graph = element('span', 'week-graph');
+    graph.setAttribute('aria-hidden', 'true');
+    const side = element('span', 'week-side');
+    side.setAttribute('aria-hidden', 'true');
+    const word = element('span', 'small');
+    const value = element('strong', 'week-value');
+    const arrow = element('span', 'what');
+    arrow.append(symbol('chevron-right'));
+    side.append(word, value, arrow);
+    el.append(graph, side);
+    el.hidden = true;
+    return { el, graph, word, value };
+  }
+
+  _openChart(childId) {
+    const target = chartTarget(childId);
+    // Activity reads its filter from the memory when it is shown.
+    this._memory.activity = { filter: target.filter };
+    this._navigate?.({ tab: target.tab });
+  }
+
+  _updateChart(parts, chart) {
+    parts.el.hidden = !chart;
+    if (!chart) return;
+    parts.el.setAttribute('aria-label', chart.label);
+    parts.word.textContent = chart.word;
+    parts.value.textContent = chart.value;
+    parts.graph.replaceChildren(
+      ...chart.bars.map((bar) => {
+        const day = element('span', bar.today ? 'day today' : 'day');
+        const column = element('span', 'column');
+        const part = element('i', bar.unknown ? 'unknown-area' : '');
+        part.style.setProperty('height', `${Math.round(bar.share * 100)}%`);
+        column.append(part);
+        const letter = element('span', 'letter');
+        letter.textContent = bar.letter;
+        day.append(column, letter);
+        return day;
+      }),
+    );
+  }
+
+  /** Asks for the last seven days while Today is shown, but not too often. */
+  _maybeLoadWeek(active) {
+    const now = this._now();
+    const due = this._weekAt === null || now - this._weekAt >= WEEK_EVERY;
+    if (!active || !due || !this._view?.children?.length || this._weekLoading) return;
+    this._weekAt = now;
+    this._weekLoading = true;
+    this._callWS(screenWeekMessage()).then(
+      (week) => {
+        this._weekLoading = false;
+        this._state = { ...this._state, screenWeek: week };
+        this._render();
+      },
+      () => {
+        // No chart; the screen time stays where it was.
+        this._weekLoading = false;
+        this._state = { ...this._state, screenWeek: null };
+        this._render();
+      },
+    );
   }
 
   // One row of a device: the symbol, its name and state, Stop and Lock, the
@@ -1605,6 +1739,7 @@ export class TodayView {
       parts.fact.title = spec.title;
       parts.value.textContent = spec.value;
     }
+    this._updateChart(card.chart, model.chart);
     showAnswer(card.answer, model.answer);
     showAnswer(card.status, model.status);
     this._updateSpend(card, model.id, model.spend, model.pressed);

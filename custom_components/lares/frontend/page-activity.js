@@ -499,7 +499,13 @@ export class ActivityView {
   /** Called with every new view from the server and when the tab changes. */
   update(view, texts, locale, active, firstDay, prefix) {
     this._prefix = prefix;
-    const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
+    let changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
+    // A filter chosen elsewhere (the chart on Today) waits in the memory.
+    const wanted = this._memory.activity?.filter;
+    if (wanted && wanted !== this._state.filter) {
+      this._state = { ...this._state, filter: wanted, bookings: undefined };
+      changed = true;
+    }
     this._view = view;
     this._texts = texts;
     this._locale = locale;
