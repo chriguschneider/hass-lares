@@ -27,6 +27,10 @@ release notes.
 
 - The card of a child on Today shows its photo in a ring that runs down like a clock while tablet time is open, with a lock on it when every device is locked. The balance is a hazelnut beside a big number, the slider has a nut for a handle, and what to spend sits on a surface of its own. Requires restart.
 
+### Fixed
+
+- A release refused because of the daily limit no longer says *1 Nuces*: with one it says *1 Nux*, otherwise *Nuces*. Lares also no longer triggers Home Assistant's warning about reading the device registry as a mapping. Requires restart.
+
 ## [v0.1.0-beta.2] — 2027-01-02
 
 ![The tab Today of Lares: a card per child with its Nuces, a slider with a button for the tablet and one for pocket money, and the time left on the tablet](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)

@@ -197,13 +197,21 @@ def _check_limit(store: LaresStore, child_id: str, minutes: int) -> None:
     )
     left = max(int(limit - released), 0)
     if minutes > left:
+        nuces_left = left // store.rules.minutes
         raise ReleaseRefused(
             DAILY_LIMIT,
             {
                 "minutes_left": str(left),
-                "nuces_left": str(left // store.rules.minutes),
+                "nuces_left": str(nuces_left),
+                # The message needs the singular; the page formats its own.
+                "nuces_text": nuces_text(nuces_left),
             },
         )
+
+
+def nuces_text(count: int) -> str:
+    """``1 Nux``, otherwise ``N Nuces`` (the same word in English and German)."""
+    return f"{count} Nux" if count == 1 else f"{count} Nuces"
 
 
 def _check_release(store: LaresStore, child_id: str, nuces: int) -> tuple[int, int]:

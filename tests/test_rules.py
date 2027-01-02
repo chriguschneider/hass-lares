@@ -8,7 +8,9 @@ refuses them. The tablet is the fake adapter.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -372,6 +374,25 @@ async def test_a_use_that_is_off_is_refused(
 # -- the most tablet time a day ----------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("left", "text"), [(0, "0 Nuces"), (1, "1 Nux"), (2, "2 Nuces")]
+)
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_daily_limit_message_says_nux_for_one(
+    left: int, text: str, language: str
+) -> None:
+    from custom_components.lares.actions import nuces_text
+
+    base = Path(__file__).parent.parent / "custom_components" / "lares"
+    files = {"en": "translations/en.json", "de": "translations/de.json"}
+    message = json.loads((base / files[language]).read_text())["exceptions"][
+        "daily_limit"
+    ]["message"]
+    shown = message.format(minutes_left=5, nuces_text=nuces_text(left))
+    assert f", {text}." in shown
+    assert "1 Nuces" not in shown
+
+
 async def test_a_release_beyond_the_limit_is_refused_and_says_what_is_left(
     hass: HomeAssistant,
     store: LaresStore,
@@ -389,6 +410,7 @@ async def test_a_release_beyond_the_limit_is_refused_and_says_what_is_left(
     assert answer["error"]["translation_placeholders"] == {
         "minutes_left": "10",
         "nuces_left": "2",
+        "nuces_text": "2 Nuces",
     }
     assert "10 minutes" in answer["error"]["message"]
     with pytest.raises(ServiceValidationError) as err:
@@ -397,6 +419,7 @@ async def test_a_release_beyond_the_limit_is_refused_and_says_what_is_left(
     assert err.value.translation_placeholders == {
         "minutes_left": "10",
         "nuces_left": "2",
+        "nuces_text": "2 Nuces",
     }
     # Nothing given, nothing booked.
     assert tablets.added == [("tab-alex", 20)]
@@ -425,6 +448,7 @@ async def test_the_limit_counts_the_bookings_of_the_local_day(
     assert answer["error"]["translation_placeholders"] == {
         "minutes_left": "10",
         "nuces_left": "1",
+        "nuces_text": "1 Nux",
     }
     # Stopping gives nothing back (ADR-0003).
     assert (await _send(client, type="lares/stop_tablet", child="alex"))["success"]

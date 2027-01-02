@@ -1249,6 +1249,7 @@ async def test_the_limit_of_the_day_counts_both_devices(
     assert err.value.translation_placeholders == {
         "minutes_left": "5",
         "nuces_left": "1",
+        "nuces_text": "1 Nux",
     }
     client = await connect(users.kim)
     answer = await _command(client, **_command_msg("release", "tab-red"))
