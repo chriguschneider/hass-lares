@@ -48,7 +48,11 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
   at once and applies to later bookings. A new family is led through four
   questions, *Step by step* (parents, children, devices, rules); the choice at
   the top of Setup switches between them and the overview, and every step is
-  saved at once, so you can stop and go on later.
+  saved at once, so you can stop and go on later. Children are added on the
+  page too: *Add a child* in the overview leads every parent through three
+  steps (which child, which device, what applies), and a child who is not
+  finished yet waits, pale, at the end of *Family*. The dialog of Home
+  Assistant still works.
 
 Only parents change something, and Home Assistant itself refuses everybody
 else. A child sees only their own account. Somebody who is neither a parent nor

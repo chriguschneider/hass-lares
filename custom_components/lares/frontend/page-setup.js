@@ -33,7 +33,7 @@ import { STEP_COUNT, storedStep } from './first-time.js';
 import { ChildPage } from './setup-child.js';
 import { ParentsPage } from './setup-parents.js';
 import { RulesPage, rulesSummary } from './setup-rules.js';
-import { StepsPage } from './setup-steps.js';
+import { AddChildPage, StepsPage } from './setup-steps.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -48,6 +48,9 @@ export const SETUP_PAGES = [
   { name: 'overview', pattern: ['overview'] },
   // /start/1 to /start/4 and /start/done: the steps (#91)
   { name: 'start', pattern: ['start', ':step'] },
+  // /add is the first of three steps; the child is there from step 2 on (#92)
+  { name: 'add', pattern: ['add'] },
+  { name: 'add', pattern: ['add', ':id', ':step'] },
   { name: 'parents', pattern: ['parents'] },
   { name: 'child', pattern: ['child', ':id'] },
   { name: 'look', pattern: ['child', ':id', 'look'] },
@@ -71,6 +74,8 @@ export function resolveSetupPath(path) {
     );
     // Only the four steps and the end are pages; any other address is none.
     if (fits && page.name === 'start' && !new RegExp(`^([1-${STEP_COUNT}]|done)$`).test(params.step)) continue;
+    // A child is added in steps 2 and 3 and ends at "done".
+    if (fits && page.name === 'add' && params.step !== undefined && !/^([23]|done)$/.test(params.step)) continue;
     if (fits) return { page: page.name, params, canonical: segments };
   }
   return { page: 'overview', params: {}, canonical: [] };
@@ -127,15 +132,18 @@ export function setupModel(view, state, texts, locale) {
 
   const children = data.children.map((child, index) => {
     const known = byId.get(child.id);
+    // A child that waits leads on to its step 2 (#92).
+    const waiting = child.waiting === true;
     return {
       key: 'child',
       id: child.id,
       name: child.name,
       letter: letterOf(child.name),
-      color: childColor(known?.color ?? index),
-      small: known?.tablet ? s.tablet : s.noDevice,
+      color: childColor(known?.color ?? child.color ?? index),
+      small: waiting ? s.notFinished : known?.tablet ? s.tablet : s.noDevice,
+      pale: waiting,
       // Every parent changes a child on the page (ADR-0008).
-      to: { page: 'child', id: child.id },
+      to: waiting ? { page: 'add', id: child.id } : { page: 'child', id: child.id },
     };
   });
   const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
@@ -151,8 +159,9 @@ export function setupModel(view, state, texts, locale) {
         to: { page: 'parents' },
       },
       children,
-      add: admin ? { text: s.addChild, path: SETTINGS_PATH } : null,
-      note: admin ? null : s.askAdmin,
+      // Every parent adds a child on the page, in three steps (#92).
+      add: { text: s.addChild, to: { page: 'add' } },
+      note: null,
     },
     connections: {
       title: s.connectionsTitle,
@@ -219,6 +228,7 @@ export class SetupView {
 
     this._parents = new ParentsPage(this.root, callWS, options);
     this._steps = new StepsPage(this.root, callWS, options);
+    this._add = new AddChildPage(this.root, callWS, options);
     this._child = new ChildPage(this.root, callWS, options);
     this._rules = new RulesPage(this.root, callWS, options);
     this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
@@ -293,6 +303,7 @@ export class SetupView {
     else if (page === 'child' || page === 'look') this._child.focusTitle();
     else if (page === 'nux' || page === 'limit') this._rules.focusTitle();
     else if (page === 'start') this._steps.focusTitle();
+    else if (page === 'add') this._add.focusTitle();
     else this._overviewTitle?.focus?.();
   }
 
@@ -313,6 +324,7 @@ export class SetupView {
     if (!to) return;
     if (to.page === 'parents') this._navigate?.({ path: `${this._base}/parents` });
     else if (to.page === 'child') this._navigate?.({ path: `${this._base}/child/${to.id}` });
+    else if (to.page === 'add') this._navigate?.({ path: to.id ? `${this._base}/add/${to.id}/2` : `${this._base}/add` });
     else if (to.page === 'nux' || to.page === 'limit') this._navigate?.({ path: `${this._base}/rule/${to.page}` });
     else this._navigate?.(to);
   }
@@ -371,6 +383,21 @@ export class SetupView {
     const stepsPage =
       this._page === 'start' &&
       (setupOnly || view?.parent === true || (view === null && this._steps.alive));
+    // Adding a child: step 1 needs nothing of the data, the others wait for it.
+    const addPage = this._page === 'add' && !setupOnly && (view?.parent === true || (view === null && this._add.alive));
+    this._add.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(addPage),
+      id: this._params?.id,
+      step: this._params?.step ?? '1',
+      data: this._state.data,
+      base: this._base,
+      admin: this._state.data?.admin === true,
+      reload: () => this._load(),
+    });
+    const addWait = addPage && this._params?.id !== undefined && this._state.data === undefined;
     const stepKey = setupOnly ? '1' : this._params?.step;
     this._steps.update({
       view,
@@ -384,9 +411,9 @@ export class SetupView {
       reload: () => this._load(),
     });
     const stepsWait = stepsPage && stepKey !== '1' && this._state.data === undefined;
-    const other = parentsPage || childPage || rulesPage || stepsPage;
+    const other = parentsPage || childPage || rulesPage || stepsPage || addPage;
     const overviewShown = !model.parentsOnly && !other;
-    this._placeholder.show((overviewShown && Boolean(model.loading)) || Boolean(stepsWait), texts.loading);
+    this._placeholder.show((overviewShown && Boolean(model.loading)) || Boolean(stepsWait) || Boolean(addWait), texts.loading);
     this._empty.show(!other && !model.parentsOnly ? (model.empty ?? null) : null);
     this._renderWays(texts, view, stepsPage, overviewShown && Boolean(model.family));
     this._error.hidden = !(overviewShown && model.error);
@@ -447,7 +474,9 @@ export class SetupView {
     for (const child of family.children) {
       const person = personLetter(child.letter, child.color);
       if (child.to) {
-        box.append(leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) }).el);
+        const row = leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) });
+        if (child.pale) row.el.className = 'row pale';
+        box.append(row.el);
       } else {
         // Without an arrow: the row leads nowhere for this user.
         const row = settingRow({ lead: person, name: child.name, small: child.small });
@@ -457,7 +486,7 @@ export class SetupView {
     }
     if (family.add) {
       const actions = element('div', 'actions fit');
-      const add = button('button', () => this._lead(family.add));
+      const add = button('button', () => this._lead(family.add.to));
       const words = element('span');
       words.textContent = family.add.text;
       add.append(symbol('plus'), words);

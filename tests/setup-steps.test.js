@@ -5,10 +5,10 @@ import { firstTimeModel, storedStep } from '../custom_components/lares/frontend/
 import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
 import { SetupView, resolveSetupPath } from '../custom_components/lares/frontend/page-setup.js';
 import { TodayView } from '../custom_components/lares/frontend/page-today.js';
-import { DONE, doneRows, marksModel, parseStep } from '../custom_components/lares/frontend/setup-steps.js';
+import { DONE, addMarksModel, doneRows, marksModel, parseAddStep, parseStep } from '../custom_components/lares/frontend/setup-steps.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
-import { FakeElement, fakeDocument, shown } from './fake-dom.js';
+import { FakeElement, fakeDocument, shown, wordsOf } from './fake-dom.js';
 
 const en = TEXTS.en;
 const de = TEXTS.de;
@@ -497,5 +497,381 @@ describe('the first time and the steps in the page', () => {
     expect(steps._title.textContent).toBe('Wer sind die Kinder?');
     expect(steps._of.textContent).toBe('Schritt 2 von 4');
     expect(steps._marks.getAttribute('aria-label')).toBe('Schritte');
+  });
+});
+
+// -- adding a child, in three steps (#92) ------------------------------------------
+
+describe('adding a child: the addresses', () => {
+  it('knows step 1 without a child, and the steps 2, 3 and the end with one', () => {
+    expect(resolveSetupPath('/setup/add')).toMatchObject({ page: 'add', canonical: ['add'] });
+    expect(resolveSetupPath('/setup/add/c1/2')).toMatchObject({ page: 'add', params: { id: 'c1', step: '2' } });
+    expect(resolveSetupPath('/setup/add/c1/3').page).toBe('add');
+    expect(resolveSetupPath('/setup/add/c1/done').page).toBe('add');
+    // Step 1 has no child, and there are no other steps.
+    for (const path of ['/setup/add/c1', '/setup/add/c1/1', '/setup/add/c1/4', '/setup/add/c1/2/x']) {
+      expect(resolveSetupPath(path)).toMatchObject({ page: 'overview', canonical: [] });
+    }
+    expect(parseAddStep('2')).toBe(2);
+    expect(parseAddStep('done')).toBe(DONE);
+    expect(parseAddStep('1')).toBeNull();
+  });
+
+  it('marks three steps in both languages', () => {
+    expect(addMarksModel(2, en).map((m) => [m.name, m.state])).toEqual([['Child', 'done'], ['Devices', 'current'], ['Rules', 'todo']]);
+    expect(addMarksModel(1, de).map((m) => m.name)).toEqual(['Kind', 'Geräte', 'Regeln']);
+    expect(addMarksModel(DONE, en).map((m) => m.state)).toEqual(['done', 'done', 'done']);
+  });
+});
+
+describe('adding a child: the page', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+  });
+
+  const all = (el) => [...shown(el)];
+  const texts = (el) => all(el).map((c) => c.textContent).filter(Boolean);
+  const byText = (el, text, tag = 'BUTTON') => all(el).find((c) => c.tagName === tag && wordsOf(c) === text);
+  const COMMANDS = ['lares/setup/child/add', 'lares/setup/child/save', 'lares/setup/child/remove', 'lares/setup/finish', 'lares/setup/step'];
+  const commands = (sent) => sent.filter((m) => COMMANDS.includes(m.type));
+  const radioNames = (add) => add._choice.children.map((r) => r.children.at(-2).children[0].textContent);
+
+  const mount = async ({ path = '/setup/add', users = USERS, tablets = TABLETS, data = DATA(), fail = null, texts: language = en, admin = true, children = [] } = {}) => {
+    const sent = [];
+    const led = [];
+    let current = { ...data, admin };
+    let currentUsers = users;
+    const view = () => VIEW({ done: true, step: 1, waiting: 0 }, { children });
+    const callWS = async (msg) => {
+      sent.push(msg);
+      if (fail?.(msg)) throw { error: { code: 'user_taken' } };
+      if (msg.type === 'lares/setup') return current;
+      if (msg.type === 'lares/setup/users') return { users: currentUsers };
+      if (msg.type === 'lares/setup/tablets') return { tablets };
+      if (msg.type === 'lares/setup/child/add') {
+        const id = `c-${msg.user_id ?? msg.name}`;
+        current = { ...current, children: [...current.children, { id, name: msg.name, user_id: msg.user_id, waiting: msg.waiting, nuces_per_day: 6, tablet: null, color: 0 }] };
+        currentUsers = currentUsers.map((u) => (u.id === msg.user_id ? { ...u, role: 'child', child: id } : u));
+        return { child: id };
+      }
+      if (msg.type === 'lares/setup/child/save') {
+        const fields = Object.fromEntries(Object.entries(msg).filter(([key]) => ['tablet', 'nuces_per_day'].includes(key)));
+        current = { ...current, children: current.children.map((c) => (c.id === msg.child ? { ...c, ...fields } : c)) };
+        return { child: msg.child };
+      }
+      if (msg.type === 'lares/setup/child/remove') {
+        current = { ...current, children: current.children.filter((c) => c.id !== msg.child) };
+        currentUsers = currentUsers.map((u) => (u.child === msg.child ? { ...u, role: null, child: null } : u));
+        return {};
+      }
+      if (msg.type === 'lares/setup/finish') {
+        const starting = msg.child ? [msg.child] : current.children.filter((c) => c.waiting).map((c) => c.id);
+        current = { ...current, children: current.children.map((c) => (starting.includes(c.id) ? { ...c, waiting: false } : c)) };
+        return { children: starting };
+      }
+      return {};
+    };
+    const setup = new SetupView(new FakeElement('div'), callWS, { navigate: (action) => led.push(action), icon: '/icon.svg' });
+    const open = (nextPath = path, nextView = view()) => setup.update(nextView, language, 'en', true, { prefix: '/lares', path: nextPath });
+    open();
+    await settle();
+    // Follows what the page navigates to, as Home Assistant does.
+    const follow = async () => {
+      const last = led.at(-1);
+      if (last?.path) open(last.path.replace('/lares', ''));
+      await settle();
+    };
+    return { setup, add: setup._add, sent, led, open, follow, data: () => current, setUsers: (list) => (currentUsers = list) };
+  };
+
+  it('step 1: nobody is chosen, the users are a radio group with "Without a user" last', async () => {
+    const { add, sent, setup } = await mount();
+    expect(setup._page).toBe('add');
+    expect(add._way.heading.textContent).toBe('Add a child');
+    expect(add._title.textContent).toBe('Which child is it?');
+    expect(add._sentence.textContent).toBe('Users of Home Assistant who are not in Lares yet.');
+    expect(add._choice.getAttribute('role')).toBe('radiogroup');
+    const radios = add._choice.children;
+    expect(radios.map((r) => r.getAttribute('role'))).toEqual(['radio', 'radio', 'radio', 'radio']);
+    // Parents are not offered.
+    expect(radioNames(add)).toEqual(['Alex', 'Sam', 'Mia', 'Without a user of their own']);
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'false']);
+    expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(add._main.getAttribute('aria-disabled')).toBe('true');
+    expect(add._field.hidden).toBe(true);
+    expect(add._of.textContent).toBe('Step 1 of 3');
+    // The ways at the top give way to the way back.
+    expect(setup._ways.hidden).toBe(true);
+    // Nothing is sent before the button.
+    expect(commands(sent)).toEqual([]);
+    expect(add._more.hidden).toBe(false);
+  });
+
+  it('step 1 with a user: the name is taken over, and the child waits', async () => {
+    const { add, sent, led, follow } = await mount();
+    add._choice.children[2].click();
+    expect(add._choice.children[2].getAttribute('aria-checked')).toBe('true');
+    expect(wordsOf(add._main)).toBe('Use Mia');
+    expect(add._main.getAttribute('aria-disabled')).toBe('false');
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/add', name: 'Mia', user_id: 'id-mia', waiting: true }]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/2' });
+    await follow();
+    expect(add._title.textContent).toBe('Which device does Mia have?');
+  });
+
+  it('step 1 without a user asks for a name, and nothing is sent without one', async () => {
+    const { add, sent, led } = await mount();
+    add._choice.children[3].click();
+    expect(add._field.hidden).toBe(false);
+    expect(wordsOf(add._main)).toBe('Next');
+    expect(add._main.getAttribute('aria-disabled')).toBe('true');
+    add._main.click();
+    add._input.value = '   ';
+    add._input.listeners.input[0]();
+    expect(add._main.getAttribute('aria-disabled')).toBe('true');
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([]);
+    add._input.value = 'Lena';
+    add._input.listeners.input[0]();
+    expect(wordsOf(add._main)).toBe('Use Lena');
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/add', name: 'Lena', user_id: null, waiting: true }]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-Lena/2' });
+  });
+
+  it('step 1 with no user left offers only the last choice, and says so', async () => {
+    const users = USERS.map((u) => (u.role === null ? { ...u, role: 'child', child: `c-${u.id}` } : u));
+    const { add } = await mount({ users });
+    expect(radioNames(add)).toEqual(['Without a user of their own']);
+    expect(add._choice.children[0].getAttribute('aria-checked')).toBe('false');
+    expect(add._note.hidden).toBe(false);
+    expect(add._note.textContent).toBe(en.steps.addNoUsers);
+    expect(add._main.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('step 1 moves the choice with the arrow keys, Home and End', async () => {
+    const { add } = await mount();
+    const press = (key) => add._choice.listeners.keydown[0]({ key, preventDefault() {} });
+    press('ArrowDown');
+    expect(add._pick).toBe('id-alex');
+    press('ArrowDown');
+    expect(add._pick).toBe('id-sam');
+    press('End');
+    expect(add._pick).toBe('');
+    press('ArrowRight');
+    expect(add._pick).toBe('id-alex');
+    press('Home');
+    expect(add._pick).toBe('id-alex');
+    expect(add._choice.children.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+  });
+
+  it('step 1 shows the link to Home Assistant to administrators only', async () => {
+    const { add } = await mount({ admin: false });
+    expect(add._more.hidden).toBe(true);
+    const { add: again, led } = await mount();
+    byText(again.root, 'Add a user in Home Assistant').click();
+    expect(led.at(-1)).toEqual({ text: 'Add a user in Home Assistant', path: '/config/users' });
+  });
+
+  it('step 1: a user taken on another device meanwhile stays, says so and is not offered any more', async () => {
+    const { add, sent, led, setUsers } = await mount({ fail: (msg) => msg.type === 'lares/setup/child/add' });
+    add._choice.children[0].click();
+    setUsers(USERS.map((u) => (u.id === 'id-alex' ? { ...u, role: 'child', child: 'c-other' } : u)));
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toHaveLength(1);
+    expect(led).toEqual([]);
+    expect(add._answer.textContent).toBe(en.errors.user_taken);
+    expect(add._answer.className).toContain('problem');
+    expect(radioNames(add)).toEqual(['Sam', 'Mia', 'Without a user of their own']);
+    expect(add._choice.children.every((r) => r.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(add._main.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  const WAITING = { id: 'c-id-mia', name: 'Mia', user_id: 'id-mia', waiting: true, nuces_per_day: 6, tablet: null, color: 0 };
+  const USERS_MIA = USERS.map((u) => (u.id === 'id-mia' ? { ...u, role: 'child', child: 'c-id-mia' } : u));
+
+  it('step 2 sends the device with Next and only that', async () => {
+    const { add, sent, led, follow } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING]), users: USERS_MIA });
+    expect(add._title.textContent).toBe('Which device does Mia have?');
+    expect(add._of.textContent).toBe('Step 2 of 3');
+    expect(add._marks.children.map((li) => li.className)).toEqual(['done', '', '']);
+    expect(add._marks.children[0].children[0].tagName).toBe('SPAN');
+    expect(add._select.select.getAttribute('aria-label')).toBe('Tablet of Mia');
+    add._select.select.value = '2';
+    add._select.select.listeners.change[0]();
+    expect(commands(sent)).toEqual([]);
+    expect(wordsOf(add._main)).toBe('Next');
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablet: 't2' }]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/3' });
+    await follow();
+    expect(add._step).toBe(3);
+  });
+
+  it('step 2 says so when there is no device to choose, and Next still works', async () => {
+    const { add, sent } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING], { available: false, tablets: 0, last_value: null, problem: false }), users: USERS_MIA });
+    expect(add._body.children).toEqual([]);
+    expect(add._note.textContent).toBe(en.steps.noFamilyLink);
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/save', child: 'c-id-mia', tablet: null }]);
+  });
+
+  it('step 3 finishes this child only: its Nuces a day, then finish with its ID, then the end', async () => {
+    const { add, sent, led, follow, setup } = await mount({
+      path: '/setup/add/c-id-mia/3',
+      data: DATA([WAITING, { ...WAITING, id: 'c-other', name: 'Sam', user_id: 'id-sam' }]),
+      users: USERS_MIA,
+      children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 6 }],
+    });
+    expect(add._title.textContent).toBe('What applies to Mia?');
+    expect(add._sentence.textContent).toBe('Nuces start when you finish.');
+    expect(add._stepper.value.textContent).toBe('6');
+    expect(add._marks.children.map((li) => li.className)).toEqual(['done', 'done', '']);
+    expect(wordsOf(add._main)).toBe('Finish');
+    expect(add._of.textContent).toBe('Step 3 of 3');
+    add._stepper.plus.click();
+    add._main.click();
+    await settle();
+    expect(commands(sent)).toEqual([
+      { type: 'lares/setup/child/save', child: 'c-id-mia', nuces_per_day: 7 },
+      { type: 'lares/setup/finish', child: 'c-id-mia' },
+    ]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/done' });
+    // The child is not waiting any more, and the page does not leave for its own page.
+    expect(led.filter((a) => a.replace)).toEqual([]);
+    await follow();
+    expect(setup._page).toBe('add');
+    expect(add._statusTitle.textContent).toBe('Mia is part of it');
+    expect(add._statusLine.textContent).toBe('6 Nuces are there, the next ones come at midnight.');
+    expect(texts(add._setRows)).toEqual(['User', 'Mia', 'Change', 'Devices', 'no device', 'Change', 'Rules', '7 Nuces a day', 'Change']);
+    expect(add._setRows.children[0].children.at(-1).children[0].getAttribute('aria-label')).toBe('Change: User');
+    byText(add.root, 'Go to Today').click();
+    expect(led.at(-1)).toEqual({ tab: 'today' });
+  });
+
+  it('step 3 goes back to step 2 with Back and the mark, and saves nothing', async () => {
+    const { add, sent, led } = await mount({ path: '/setup/add/c-id-mia/3', data: DATA([WAITING]), users: USERS_MIA });
+    byText(add.root, 'Back').click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/2' });
+    add._marks.children[1].children[0].click();
+    expect(led).toHaveLength(2);
+    expect(commands(sent)).toEqual([]);
+  });
+
+  it('the end leaves out the line when there are no Nuces, and says 1 Nux', async () => {
+    const one = await mount({ path: '/setup/add/c-id-mia/done', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA, children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 1 }] });
+    expect(one.add._statusLine.textContent).toBe('1 Nux is there, the next ones come at midnight.');
+    const none = await mount({ path: '/setup/add/c-id-mia/done', data: DATA([{ ...WAITING, waiting: false, nuces_per_day: 0 }]), users: USERS_MIA, children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 0 }] });
+    expect(none.add._statusLine.hidden).toBe(true);
+    expect(none.add._statusLine.textContent).toBe('');
+  });
+
+  it('says it all in German too', async () => {
+    const { add } = await mount({ texts: de });
+    expect(add._way.heading.textContent).toBe('Kind hinzufügen');
+    expect(add._title.textContent).toBe('Welches Kind ist es?');
+    expect(radioNames(add).at(-1)).toBe('Ohne eigenen Benutzer');
+    add._choice.children[2].click();
+    expect(wordsOf(add._main)).toBe('Mia übernehmen');
+    const done = await mount({ texts: de, path: '/setup/add/c-id-mia/done', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA, children: [{ id: 'c-id-mia', name: 'Mia', color: 0, balance: 6 }] });
+    expect(done.add._statusTitle.textContent).toBe('Mia ist dabei');
+    expect(done.add._statusLine.textContent).toBe('6 Nuces sind da, die nächsten kommen um Mitternacht.');
+    expect(texts(done.add._setRows)).toContain('6 Nuces pro Tag');
+  });
+
+  it('two children are added one after the other, the first one still waiting', async () => {
+    const { add, sent, led, open, follow, data } = await mount();
+    add._choice.children[0].click();
+    add._main.click();
+    await settle();
+    await follow();
+    expect(add._step).toBe(2);
+    // Out to the overview, then Add a child again: the first user is not offered.
+    open('/setup/overview');
+    await settle();
+    open('/setup/add');
+    await settle();
+    expect(add._step).toBe(1);
+    expect(radioNames(add)).toEqual(['Sam', 'Mia', 'Without a user of their own']);
+    add._choice.children[0].click();
+    add._main.click();
+    await settle();
+    expect(commands(sent).map((m) => [m.type, m.name])).toEqual([
+      ['lares/setup/child/add', 'Alex'],
+      ['lares/setup/child/add', 'Sam'],
+    ]);
+    expect(data().children.map((c) => [c.name, c.waiting])).toEqual([['Alex', true], ['Sam', true]]);
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-sam/2' });
+  });
+
+  it('leaves out Calendar and Room: three marks, no more', async () => {
+    const { add } = await mount();
+    expect(add._marks.children).toHaveLength(3);
+  });
+
+  // -- the overview, and the addresses that lead away -------------------------
+
+  it('the overview lists a waiting child last, pale, not finished, and leads to its step 2', async () => {
+    const data = DATA([{ id: 'a', name: 'Alex', waiting: false, nuces_per_day: 6, tablet: null, color: 0 }, WAITING]);
+    const { setup, led } = await mount({ path: '/setup/overview', data, children: [{ id: 'a', name: 'Alex', color: 0, balance: 0 }] });
+    const rows = [...setup.root.visible()].filter((el) => el.tagName === 'BUTTON' && String(el.className).startsWith('row') && ['A', 'M'].includes(el.children[0]?.textContent));
+    const mia = rows.find((row) => row.children[0].textContent === 'M');
+    const alex = rows.find((row) => row.children[0].textContent === 'A');
+    expect(mia.className).toBe('row pale');
+    expect(wordsOf(mia)).toContain('not finished yet');
+    expect(alex.className).toBe('row');
+    expect(rows.indexOf(alex)).toBeLessThan(rows.indexOf(mia));
+    mia.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add/c-id-mia/2' });
+    const addButton = [...setup.root.visible()].find((el) => el.tagName === 'BUTTON' && el.children.at(-1)?.textContent === 'Add a child');
+    addButton.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/add' });
+  });
+
+  it('Do not add Mia removes the waiting child without asking, and leads to the overview', async () => {
+    const { add, sent, led, data } = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([WAITING]), users: USERS_MIA });
+    const quiet = byText(add.root, 'Do not add Mia');
+    expect(quiet.className).toBe('button plain');
+    quiet.click();
+    await settle();
+    expect(commands(sent)).toEqual([{ type: 'lares/setup/child/remove', child: 'c-id-mia' }]);
+    expect(data().children).toEqual([]);
+    expect(led).toEqual([{ path: '/lares/setup' }]);
+  });
+
+  it('the address of a child that is not waiting any more leads to its page, of one that is gone to the overview', async () => {
+    const finished = await mount({ path: '/setup/add/c-id-mia/2', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA });
+    expect(finished.led).toEqual([{ path: '/lares/setup/child/c-id-mia', replace: true }]);
+    const third = await mount({ path: '/setup/add/c-id-mia/3', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA });
+    expect(third.led).toEqual([{ path: '/lares/setup/child/c-id-mia', replace: true }]);
+    const gone = await mount({ path: '/setup/add/c-gone/2', data: DATA([]) });
+    expect(gone.led).toEqual([{ path: '/lares/setup', replace: true }]);
+    const goneEnd = await mount({ path: '/setup/add/c-gone/done', data: DATA([]) });
+    expect(goneEnd.led).toEqual([{ path: '/lares/setup', replace: true }]);
+    // The end of a child that waits leads back to its step 2.
+    const waiting = await mount({ path: '/setup/add/c-id-mia/done', data: DATA([WAITING]), users: USERS_MIA });
+    expect(waiting.led).toEqual([{ path: '/lares/setup/add/c-id-mia/2', replace: true }]);
+    // A finished child's end stays.
+    const end = await mount({ path: '/setup/add/c-id-mia/done', data: DATA([{ ...WAITING, waiting: false }]), users: USERS_MIA });
+    expect(end.led).toEqual([]);
+  });
+
+  it('is for parents: somebody else gets no page of it', async () => {
+    const sent = [];
+    const setup = new SetupView(new FakeElement('div'), async (msg) => sent.push(msg) && {}, { navigate: () => {} });
+    setup.update({ access: 'child', parent: false, children: [] }, en, 'en', true, { prefix: '/lares', path: '/setup/add' });
+    await settle();
+    expect(setup._add.alive).toBe(false);
+    expect(sent).toEqual([]);
   });
 });
