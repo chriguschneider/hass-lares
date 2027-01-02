@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lares",
-        "description": "Wer sind die Eltern? Nur Eltern können Nuces geben, wegnehmen und ausgeben. Du kannst sie auch später auf der Seite von Lares wählen. Kinder werden danach hinzugefügt, unter Lares in Geräte & Dienste.",
+        "description": "Wer sind die Eltern? Nur Eltern können Nuces geben, wegnehmen und ausgeben. Du kannst sie auch später auf der Seite von Lares wählen. Kinder werden danach auf der Seite von Lares hinzugefügt.",
         "data": {
           "parents": "Eltern"
         },

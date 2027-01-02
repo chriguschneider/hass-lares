@@ -95,11 +95,19 @@ deletes all of them.
 
 ## Configuration
 
+Everything is set in **Setup** on the page of Lares, step by step or one by one:
+
 - **Parents**: the Home Assistant users who may change things (an
-  administrator alone is not enough), chosen in setup and in the options.
-- **Children**: added under Lares in Devices & services, each with a name, an
-  optional user, an optional tablet and Nuces per day (6 by default).
-- **Rules**: in Setup, under *Rules for everybody*.
+  administrator alone is not enough). As long as there is no parent, an
+  administrator chooses the first ones there.
+- **Children**: each with a name, a colour, an optional user, Nuces per day
+  (6 by default) and an optional tablet. Until the setup of a child is
+  finished, the user of that child sees nothing of Lares.
+- **Rules**: under *Rules for everybody*.
+
+The dialog of Home Assistant (Settings → Devices & services → Lares) is the
+other way to choose parents and add children.
+
 - **Page in the sidebar**: an option, on by default.
 
 ## Actions for parents

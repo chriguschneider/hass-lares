@@ -159,6 +159,7 @@ custom_components/lares/
 │   ├── lares-page.js    # the page: plain ES modules, no build step
 │   ├── page-today.js, page-activity.js, page-setup.js
 │   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
+│   ├── setup-steps.js, setup-humour.js, first-time.js, quips.js
 │   ├── lares-icons.js   # icon set of the sidebar entry, sends the hidden pages
 │   ├── design.js        # design.css of the family, unchanged
 │   ├── style.js, symbols.js, texts.js
@@ -280,7 +281,7 @@ Lessons from real integrations; several shipped with every test green.
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
 with its modules `page-today.js`, `page-activity.js`, `page-setup.js` (with `setup-parents.js`,
-`setup-child.js` and `setup-rules.js` behind it), `blocks.js`, `design.js`, `style.js`,
+`setup-child.js`, `setup-rules.js`, `setup-steps.js` and `setup-humour.js` behind it), `first-time.js`, `quips.js`, `blocks.js`, `design.js`, `style.js`,
 `symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
 release zip with the integration. They are plain ES modules with **no build step**: the
 committed files are what browsers run. The root `package.json` exists only
