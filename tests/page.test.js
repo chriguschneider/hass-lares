@@ -34,6 +34,7 @@ import {
   needsModel,
   chartModel,
   chartTarget,
+  weekAfterError,
   letterOf,
   statusModel,
   clampNuces,
@@ -1646,6 +1647,31 @@ describe('today: the view in a page', () => {
     at = 20 * 60 * 1000;
     today.update({ ...view }, en, 'en', { active: true });
     expect(calls.length).toBe(2);
+  });
+
+  it('keeps the last chart when loading it again fails (#167)', async () => {
+    let at = 0;
+    const view = parentView([alex()]);
+    const today = new TodayView(new FakeElement('section'), send, { memory: {}, navigate: () => {}, icon: '/icon.svg', now: () => at });
+    today.update(view, en, 'en', { active: true });
+    answers[0].resolve(WEEK);
+    await settle();
+    const heights = (chart) => chart.children[0].children.map((d) => d.children[0].children[0].style.height);
+    const before = heights(chartOf(today, 'Alex'));
+    // Five minutes later the next try fails: the chart stays, the fact stays hidden.
+    at = 6 * 60 * 1000;
+    today.update({ ...view }, en, 'en', { active: true });
+    expect(calls.length).toBe(2);
+    answers[1].reject(new Error('no'));
+    await settle();
+    expect(chartOf(today, 'Alex').hidden).toBe(false);
+    expect(heights(chartOf(today, 'Alex'))).toEqual(before);
+    const facts = cardOf(today, 'Alex').children.find((el) => el.className === 'facts');
+    expect(facts.children.map((el) => el.hidden)).toEqual([false, true]);
+    // The helper: the last answer, else none.
+    expect(weekAfterError(WEEK)).toBe(WEEK);
+    expect(weekAfterError(undefined)).toBeNull();
+    expect(weekAfterError(null)).toBeNull();
   });
 
   it('opens the statistics of the child when the chart is pressed', async () => {
