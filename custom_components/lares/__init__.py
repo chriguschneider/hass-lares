@@ -11,7 +11,6 @@ from homeassistant.helpers.typing import ConfigType
 from .access import Family
 from .actions import async_setup_actions
 from .const import (
-    CONF_NUCES_PER_DAY,
     CONF_PARENTS,
     CONF_SHOW_PAGE,
     DEFAULT_SHOW_PAGE,
@@ -50,8 +49,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     ):
         entry.async_on_unload(lambda: async_unregister_page(hass))
 
-    # A child added, changed or removed reloads the entry (update listener),
-    # so the store always works with the family as it is now.
+    # A child added, renamed or removed reloads the entry (update listener);
+    # anything else of the family is taken in place, so the store always
+    # works with the family as it is now.
     store = LaresStore(hass, Family.from_entry(entry), Rules.from_entry(entry))
     await store.async_load()
     entry.async_on_unload(store.async_unload)
@@ -62,7 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LaresConfigEntry) -> boo
     async def _async_update_listener(
         hass: HomeAssistant, entry: LaresConfigEntry
     ) -> None:
-        # The rules, the Nuces per day and the parents change on the page, and
+        # The rules, the parents and what a child has change on the page, and
         # an open page must not lose its view for that: they are taken in place.
         # Anything else reloads the entry, so changed options take effect.
         if _setup_key(entry) == setup:
@@ -98,12 +98,11 @@ def _setup_key(entry: LaresConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]
     }
     # Saving the dialog writes the default explicitly; that is no change.
     options.setdefault(CONF_SHOW_PAGE, DEFAULT_SHOW_PAGE)
+    # Devices and sensors follow the children and their names, so adding,
+    # removing and renaming reload. User, tablet, colour and Nuces per day
+    # live in the family of the store only and are taken in place (#84).
     children = {
-        subentry_id: (
-            subentry.subentry_type,
-            subentry.title,
-            {k: v for k, v in subentry.data.items() if k != CONF_NUCES_PER_DAY},
-        )
+        subentry_id: (subentry.subentry_type, subentry.title)
         for subentry_id, subentry in entry.subentries.items()
     }
     return options, children

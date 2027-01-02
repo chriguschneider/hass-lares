@@ -106,11 +106,31 @@ async def test_a_parent_sees_who_may_do_what_and_the_connection(
         "last_value": "2027-01-05T11:58:00+00:00",
         "problem": False,
     }
-    # No user ID and no tablet ID leaves the server.
+    # For the setup, a parent gets what each child has (#84) ...
+    assert result["children"] == [
+        {
+            "id": "alex",
+            "name": "Alex",
+            "own_user": True,
+            "user_id": users.alex.id,
+            "tablet": "tab-alex",
+            "nuces_per_day": 2,
+            "color": 0,
+        },
+        {
+            "id": "mia",
+            "name": "Mia",
+            "own_user": False,
+            "user_id": None,
+            "tablet": None,
+            "nuces_per_day": 2,
+            "color": 1,
+        },
+    ]
+    # ... and never the ID of a parent.
     text = str(result)
     assert users.robin.id not in text
-    assert users.alex.id not in text
-    assert "tab-alex" not in text
+    assert users.kim.id not in text
 
 
 @pytest.mark.parametrize("who", ["alex", "sam", "wall", "admin"])

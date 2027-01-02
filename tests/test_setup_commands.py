@@ -357,6 +357,8 @@ async def test_no_user_id_in_any_view(make_entry, users: Users, admin, connect) 
         client = await connect(user)
         text = str(await _view(client))
         assert not any(i in text for i in ids if i != user.id), user.name
-    # A parent sees the names, not the IDs, of the setup tab.
+    # The setup tab names the parents, never their IDs; the user IDs of the
+    # children are there for the setup (#84).
     text = str(await _send(await connect(users.robin), type="lares/setup"))
-    assert not any(i in text for i in ids)
+    assert not any(u.id in text for u in (users.robin, users.kim, admin))
+    assert users.alex.id in text

@@ -395,7 +395,7 @@ async def test_a_child_who_stops_being_one_gets_the_new_view(
         entry, subentry, data={**subentry.data, CONF_USER_ID: None}
     )
     await hass.async_block_till_done()
-    assert await _event(client, sub) is None
+    # Taken in place (#84): no reload, so no None in between.
     view = await _event(client, sub)
     assert view["access"] == "none"
     assert view["children"] == []

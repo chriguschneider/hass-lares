@@ -34,8 +34,9 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from .access import Family
+from .access import Family, async_check_child, is_choosable
 from .const import (
+    CONF_COLOR,
     CONF_NAME,
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
@@ -56,7 +57,7 @@ async def _user_options(hass: HomeAssistant) -> list[SelectOptionDict]:
     return [
         SelectOptionDict(value=user.id, label=user.name or user.id)
         for user in users
-        if user.is_active and not user.system_generated
+        if is_choosable(user)
     ]
 
 
@@ -223,33 +224,35 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 if tablets
                 else current.get(CONF_TABLET)
             )
-            owner = family.child_of(user_id)
-            tablet_owner = next(
-                (
-                    other
-                    for other in family.children.values()
-                    if tablet is not None and other.tablet == tablet
-                ),
-                None,
+            # The same check as the setup on the page (#84).
+            error = await async_check_child(
+                self.hass,
+                family,
+                child_id,
+                name=name,
+                user_id=user_id,
+                nuces_per_day=nuces,
+                tablet=tablet,
             )
-            if not name:
-                errors[CONF_NAME] = "no_name"
-            elif nuces < 0 or nuces != int(nuces):
-                errors[CONF_NUCES_PER_DAY] = "not_whole"
-            elif family.is_parent(user_id):
-                errors[CONF_USER_ID] = "child_is_parent"
-            elif owner is not None and owner.child_id != child_id:
-                errors[CONF_USER_ID] = "user_taken"
-            elif tablet_owner is not None and tablet_owner.child_id != child_id:
-                errors[CONF_TABLET] = "tablet_taken"
+            if error is not None:
+                field, code = error
+                errors[field] = code
             else:
-                data = {CONF_USER_ID: user_id, CONF_NUCES_PER_DAY: int(nuces)}
+                data: dict[str, Any] = {
+                    CONF_USER_ID: user_id,
+                    CONF_NUCES_PER_DAY: int(nuces),
+                }
                 if tablet is not None:
                     data[CONF_TABLET] = tablet
                 if child_id is None:
+                    # No colour field here: a new child gets one as on the page.
+                    data[CONF_COLOR] = family.free_color()
                     return self.async_create_entry(title=name, data=data)
+                subentry = entry.subentries[child_id]
+                if (color := subentry.data.get(CONF_COLOR)) is not None:
+                    data[CONF_COLOR] = color
                 return self.async_update_and_abort(
-                    entry, entry.subentries[child_id], title=name, data=data
+                    entry, subentry, title=name, data=data
                 )
             # A cleared field is missing from the input, so it is set explicitly.
             current = {

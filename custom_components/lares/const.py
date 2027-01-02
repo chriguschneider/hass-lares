@@ -26,6 +26,10 @@ CONF_NUCES_PER_DAY = "nuces_per_day"
 DEFAULT_NUCES_PER_DAY = 6
 # Optional: the device ID of the child's tablet (ADR-0005).
 CONF_TABLET = "tablet"
+# Optional: the colour of the child on the page, the number childColor() of
+# the page takes (#84). Without one the place in the family decides.
+CONF_COLOR = "color"
+COLORS = 10
 # The rules, in the options too; parents change them on the page (Rules),
 # and a change applies to later bookings only (ADR-0003).
 CONF_NUX_MINUTES = "nux_minutes"

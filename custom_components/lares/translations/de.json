@@ -77,7 +77,9 @@
         "not_whole": "Nur ganze Nuces, null oder mehr.",
         "child_is_parent": "Dieser Benutzer ist ein Elternteil und kann nicht zugleich Kind sein.",
         "user_taken": "Dieser Benutzer gehört schon zu einem anderen Kind.",
-        "tablet_taken": "Dieses Tablet gehört schon zu einem anderen Kind."
+        "tablet_taken": "Dieses Tablet gehört schon zu einem anderen Kind.",
+        "unknown_user": "Diesen Benutzer gibt es nicht mehr, er ist ausgeschaltet oder vom System angelegt.",
+        "unknown_tablet": "Dieses Tablet gibt es nicht mehr."
       }
     }
   },
