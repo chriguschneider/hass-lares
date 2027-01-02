@@ -25,6 +25,7 @@ import {
   spoken,
   timeOptions,
 } from './page-today.js';
+import { emptyOrFirstTime } from './first-time.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -457,7 +458,7 @@ export class ActivityView {
 
     this.root = element('div', 'view activity');
     this._placeholder = new Placeholder(['bookings', 'week', 'week', 'week']);
-    this._empty = new EmptyState(options.icon, options.navigate);
+    this._empty = new EmptyState(options.icon, options.navigate, callWS);
 
     this._chips = element('div', 'chips');
     this._chips.setAttribute('role', 'group');
@@ -496,7 +497,8 @@ export class ActivityView {
   }
 
   /** Called with every new view from the server and when the tab changes. */
-  update(view, texts, locale, active, firstDay) {
+  update(view, texts, locale, active, firstDay, prefix) {
+    this._prefix = prefix;
     const changed = view !== this._view || firstDay !== this._firstDay || active !== this._active;
     this._view = view;
     this._texts = texts;
@@ -587,7 +589,7 @@ export class ActivityView {
     const model = activityModel(this._view, this._state, this._texts, this._locale);
     this._model = model;
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
-    this._empty.show(model.empty && !model.rows ? model.empty : null);
+    this._empty.show(model.empty && !model.rows ? emptyOrFirstTime(model, this._view, this._texts, this._prefix) : null);
     this._renderChips(model.filter);
 
     // textContent, never innerHTML: names are not trusted markup.

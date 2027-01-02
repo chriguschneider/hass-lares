@@ -163,18 +163,18 @@ describe('setup: the page follows the address', () => {
     page.disconnectedCallback();
   });
 
-  it('without a parent: only Setup, every address leads to the parents, nothing else is asked', async () => {
+  it('without a parent: only Setup, every address leads to the first step, nothing else is asked', async () => {
     const view = { access: 'setup', parent: false, children: [], admin: true };
     const { page, moves, calls } = mount('/today', view);
     await settle();
     expect(visibleTabs(view)).toEqual(['setup']);
-    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/start/1']);
     expect(page._tab).toBe('setup');
     for (const name of TABS) expect(page._tabs[name].button.hidden).toBe(name !== 'setup');
     page.route = { prefix: '/lares', path: '/setup' };
-    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/start/1']);
     expect(calls.filter((type) => type !== 'lares/setup/users')).toEqual([]);
-    expect(page._setup._parents._back.back.hidden).toBe(true);
+    expect(page._setup._steps._parents._back.back.hidden).toBe(true);
     page.disconnectedCallback();
   });
 });

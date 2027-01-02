@@ -20,6 +20,7 @@ import {
   Placeholder,
   EmptyState,
 } from './blocks.js';
+import { emptyOrFirstTime } from './first-time.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
@@ -801,7 +802,7 @@ export class TodayView {
 
     this.root = element('div', 'view today');
     this._placeholder = new Placeholder(['status', 'child', 'child', 'child']);
-    this._empty = new EmptyState(options.icon, this._navigate);
+    this._empty = new EmptyState(options.icon, this._navigate, callWS);
     this._buildStatus();
     this._buildNeeds();
     this._kids = element('div', 'kids');
@@ -840,6 +841,7 @@ export class TodayView {
     this._texts = texts;
     this._locale = locale;
     this._since = extra.since ?? null;
+    this._prefix = extra.prefix;
     this._render();
   }
 
@@ -909,7 +911,7 @@ export class TodayView {
     this._model = model;
     this._memory.today = { nuces: this._state.nuces };
     this._placeholder.show(Boolean(model.loading), this._texts.loading);
-    this._empty.show(model.empty ?? null);
+    this._empty.show(emptyOrFirstTime(model, this._view, this._texts, this._prefix));
     this._renderStatus(model.status);
     this._renderNeeds(model.needs);
     this._kids.hidden = !model.cards?.length;

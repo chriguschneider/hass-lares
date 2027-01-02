@@ -103,7 +103,9 @@ export class ParentsPage {
     const retryActions = element('div', 'actions');
     retryActions.append(this._retry);
     this._problem.append(this._what, this._why, retryActions);
-    this._box.append(this._controlTitle, this._problem, this._list, this._empty, this._notAmong, this._actions, this._answer);
+    this._controlTitle.tabIndex = -1;
+    this._sentence = element('p', 'small');
+    this._box.append(this._controlTitle, this._sentence, this._problem, this._list, this._empty, this._notAmong, this._actions, this._answer);
 
     this._goodBox = element('section', 'box');
     this._goodTitle = element('h2');
@@ -121,12 +123,14 @@ export class ParentsPage {
 
   /** Puts the focus on the title; the page does this when it opens. */
   focusTitle() {
-    this._back.heading.focus?.();
+    (this._ctx?.steps ? this._controlTitle : this._back.heading).focus?.();
   }
 
   /**
    * ctx: { view, texts, locale, active, admin, base }. `active` is true
-   * while this page is the one shown.
+   * while this page is the one shown. `steps`: the first of the steps (#91)
+   * takes the page as its box: no way back, nothing is sent before the button,
+   * and `onUsed` is called once the parents are stored.
    */
   update(ctx) {
     const wasActive = this._active;
@@ -134,6 +138,8 @@ export class ParentsPage {
     this._active = ctx.active;
     this._base = ctx.base;
     this._setupMode = ctx.view?.access === 'setup';
+    // Nothing is sent before the button: without a parent, and in the steps.
+    this._deferred = this._setupMode || ctx.steps === true;
     if (!ctx.active) {
       // Gone: the next visit shows the users as they are then.
       this._layout = null;
@@ -168,7 +174,7 @@ export class ParentsPage {
     const fresh = initialSelection(users, this._setupMode);
     // Setup: what the parent chose stays; only unseen users start off.
     // Normal: the server's word is the truth.
-    this._selected = this._setupMode && this._users ? new Map([...fresh, ...this._selected].filter(([id]) => fresh.has(id))) : fresh;
+    this._selected = this._deferred && this._users ? new Map([...fresh, ...this._selected].filter(([id]) => fresh.has(id))) : fresh;
     this._users = users;
     this._names = new Map(users.map((user) => [user.id, user.name]));
     this._layout = orderUsers(users, this._layout, this._selected);
@@ -186,7 +192,7 @@ export class ParentsPage {
   }
 
   _toggle(id, next) {
-    if (this._setupMode) {
+    if (this._deferred) {
       // Nothing is saved before the button.
       this._selected.set(id, next);
       this._setAnswer(null);
@@ -211,9 +217,11 @@ export class ParentsPage {
     this._saving += 1;
     this._setAnswer({ text: t.saving });
     this._render();
+    let stored = false;
     try {
       await this._callWS(parentsMessage(this._chosenIds()));
       this._setAnswer({ text: t.saved, tone: 'ok' });
+      stored = true;
     } catch (error) {
       revert?.();
       this._setAnswer({ text: errorText(errorCode(error) ?? 'other', this._ctx.texts), tone: 'error' });
@@ -221,6 +229,7 @@ export class ParentsPage {
       this._saving -= 1;
     }
     this._render();
+    if (stored) this._ctx.onUsed?.();
   }
 
   _useChosen() {
@@ -247,7 +256,13 @@ export class ParentsPage {
     this._goodTitle.textContent = s.goodToKnowTitle;
     this._goodText.textContent = s.goodToKnow;
     this._addUser.textContent = s.addUser;
+    // As a step the page is the box alone, under the marks of the steps.
+    const steps = ctx.steps === true;
+    this._back.el.hidden = steps;
+    this._goodBox.hidden = steps;
     this._more.hidden = !ctx.admin;
+    this._sentence.hidden = !ctx.sentence;
+    this._sentence.textContent = ctx.sentence ?? '';
 
     this._problem.hidden = !this._failed;
     if (this._failed) {
@@ -348,7 +363,7 @@ export class ParentsPage {
   // Setup without a parent: the button and the line for somebody not chosen.
   _renderChoice(ctx, listed) {
     const s = ctx.texts.setup;
-    const show = this._setupMode && listed;
+    const show = this._deferred && listed;
     const ids = show ? this._chosenIds() : [];
     const names = ids.map((id) => this._names.get(id));
     this._actions.hidden = !(show && ids.length);

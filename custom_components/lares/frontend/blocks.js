@@ -118,25 +118,62 @@ export class Placeholder {
 
 /** Empty: the colour icon, one sentence, one button that leads on. */
 export class EmptyState {
-  constructor(icon, navigate) {
+  constructor(icon, navigate, callWS) {
     this.el = element('div', 'empty box');
     const img = element('img');
     img.alt = '';
     if (icon) img.src = icon;
+    this._title = element('h2');
     this._text = element('p');
     this._action = button('button main', () => {
       if (this._target) navigate?.(this._target);
     });
+    // A second, quiet button: sends one command, then leads on.
+    this._second = button('button plain', async () => {
+      const second = this._next;
+      if (!second || this._running) return;
+      this._running = true;
+      setBusy(this._second, true);
+      this._answer.textContent = '';
+      try {
+        await callWS?.(second.send);
+        navigate?.(second.then);
+      } catch {
+        this._answer.textContent = second.failed ?? '';
+      } finally {
+        this._running = false;
+        setBusy(this._second, false);
+      }
+    });
+    this._answer = element('p', 'answer problem');
+    this._answer.setAttribute('role', 'status');
     this.el.append(img, this._text, this._action);
   }
 
   show(empty) {
     this.el.hidden = !empty;
     if (!empty) return;
+    // Only what is used is in the box: the title and the second button
+    // belong to the first time (first-time.js).
+    if (empty.title) {
+      this._title.textContent = empty.title;
+      this.el.insertBefore(this._title, this._text);
+    } else {
+      this._title.remove();
+    }
     this._text.textContent = empty.text;
+    this._text.hidden = !empty.text;
     this._target = empty.action ?? null;
     this._action.hidden = !empty.action;
     this._action.textContent = empty.action?.text ?? '';
+    this._next = empty.second ?? null;
+    if (empty.second) {
+      this._second.textContent = empty.second.text;
+      this.el.append(this._second, this._answer);
+    } else {
+      this._second.remove();
+      this._answer.remove();
+    }
   }
 }
 
