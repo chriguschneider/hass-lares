@@ -1054,6 +1054,55 @@ h3.sub {
 .device-share > .bar {
   flex: 1 1 100%;
 }
+.stat > .number.nut {
+  min-width: 0;
+  justify-content: flex-start;
+  font-size: inherit;
+}
+.stat > .number.nut svg {
+  width: 1em;
+  height: 1em;
+}
+.app-list {
+  display: grid;
+  gap: 12px;
+}
+.app-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.app-name {
+  flex: 1 1 100px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-row > .value {
+  flex: none;
+  font-weight: 600;
+}
+.app-row > .bar,
+.app-row > .app-note {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.bars > .area > .series {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.bars .series polyline {
+  fill: none;
+  stroke: var(--primary-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
 .stats-grid .heat {
   grid-template-columns: auto repeat(24, minmax(0, 1fr));
 }

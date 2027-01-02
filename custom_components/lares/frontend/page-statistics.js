@@ -1,5 +1,5 @@
 // The statistics of one child (ADR-0010): screen time over a period, the
-// devices, and when on a device. Not yet a tab.
+// devices, the apps, the account of Nuces and when on a device. Not yet a tab.
 //
 // statisticsModel() decides everything that is shown from the answer of
 // `lares/statistics`; StatisticsView asks, drops late answers and puts the
@@ -8,7 +8,8 @@
 import { Placeholder, EmptyState, button, element, personLetter } from './blocks.js';
 import { emptyOrFirstTime } from './first-time.js';
 import { Bars, PERIODS, periodLine } from './stats-blocks.js';
-import { asLocale, childColor, formatMinutes, letterOf } from './page-today.js';
+import { nut } from './nut.js';
+import { asLocale, childColor, formatMinutes, letterOf, nucesText } from './page-today.js';
 import { fill } from './texts.js';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -62,15 +63,21 @@ export function periodTitle(answer, texts, locale) {
   return format(locale, { year: 'numeric' }).format(utc(start));
 }
 
+/** What a period is compared with: "yesterday", "the week before". */
+export function compareRef(answer, texts, locale) {
+  const { period, offset } = answer;
+  const weekday = period === 'week' && offset === 0 && isNum(answer.now) ? weekdayName(answer.now, locale) : null;
+  const key = `${period}${offset === 0 && (period !== 'week' || weekday) ? '0' : ''}`;
+  return fill(texts.stats.ref[key], { weekday });
+}
+
 /** The sentence after the number: "a day on average, 8 min less than …". */
 export function sentence(answer, entry, texts, locale) {
   const t = texts.stats;
   const { period, offset } = answer;
   const base = period === 'day' ? (offset === 0 ? t.soFarToday : t.onThisDay) : t.perDay;
   if (!isNum(entry.average) || !isNum(entry.before)) return `${base}, ${t.nothingToCompare}`;
-  const weekday = period === 'week' && offset === 0 && isNum(answer.now) ? weekdayName(answer.now, locale) : null;
-  const key = `${period}${offset === 0 && (period !== 'week' || weekday) ? '0' : ''}`;
-  const ref = fill(t.ref[key], { weekday });
+  const ref = compareRef(answer, texts, locale);
   const diff = Math.round(entry.average) - Math.round(entry.before);
   const how = diff === 0 ? t.same : diff < 0 ? t.less : t.more;
   return `${base}, ${fill(how, { diff: formatMinutes(Math.abs(diff), texts), ref })}`;
@@ -175,6 +182,109 @@ export function chartModel(answer, entry, texts, locale) {
     ],
     hourNote: answer.period === 'day',
   };
+}
+
+// -- apps ------------------------------------------------------------------------
+
+/**
+ * The apps of the period. ``null`` when the server sent none (an answer
+ * without the field). Hatched when nothing is written down at all or the
+ * whole period lies before the first day; else the list, with the sentence
+ * where the period starts earlier than that day.
+ */
+export function appsModel(answer, entry, texts, locale) {
+  if (!Array.isArray(entry.apps)) return null;
+  const t = texts.stats;
+  const since = typeof entry.apps_since === 'string' && entry.apps_since ? entry.apps_since : null;
+  const model = { title: t.apps, noData: t.noData, items: [], empty: null, since: null, note: null };
+  if (since === null || String(answer.end) < since) return { ...model, hatched: true };
+  const most = Math.max(0, ...entry.apps.map((app) => (isNum(app.minutes) ? app.minutes : 0)));
+  model.hatched = false;
+  model.items = entry.apps.map((app) => {
+    const name = typeof app.name === 'string' && app.name.trim() ? app.name.trim() : t.noValue;
+    const known = isNum(app.minutes);
+    const change = isNum(app.change) ? Math.round(app.change) : null;
+    const how =
+      change === null
+        ? null
+        : change === 0
+          ? t.changeSame
+          : fill(change > 0 ? t.changeUp : t.changeDown, { diff: formatMinutes(Math.abs(change), texts) });
+    return {
+      name,
+      share: known && most > 0 ? app.minutes / most : 0,
+      time: known ? formatMinutes(app.minutes, texts) : t.noValue,
+      change: how,
+      allowed: app.always_allowed === true ? t.appAllowed : null,
+    };
+  });
+  if (!model.items.length) model.empty = t.noApps;
+  if (String(answer.start) < since) {
+    model.since = fill(t.appsSince, { date: format(locale, { day: 'numeric', month: 'short' }).format(utc(since)) });
+  }
+  if (model.items.some((item) => item.change !== null)) model.note = fill(t.changeNote, { ref: compareRef(answer, texts, locale) });
+  return model;
+}
+
+// -- the account of Nuces --------------------------------------------------------
+
+/**
+ * The account of the period: the balance at its end, what came in and went
+ * out, and for week, month and year a chart. ``null`` when the server sent no
+ * account. A day has the number and the sentence only. A balance below 0 is
+ * read as it is; the chart draws it at 0.
+ */
+export function accountModel(answer, entry, texts, locale) {
+  const n = entry.nuces;
+  if (!n || !isNum(n.received)) return null;
+  const t = texts.stats;
+  const period = answer.period;
+  const balance = (value) => (isNum(value) ? String(value) : t.noValue);
+  const spent = (isNum(n.tablet) ? n.tablet : 0) + (isNum(n.pocket_money) ? n.pocket_money : 0);
+  const rest = {
+    number: balance(n.balance),
+    text: isNum(n.balance) ? fill(t.accountSentence, { received: nucesText(n.received, texts), spent: nucesText(spent, texts) }) : t.noData,
+  };
+  const model = { title: t.account, number: rest.number, sentence: rest.text, chart: null, hatched: false, noData: t.noData };
+  if (period === 'day') return model;
+  const incoming = Array.isArray(n.in) ? n.in : [];
+  const outgoing = Array.isArray(n.out) ? n.out : [];
+  const stand = Array.isArray(n.stand) ? n.stand : [];
+  const year = period === 'year';
+  if (!(year ? stand : incoming).some(isNum)) return { ...model, hatched: true };
+  const at = stand.map((_, i) => i);
+  const names = columnNames(answer, at, texts, locale);
+  const missing = at.filter((i) => (year ? !isNum(stand[i]) : !isNum(incoming[i])));
+  const now = isNum(answer.now) && answer.now >= 0 && answer.now < at.length ? answer.now : undefined;
+  model.chart = {
+    label: t.account,
+    columns: year
+      ? stand.map((v) => [isNum(v) ? Math.max(v, 0) : null])
+      : at.map((i) => [isNum(incoming[i]) ? incoming[i] : null, isNum(outgoing[i]) ? outgoing[i] : null]),
+    side: !year,
+    line: year ? undefined : stand,
+    now,
+    labels: names.map((name) => name.short),
+    missing,
+    rest,
+    colors: ['var(--accent)', 'var(--cold)'],
+    read: (c) => {
+      const label = names[c].long;
+      if (missing.includes(c)) return { number: t.noValue, text: `${label}: ${t.noData}` };
+      return {
+        number: balance(stand[c]),
+        text: fill(t.accountRead, { label, received: nucesText(incoming[c] ?? 0, texts), spent: nucesText(outgoing[c] ?? 0, texts) }),
+      };
+    },
+    legend: year
+      ? [{ text: t.legendMonthEnd, color: 'var(--accent)' }]
+      : [
+          { text: t.legendReceived, color: 'var(--accent)' },
+          { text: t.legendSpent, color: 'var(--cold)' },
+          { text: t.legendBalance, color: 'var(--primary-color)', line: true },
+        ],
+  };
+  return model;
 }
 
 // -- devices and the hours of the week ------------------------------------------
@@ -308,6 +418,8 @@ export function statisticsModel(view, state, answer, texts, locale) {
       chart: none ? null : chartModel(answer, entry, texts, locale),
       released: released === null ? null : { text: fill(t.released, { minutes: formatMinutes(released, texts) }), note: t.releasedNote },
     },
+    apps: appsModel(answer, entry, texts, locale),
+    account: accountModel(answer, entry, texts, locale),
     devices: none ? null : devicesModel(entry, texts) && { title: t.devices, items: devicesModel(entry, texts) },
     heat:
       answer.period === 'day'
@@ -317,6 +429,18 @@ export function statisticsModel(view, state, answer, texts, locale) {
 }
 
 // -- the DOM ---------------------------------------------------------------------
+
+function legendItems(items) {
+  return items.map((item) => {
+    const entry = element('span');
+    const swatch = element('i', item.dashed ? 'line dashed' : item.line ? 'line' : '');
+    swatch.style.setProperty('--k', item.color);
+    const text = element('span');
+    text.textContent = item.text;
+    entry.append(swatch, text);
+    return entry;
+  });
+}
 
 /**
  * The view in a container. ``callWS`` sends a command and resolves with its
@@ -388,6 +512,32 @@ export class StatisticsView {
     this._devicesTitle = element('h2');
     this._devicesList = element('div', 'device-shares');
     this._devices.append(this._devicesTitle, this._devicesList);
+    // Apps
+    this._apps = element('section', 'box third');
+    this._appsTitle = element('h2');
+    this._appsList = element('div', 'app-list');
+    this._appsNoData = element('div', 'no-data unknown-area');
+    this._appsNoDataText = element('span');
+    this._appsNoData.append(this._appsNoDataText);
+    this._appsEmpty = element('p', 'small');
+    this._appsSince = element('p', 'small');
+    this._appsNote = element('p', 'small');
+    this._apps.append(this._appsTitle, this._appsNoData, this._appsList, this._appsEmpty, this._appsNote, this._appsSince);
+    // The account of Nuces
+    this._account = element('section', 'box two-thirds');
+    this._accountTitle = element('h2');
+    const balance = element('div', 'stat');
+    this._balance = element('span', 'number nut');
+    this._balanceText = element('span');
+    this._balance.append(nut('account-nut'), this._balanceText);
+    this._accountSentence = element('span');
+    balance.append(this._balance, this._accountSentence);
+    this._accountBars = new Bars({ number: this._balanceText, sentence: this._accountSentence });
+    this._accountLegend = element('div', 'legend');
+    this._accountNoData = element('div', 'no-data unknown-area');
+    this._accountNoDataText = element('span');
+    this._accountNoData.append(this._accountNoDataText);
+    this._account.append(this._accountTitle, balance, this._accountNoData, this._accountBars.el, this._accountLegend);
     // When on a device
     this._heat = element('section', 'box wide');
     this._heatTitle = element('h2');
@@ -399,7 +549,7 @@ export class StatisticsView {
     this._heatNoDataText = element('span');
     this._heatNoData.append(this._heatNoDataText);
     this._heat.append(this._heatTitle, this._heatNoData, this._heatGrid, this._readout);
-    this._grid.append(this._screen, this._devices, this._heat);
+    this._grid.append(this._screen, this._devices, this._account, this._apps, this._heat);
   }
 
   /** ``extra``: ``active`` (false while another tab shows) and ``prefix``. */
@@ -532,17 +682,7 @@ export class StatisticsView {
           }),
         );
       }
-      this._legend.replaceChildren(
-        ...chart.legend.map((item) => {
-          const entry = element('span');
-          const swatch = element('i', item.dashed ? 'line dashed' : '');
-          swatch.style.setProperty('--k', item.color);
-          const text = element('span');
-          text.textContent = item.text;
-          entry.append(swatch, text);
-          return entry;
-        }),
-      );
+      this._legend.replaceChildren(...legendItems(chart.legend));
       this._hourNote.textContent = chart.hourNote ? this._texts.stats.hourNote : '';
     }
 
@@ -566,8 +706,64 @@ export class StatisticsView {
       );
     }
 
+    this._renderApps(model.apps);
+    this._renderAccount(model.account);
     this._heat.hidden = !model.heat;
     if (model.heat) this._renderHeat(model.heat, model.noData);
+  }
+
+  _renderApps(apps) {
+    this._apps.hidden = !apps;
+    if (!apps) return;
+    this._appsTitle.textContent = apps.title;
+    this._appsNoData.hidden = !apps.hatched;
+    this._appsNoDataText.textContent = apps.noData;
+    this._appsList.hidden = apps.hatched;
+    this._appsEmpty.hidden = apps.hatched || !apps.empty;
+    this._appsEmpty.textContent = apps.empty ?? '';
+    this._appsNote.hidden = !apps.note;
+    this._appsNote.textContent = apps.note ?? '';
+    this._appsSince.hidden = !apps.since;
+    this._appsSince.textContent = apps.since ?? '';
+    this._appsList.replaceChildren(
+      ...apps.items.map((item) => {
+        const row = element('div', 'app-row');
+        const name = element('span', 'app-name');
+        name.textContent = item.name;
+        const value = element('span', 'value');
+        value.textContent = item.time;
+        const bar = element('div', 'bar');
+        const fillBar = element('i');
+        fillBar.style.width = `${Math.round(item.share * 100)}%`;
+        bar.append(fillBar);
+        row.append(name, value, bar);
+        const notes = [item.change, item.allowed].filter(Boolean);
+        if (notes.length) {
+          const note = element('span', 'app-note small');
+          note.textContent = notes.join(' · ');
+          row.append(note);
+        }
+        return row;
+      }),
+    );
+  }
+
+  _renderAccount(account) {
+    this._account.hidden = !account;
+    if (!account) return;
+    this._accountTitle.textContent = account.title;
+    const chart = account.chart;
+    this._accountNoData.hidden = !account.hatched;
+    this._accountNoDataText.textContent = account.noData;
+    this._accountBars.el.hidden = !chart;
+    this._accountLegend.hidden = !chart;
+    if (!chart) {
+      this._balanceText.textContent = account.number;
+      this._accountSentence.textContent = account.sentence;
+      return;
+    }
+    this._accountBars.update(chart);
+    this._accountLegend.replaceChildren(...legendItems(chart.legend));
   }
 
   _renderHeat(heat, noData) {
