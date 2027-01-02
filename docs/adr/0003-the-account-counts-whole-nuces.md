@@ -70,3 +70,7 @@ made up. Accounts that exist are not touched.
 
 Removing a child deletes its account and bookings. That is the one way a booking
 goes before 400 days, and the page asks first. Decided by: owner, ADR-0008.
+
+## Amendment 2027-01-02 (ADR-0010)
+
+Bookings are kept 800 days instead of 400, so that a year and the one before can be shown. The balance of a past day is the balance now minus what was booked after that day. Decided by: ADR-0010.

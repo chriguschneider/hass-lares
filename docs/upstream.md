@@ -164,6 +164,20 @@ Entities of the account (for the apps):
 - Both lists may be cut to fit 16 KB; then the attribute `truncated` is `true`.
 - The device of the tablet points to the account with `via_device_id`.
 
+### Screen time and apps of one device
+
+- **Read:** 2027-01-02 in the code of HAFamilyLink 2.11.0 (`sensor.py`, `client/api.py`, `coordinator.py`), **not measured** on a device.
+- The sensor `device_daily_screen_time` (state class `total_increasing`, `min`) has an attribute `apps` of its own: `name`, `package`, `time`, `minutes` (one decimal), most used first, of this device only. It is `[]` without usage, missing while the device has no data, and cut to fit 15000 bytes, then `truncated` is `true`. It has **no** attribute `date`.
+- Screen time and apps are the sessions of the current date in the time zone of Home Assistant. Values of an earlier day are not served as today's.
+- `name` is the package name when Google gives no title.
+- The attributes are recorded by the recorder, so past days can be read from the history while it keeps states.
+
+### Long-term statistics
+
+- **Read:** 2027-01-02, Home Assistant 2026.10.4 (`components/recorder/statistics.py`, `purge.py`, `components/sensor/recorder.py`) and <https://www.home-assistant.io/integrations/history/>.
+- `statistics_during_period(hass, start, end, statistic_ids, period, units, types)` runs in the executor of the recorder; `period` `day`/`month` follow the time zone of Home Assistant; row `start` is a timestamp in seconds. Purging removes short-term statistics, never the hourly ones.
+- A `total_increasing` value below 90 % of the one before counts as a new cycle.
+
 ### How the actions behave
 
 - **Read:** 2027-01-01 in the code of HAFamilyLink 2.11.0 (`__init__.py`,

@@ -49,3 +49,5 @@ becomes `Superseded by ADR-NNNN`.
 - [0006 — The interface is a page in the sidebar](0006-a-page-in-the-sidebar.md)
 - [0007 — The rules are options, changed on the page by parents](0007-the-rules-are-options-changed-on-the-page.md)
 - [0008 — Lares is the place for everything about the children and their devices](0008-everything-about-the-children.md)
+- [0009 — A child can have several devices, and a photo](0009-several-devices-per-child.md)
+- [0010 — Statistics come from the recorder and from app times Lares keeps](0010-statistics-and-kept-app-times.md)

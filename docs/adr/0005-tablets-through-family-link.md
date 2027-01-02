@@ -145,3 +145,7 @@ screen before the first household moves to Lares; "Not proven yet" above no
 longer blocks a release or a move. What stays unchecked is what the screen shows
 at the moment time is added, and the README says so. The original text stays.
 Decided by: owner (#18).
+
+## Amendment 2027-01-02 (ADR-0009, ADR-0010)
+
+A child can have several devices; each of release, stop, lock and unlock acts on one (ADR-0009). The adapter also names a device, lists the devices of the same account with their screen time sensor and reads the apps of one device; the apps of a day are kept (ADR-0010). Decided by: ADR-0009, ADR-0010.
