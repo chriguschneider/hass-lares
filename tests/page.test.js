@@ -2224,7 +2224,17 @@ describe('today: the view in a page', () => {
     // Breaking anywhere is only for what people typed: names, and the names of apps.
     const anywhere = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*){[^}]*overflow-wrap:\s*anywhere/g)].map((m) => m[1].trim());
     // The names of devices are typed in Family Link (#128).
-    expect(anywhere).toEqual(['.dev-name', '.choice.devices > button', '.who > h3', '.week-child > .name', '.measure .text', '.setup .row .text']);
+    // So are the names of children and of devices in the statistics (#134).
+    expect(anywhere).toEqual([
+      '.dev-name',
+      '.choice.devices > button',
+      '.who > h3',
+      '.week-child > .name',
+      '.measure .text',
+      '.setup .row .text',
+      '.chip-name',
+      '.device-name',
+    ]);
     expect(STYLE).not.toMatch(/\.child\s*{[^}]*overflow-wrap/);
   });
 
