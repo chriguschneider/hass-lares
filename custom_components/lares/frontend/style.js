@@ -1057,7 +1057,8 @@ h3.sub {
 .stat > .number.nut {
   min-width: 0;
   justify-content: flex-start;
-  font-size: inherit;
+  /* The size of .number: .nut comes later and would make it 18px. */
+  font-size: 32px;
 }
 .stat > .number.nut svg {
   width: 1em;
