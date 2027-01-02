@@ -19,7 +19,6 @@ import {
   roundSymbol,
   settingRow,
 } from './blocks.js';
-import { formatDateTime } from './page-activity.js';
 import {
   EmptyState,
   Placeholder,
@@ -27,6 +26,7 @@ import {
   childColor,
   errorCode,
   errorText,
+  formatDateTime,
   letterOf,
 } from './page-today.js';
 import { STEP_COUNT, storedStep } from './first-time.js';

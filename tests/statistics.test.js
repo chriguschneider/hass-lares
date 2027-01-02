@@ -8,7 +8,9 @@ import {
   heatLevel,
   heatMove,
   periodTitle,
+  resolveStatisticsPath,
   sentence,
+  statisticsAddress,
   statisticsMessage,
   statisticsModel,
 } from '../custom_components/lares/frontend/page-statistics.js';
@@ -68,13 +70,17 @@ function answer(period = 'week', more = {}, entry = {}) {
   };
 }
 
+// ``callWS`` gets the statistics, ``bookings`` the commands lares/bookings.
 function make(respond = () => Promise.resolve(answer()), options = {}) {
   const callWS = vi.fn(respond);
+  const bookings = vi.fn(options.bookings ?? (() => Promise.resolve({ bookings: [], more: false, cursor: null })));
+  const send = (msg) => (msg.type === 'lares/bookings' ? bookings(msg) : callWS(msg));
+  const navigate = vi.fn();
   const memory = options.memory ?? {};
   const container = new FakeElement('div');
-  const view = new StatisticsView(container, callWS, { memory });
-  view.update(options.view ?? VIEW, EN, 'en');
-  return { view, callWS, memory, container };
+  const view = new StatisticsView(container, send, { memory, navigate });
+  view.update(options.view ?? VIEW, EN, 'en', { prefix: '/lares', at: options.at });
+  return { view, callWS, bookings, navigate, memory, container };
 }
 
 describe('the command', () => {
@@ -119,17 +125,45 @@ describe('the command', () => {
     expect(callWS).toHaveBeenLastCalledWith(expect.objectContaining({ period: 'month', offset: 0 }));
   });
 
-  it('asks again when the child changes, and keeps period and offset', async () => {
-    const { view, callWS } = make();
+  it('navigates with a chip, asks again when the address names another child, and keeps period and offset', async () => {
+    const { view, callWS, navigate } = make();
     await flush();
     view._line.earlier.click();
     await flush();
     const chips = byClass(view._chips, 'chip');
     expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
     chips[1].click();
+    // The chip only leads to the address; the address decides the child.
+    expect(navigate).toHaveBeenLastCalledWith({ path: '/lares/statistics/sam' });
+    expect(view._state.child).toBe('alex');
+    view.update(VIEW, EN, 'en', { prefix: '/lares', at: { child: 'sam', bookings: false } });
     await flush();
     expect(callWS).toHaveBeenLastCalledWith({ type: 'lares/statistics', period: 'week', offset: -1, child: 'sam' });
     expect(byClass(view._chips, 'chip').map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+  });
+
+  it('leads an unknown child to the statistics without a child, in place of the address', async () => {
+    const { view, callWS, navigate } = make(undefined, { at: { child: 'nobody', bookings: false } });
+    await flush();
+    expect(navigate).toHaveBeenCalledWith({ path: '/lares/statistics', replace: true });
+    // Meanwhile the first child.
+    expect(callWS).toHaveBeenCalledWith(expect.objectContaining({ child: 'alex' }));
+    expect(view._state.child).toBe('alex');
+  });
+
+  it('shows a child only itself, also at the address of a sibling', async () => {
+    const kid = { parent: false, children: [VIEW.children[1]] };
+    const { callWS, navigate } = make(undefined, { view: kid, at: { child: 'alex', bookings: false } });
+    await flush();
+    expect(navigate).toHaveBeenCalledWith({ path: '/lares/statistics', replace: true });
+    expect(callWS.mock.calls.every(([msg]) => msg.child === 'sam')).toBe(true);
+  });
+
+  it('does not lead anywhere while another tab shows', () => {
+    const navigate = vi.fn();
+    const view = new StatisticsView(new FakeElement('div'), vi.fn(() => new Promise(() => {})), { navigate });
+    view.update(VIEW, EN, 'en', { prefix: '/lares', active: false, at: { child: 'nobody', bookings: false } });
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('drops a late answer to an older question', async () => {
@@ -145,14 +179,15 @@ describe('the command', () => {
     expect(view._model.line.title).toBe('January 2027');
   });
 
-  it('keeps the state in MEMORY and opens the page again where it was', async () => {
+  it('keeps only period and offset in MEMORY and opens the page again where it was', async () => {
     const memory = {};
-    const { view } = make(undefined, { memory });
+    const { view } = make(undefined, { memory, at: { child: 'sam', bookings: false } });
     await flush();
     view._line.radios[3].click();
     await flush();
     view._line.earlier.click();
-    expect(memory.statistics).toEqual({ period: 'year', offset: -1, child: 'alex' });
+    expect(memory.statistics).toEqual({ period: 'year', offset: -1 });
+    // The child comes from the address, not from the memory.
     const again = make(undefined, { memory });
     await flush();
     expect(again.callWS).toHaveBeenCalledWith({ type: 'lares/statistics', period: 'year', offset: -1, child: 'alex' });
@@ -659,6 +694,122 @@ describe('the account of Nuces', () => {
   });
 });
 
+describe('the addresses', () => {
+  it('name the child and its bookings', () => {
+    expect(statisticsAddress('/lares')).toBe('/lares/statistics');
+    expect(statisticsAddress(undefined, 'alex')).toBe('/lares/statistics/alex');
+    expect(statisticsAddress('/lares', 'alex', true)).toBe('/lares/statistics/alex/bookings');
+    expect(statisticsAddress('/lares', 'a b/c')).toBe('/lares/statistics/a%20b%2Fc');
+    expect(resolveStatisticsPath('/statistics')).toEqual({ child: null, bookings: false, canonical: [] });
+    expect(resolveStatisticsPath('/statistics/alex')).toEqual({ child: 'alex', bookings: false, canonical: ['alex'] });
+    expect(resolveStatisticsPath('/statistics/alex/bookings')).toEqual({ child: 'alex', bookings: true, canonical: ['alex', 'bookings'] });
+    expect(resolveStatisticsPath('/statistics/a%20b%2Fc').child).toBe('a b/c');
+  });
+
+  it('cut off what is no page', () => {
+    expect(resolveStatisticsPath('/statistics/alex/nothing').canonical).toEqual(['alex']);
+    expect(resolveStatisticsPath('/statistics/alex/bookings/more').canonical).toEqual(['alex']);
+    expect(resolveStatisticsPath('/today')).toEqual({ child: null, bookings: false, canonical: [] });
+    expect(resolveStatisticsPath(undefined).child).toBeNull();
+    // A broken escape is taken as it is, and then is no child.
+    expect(resolveStatisticsPath('/statistics/%E0').child).toBe('%E0');
+  });
+});
+
+const BOOKING = {
+  id: 'b1',
+  time: '2027-01-05T10:00:00+00:00',
+  kind: 'given',
+  lines: [{ child: 'alex', amount: 1 }],
+  value: null,
+  by: { name: 'Kim' },
+};
+
+describe('the latest bookings', () => {
+  it('asks for five of the child up to the end of the period, after the statistics', async () => {
+    const { bookings } = make();
+    expect(bookings).not.toHaveBeenCalled();
+    await flush();
+    expect(bookings).toHaveBeenCalledTimes(1);
+    expect(bookings).toHaveBeenCalledWith({ type: 'lares/bookings', limit: 5, child: 'alex', until: '2027-01-10' });
+  });
+
+  it('asks again for an earlier period and after a new view, not for every update', async () => {
+    const { view, bookings } = make((msg) =>
+      Promise.resolve(msg.offset === -1 ? answer('week', { offset: -1, start: '2026-12-28', end: '2027-01-03' }) : answer()),
+    );
+    await flush();
+    view.update(view._view, EN, 'en', { prefix: '/lares' });
+    expect(bookings).toHaveBeenCalledTimes(1);
+    view._line.earlier.click();
+    await flush();
+    expect(bookings).toHaveBeenLastCalledWith(expect.objectContaining({ until: '2027-01-03' }));
+    view.update({ ...VIEW }, EN, 'en', { prefix: '/lares' });
+    await flush();
+    expect(bookings).toHaveBeenCalledTimes(3);
+  });
+
+  it('are rows with the letter, what, when and who, and Show all leads to the list', async () => {
+    const { view, navigate } = make(undefined, { bookings: () => Promise.resolve({ bookings: [BOOKING], more: false, cursor: 'x' }) });
+    await flush();
+    await flush();
+    const box = view._latestBox.el;
+    expect(box.hidden).toBe(false);
+    expect(box.className).toBe('box third latest');
+    expect(box.children[0].textContent).toBe('Latest bookings');
+    const rows = byClass(box, 'booking');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].children[0].getAttribute('aria-label')).toBe('Alex');
+    expect(rows[0].children[1].children[0].textContent).toBe('Given');
+    expect(rows[0].children[1].children[1].textContent).toMatch(/2027.* · Kim$/);
+    const all = view._latestBox._all;
+    expect(all.hidden).toBe(false);
+    expect(all.textContent).toBe('Show all');
+    all.click();
+    expect(navigate).toHaveBeenLastCalledWith({ path: '/lares/statistics/alex/bookings' });
+  });
+
+  it('say so when there is none, and offer Try again after a failure', async () => {
+    let fail = true;
+    const { view, bookings } = make(undefined, {
+      bookings: () => (fail ? Promise.reject({ code: 3 }) : Promise.resolve({ bookings: [], more: false, cursor: null })),
+    });
+    await flush();
+    await flush();
+    const texts = () => [...view._latestBox.el.visible()].map((el) => el.textContent);
+    expect(texts()).toContain(EN.bookings.failed);
+    fail = false;
+    [...view._latestBox.el.visible()].find((el) => el.tagName === 'BUTTON' && el.textContent === 'Try again').click();
+    await flush();
+    expect(bookings).toHaveBeenCalledTimes(2);
+    expect(texts()).toContain('No bookings yet.');
+    expect(view._latestBox._all.hidden).toBe(true);
+  });
+});
+
+describe('the list of bookings behind the statistics', () => {
+  it('is a page of its own, with the full list of the child and no statistics', async () => {
+    const { view, callWS, bookings } = make(undefined, {
+      at: { child: 'sam', bookings: true },
+      bookings: () => Promise.resolve({ bookings: [{ ...BOOKING, lines: [{ child: 'sam', amount: 1 }] }], more: false, cursor: null }),
+    });
+    await flush();
+    expect(callWS).not.toHaveBeenCalled();
+    expect(bookings).toHaveBeenCalledWith({ type: 'lares/bookings', limit: 20, child: 'sam' });
+    expect(view._bookings.el.hidden).toBe(false);
+    expect(view._grid.hidden).toBe(true);
+    expect(view._line.el.hidden).toBe(true);
+    expect(view._bookings._way.heading.textContent).toBe('Bookings of Sam');
+    view._bookings._way.back.click();
+    expect(view._navigate).toHaveBeenLastCalledWith({ path: '/lares/statistics/sam' });
+    // Back at the statistics: the list goes, the statistics come.
+    view.update(VIEW, EN, 'en', { prefix: '/lares', at: { child: 'sam', bookings: false } });
+    await flush();
+    expect(view._bookings.el.hidden).toBe(true);
+    expect(callWS).toHaveBeenCalledWith(expect.objectContaining({ child: 'sam' }));
+  });
+});
+
 describe('the texts and the style', () => {
   it('have the same keys in both languages', () => {
     const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`]));
@@ -668,7 +819,7 @@ describe('the texts and the style', () => {
 
   it('lets names shrink and break, rows wrap, and fixes no new width above 288 px', () => {
     const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
-    for (const selector of ['\\.chip-name', '\\.device-name', '\\.app-name']) {
+    for (const selector of ['\\.chip-name', '\\.device-name', '\\.app-name', '\\.booking > \\.text']) {
       expect(rule(selector), selector).toMatch(/min-width:\s*0;/);
       expect(rule(selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
     }
@@ -676,7 +827,9 @@ describe('the texts and the style', () => {
     expect(rule('\\.chip')).toMatch(/min-width:\s*0;/);
     expect(rule('\\.device-share')).toMatch(/flex-wrap:\s*wrap;/);
     expect(rule('\\.app-row')).toMatch(/flex-wrap:\s*wrap;/);
-    const block = STYLE.slice(STYLE.indexOf('/* Statistics of one child'));
+    expect(rule('\\.row\\.booking')).toMatch(/flex-wrap:\s*wrap;/);
+    const block =
+      STYLE.slice(STYLE.indexOf('/* A booking:'), STYLE.indexOf('.problem-box strong')) + STYLE.slice(STYLE.indexOf('/* Statistics of one child'));
     const widths = [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
     expect(widths.filter((w) => w > 288)).toEqual([]);
   });

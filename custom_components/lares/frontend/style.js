@@ -627,8 +627,7 @@ h2 .quip {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s3);
 }
-.placeholder .status,
-.placeholder .bookings {
+.placeholder .status {
   grid-column: 1 / -1;
   min-height: 70px;
 }
@@ -641,50 +640,6 @@ h2 .quip {
   gap: 12px;
 }
 
-/* Activity: the chips over the full width, the bookings in two thirds and
-   the week with the apps in one third. The week comes first in the page
-   (page-activity.js); dense puts the bookings left of it in the same row.
-   The two columns need about 760 px of page (measured with the sidebar of
-   Home Assistant open, #62); below that, and on a narrow screen, one column
-   with the week first. */
-.activity {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  grid-auto-flow: row dense;
-  align-items: start;
-}
-.activity > :not(.bookings):not(.side) {
-  grid-column: 1 / -1;
-}
-.activity > .bookings {
-  grid-column: 1;
-}
-.activity > .side {
-  grid-column: 2;
-}
-@container page (max-width: 759px) {
-  .activity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .activity > .bookings,
-  .activity > .side {
-    grid-column: 1 / -1;
-  }
-}
-.narrow .activity {
-  grid-template-columns: minmax(0, 1fr);
-}
-.narrow .activity > .bookings,
-.narrow .activity > .side {
-  grid-column: 1 / -1;
-}
-.side {
-  display: grid;
-  gap: var(--s3);
-  min-width: 0;
-}
-.narrow .side {
-  gap: 12px;
-}
 .box > h2 {
   margin-bottom: var(--s2);
 }
@@ -730,88 +685,27 @@ h2 .quip {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* This week: the days as a small line below the title. Per child the
-   letter, the name at the left and the Nuces spent at the right, the bar in
-   its colour on a line of its own below them, so the name has the width of
-   the box; the small line below from the name on. */
-.week > .week-days {
-  margin: calc(-1 * var(--s1)) 0 12px;
+/* A booking: the letter, what it was for with when and who below it, the
+   Nuces at the right. What it was for may break; the row may wrap. */
+.row.booking {
+  flex-wrap: wrap;
 }
-.week-list {
-  display: grid;
-  gap: 12px;
-}
-.week-child {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--s1) var(--s2);
+.booking > .text {
+  flex: 1 1 0;
   min-width: 0;
-}
-.week-child > .name {
   overflow-wrap: anywhere;
-}
-.week-child > .bar {
-  grid-row: 2;
-  grid-column: 2 / -1;
-}
-.week-child > .value {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.week-child > .small {
-  grid-column: 2 / -1;
 }
 .booking time {
   display: block;
 }
-.groups {
-  display: grid;
-  gap: var(--s4);
+.latest > .more,
+.bookings-page .more {
+  margin-top: var(--s2);
 }
-.group {
+.bookings-page {
   display: grid;
-  gap: var(--s1);
+  gap: var(--s3);
   min-width: 0;
-}
-.group > .top {
-  margin-bottom: 0;
-}
-.group h3 {
-  font-size: 15px;
-}
-.measure {
-  display: grid;
-  gap: 2px;
-}
-.measure .line {
-  justify-content: space-between;
-}
-.measure .text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.group > .more {
-  justify-self: start;
-}
-/* The folded line shows an arrow that it opens, turned down when open. */
-.allowed summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  cursor: pointer;
-  font-weight: 600;
-  list-style: none;
-}
-.allowed summary::-webkit-details-marker {
-  display: none;
-}
-.allowed summary .symbol {
-  color: var(--secondary-text-color);
-}
-.allowed[open] summary .symbol {
-  transform: rotate(90deg);
 }
 .problem-box strong {
   display: block;

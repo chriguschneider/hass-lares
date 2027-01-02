@@ -20,7 +20,6 @@ import {
   staleSince,
   tabFromPath,
 } from '../custom_components/lares/frontend/lares-page.js';
-import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
 import {
   ANSWER_FOR,
   FAMILY_LINK_PATH,
@@ -34,6 +33,7 @@ import {
   givesNoValues,
   needsModel,
   chartModel,
+  chartTarget,
   letterOf,
   statusModel,
   clampNuces,
@@ -105,14 +105,17 @@ describe('metadata', () => {
 
 describe('tabs and addresses', () => {
   it('has the three tabs, Today first', () => {
-    expect(TABS).toEqual(['today', 'activity', 'setup']);
+    expect(TABS).toEqual(['today', 'statistics', 'setup']);
     expect(DEFAULT_TAB).toBe('today');
   });
 
   it('reads the tab from the address', () => {
     expect(tabFromPath('/today')).toBe('today');
-    expect(tabFromPath('/activity')).toBe('activity');
-    expect(tabFromPath('/activity/')).toBe('activity');
+    expect(tabFromPath('/statistics')).toBe('statistics');
+    expect(tabFromPath('/statistics/')).toBe('statistics');
+    expect(tabFromPath('/statistics/alex/bookings')).toBe('statistics');
+    // Activity is no tab any more.
+    expect(tabFromPath('/activity')).toBeNull();
     // Rules is no tab any more.
     expect(tabFromPath('/rules')).toBeNull();
     expect(tabFromPath('/setup/more')).toBe('setup');
@@ -154,9 +157,14 @@ describe('tabs scroll on their own', () => {
     content.scrollTop = 800;
     page.narrow = true;
     expect(content.scrollTop).toBe(800);
-    page.route = { prefix: '/lares', path: '/activity' };
+    page.route = { prefix: '/lares', path: '/statistics' };
     expect(content.scrollTop).toBe(0);
-    expect(content.dataset.tab).toBe('activity');
+    expect(content.dataset.tab).toBe('statistics');
+    // The list of bookings is a page of its own: it starts at its top too.
+    content.scrollTop = 500;
+    page.route = { prefix: '/lares', path: '/statistics/alex/bookings' };
+    expect(content.scrollTop).toBe(0);
+    expect(content.dataset.tab).toBe('statistics');
     page.disconnectedCallback();
   });
 });
@@ -200,6 +208,96 @@ describe('the old address of the tab Rules', () => {
   it('keeps a parent on Setup while the view is not there yet', () => {
     const { page } = open(undefined);
     expect(page._tab).toBe('setup');
+    page.disconnectedCallback();
+  });
+});
+
+describe('the tab Statistics and its addresses', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+    vi.unstubAllGlobals();
+  });
+
+  const CHILDREN = [
+    { id: 'alex', name: 'Alex', color: 0 },
+    { id: 'sam', name: 'Sam', color: 1 },
+  ];
+  const open = (view, path) => {
+    const moves = [];
+    vi.stubGlobal('history', {
+      state: null,
+      replaceState: (...args) => moves.push(['replace', args[2]]),
+      pushState: (...args) => moves.push(['push', args[2]]),
+    });
+    vi.stubGlobal('dispatchEvent', () => true);
+    const sent = [];
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
+    page._hass = { callWS: (msg) => sent.push(msg) && new Promise(() => {}) };
+    page.connectedCallback();
+    page._view = view;
+    page.route = { prefix: '/lares', path };
+    return { page, moves, sent };
+  };
+  // Home Assistant hands the page the new route after every move.
+  const follow = (page, moves) => {
+    page.route = { prefix: '/lares', path: moves.at(-1)[1].slice('/lares'.length) };
+  };
+
+  it('leads the old address of Activity to Statistics, replacing it', () => {
+    const { page, moves } = open({ parent: true, children: CHILDREN }, '/activity');
+    expect(moves).toEqual([['replace', '/lares/statistics']]);
+    expect(page._tab).toBe('statistics');
+    expect(page._tabs.statistics.button.getAttribute('aria-selected')).toBe('true');
+    page.disconnectedCallback();
+  });
+
+  it('shows the child of the address, and the first without one', () => {
+    const { page, moves, sent } = open({ parent: true, children: CHILDREN }, '/statistics/sam');
+    expect(moves).toEqual([]);
+    expect(sent.find((m) => m.type === 'lares/statistics').child).toBe('sam');
+    const bare = open({ parent: true, children: CHILDREN }, '/statistics');
+    expect(bare.moves).toEqual([]);
+    expect(bare.sent.find((m) => m.type === 'lares/statistics').child).toBe('alex');
+    page.disconnectedCallback();
+    bare.page.disconnectedCallback();
+  });
+
+  it('leads an unknown child, and a sibling for a child, to the statistics', () => {
+    const { page, moves } = open({ parent: true, children: CHILDREN }, '/statistics/mia');
+    expect(moves).toEqual([['replace', '/lares/statistics']]);
+    page.disconnectedCallback();
+    const kid = open({ parent: false, access: 'child', children: [CHILDREN[1]] }, '/statistics/alex/bookings');
+    expect(kid.moves).toEqual([['replace', '/lares/statistics']]);
+    follow(kid.page, kid.moves);
+    const asked = kid.sent.filter((m) => m.child);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((m) => m.child === 'sam')).toBe(true);
+    kid.page.disconnectedCallback();
+  });
+
+  it('cuts off an address below a child that is no page', () => {
+    const { page, moves } = open({ parent: true, children: CHILDREN }, '/statistics/alex/nothing');
+    expect(moves).toEqual([['replace', '/lares/statistics/alex']]);
+    page.disconnectedCallback();
+  });
+
+  it('keeps the tab on the list of bookings, follows the back button, and the tab leads back to the child', () => {
+    const { page, moves, sent } = open({ parent: true, children: CHILDREN }, '/statistics/sam/bookings');
+    expect(page._tab).toBe('statistics');
+    expect(page._tabs.statistics.button.getAttribute('aria-selected')).toBe('true');
+    expect(page._statistics._bookings.el.hidden).toBe(false);
+    expect(sent).toContainEqual({ type: 'lares/bookings', limit: 20, child: 'sam' });
+    // Back: Home Assistant sets the route of before.
+    page.route = { prefix: '/lares', path: '/statistics/sam' };
+    expect(page._statistics._bookings.el.hidden).toBe(true);
+    page.route = { prefix: '/lares', path: '/statistics/sam/bookings' };
+    page._tabs.statistics.button.click();
+    expect(moves.at(-1)).toEqual(['push', '/lares/statistics/sam']);
     page.disconnectedCallback();
   });
 });
@@ -256,15 +354,15 @@ describe('setup through a reload', () => {
 
 describe('keyboard', () => {
   it('moves with the arrow keys and wraps around', () => {
-    expect(nextTab('today', 'ArrowRight')).toBe('activity');
+    expect(nextTab('today', 'ArrowRight')).toBe('statistics');
     expect(nextTab('setup', 'ArrowRight')).toBe('today');
     expect(nextTab('today', 'ArrowLeft')).toBe('setup');
-    expect(nextTab('setup', 'ArrowLeft')).toBe('activity');
+    expect(nextTab('setup', 'ArrowLeft')).toBe('statistics');
   });
 
   it('jumps with Home and End', () => {
     expect(nextTab('setup', 'Home')).toBe('today');
-    expect(nextTab('activity', 'End')).toBe('setup');
+    expect(nextTab('statistics', 'End')).toBe('setup');
   });
 
   it('ignores other keys', () => {
@@ -330,7 +428,7 @@ describe('the design of the family', () => {
   it('gives every tab its symbol and a word, Setup last', () => {
     expect(TAB_SYMBOLS).toEqual({
       today: 'calendar-today',
-      activity: 'history',
+      statistics: 'chart-bar',
       setup: 'cog',
     });
     for (const name of Object.values(TAB_SYMBOLS)) expect(SYMBOLS[name]).toMatch(/^M/);
@@ -1075,14 +1173,11 @@ describe('today: the view in a page', () => {
     expect(STYLE).not.toMatch(/\.bottom|\.kids > \.use|\.use \.actions/);
   });
 
-  it('sends no lares/week from Today; Activity still asks for its week', () => {
+  it('sends no lares/week from Today', () => {
     const today = mount(parentView());
     today.update(parentView(), en, 'en', {});
     today.update({ ...parentView(), parent: false }, en, 'en', {});
     expect(calls.map((msg) => msg.type)).not.toContain('lares/week');
-    const activity = new ActivityView(new FakeElement('div'), send, { memory: {}, navigate: () => {} });
-    activity.update(parentView(), en, 'en', true, 1);
-    expect(calls).toContainEqual({ type: 'lares/week', first_day: 1 });
   });
 
   it('asks once before it pays out, in the card', async () => {
@@ -1490,7 +1585,7 @@ describe('today: the view in a page', () => {
     expect(days.map((d) => d.children[0].children[0].style.height)).toEqual(['25%', '100%', '100%', '50%', '0%', '38%', '58%']);
     expect(days.map((d) => d.className)).toEqual(Array(6).fill('day').concat('day today'));
     expect(days[1].children[0].children[0].className).toBe('unknown-area');
-    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 1 h 5 min today. Open Activity');
+    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 1 h 5 min today. Open Statistics');
     // Beside the bars: the word, the value (the view, not the command) and the arrow.
     const [word, value] = chart.children[1].children;
     expect([word.textContent, value.textContent]).toEqual(['today', '1 h 5 min']);
@@ -1504,7 +1599,7 @@ describe('today: the view in a page', () => {
     await settle();
     const chart = chartOf(today, 'Alex');
     expect(chart.children[0].children.map((d) => d.children[0].children[0].style.height)).toEqual(['10%', '20%', '100%', '50%', '0%', '5%', '25%']);
-    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 15 min today. Open Activity');
+    expect(chart.getAttribute('aria-label')).toBe('Screen time of Alex: 15 min today. Open Statistics');
   });
 
   it('says the label in German too', async () => {
@@ -1513,7 +1608,7 @@ describe('today: the view in a page', () => {
     answers[0].resolve(WEEK);
     await settle();
     const chart = chartOf(today, 'Alex');
-    expect(chart.getAttribute('aria-label')).toBe('Bildschirmzeit von Alex: 1 h 5 min heute. Aktivität öffnen');
+    expect(chart.getAttribute('aria-label')).toBe('Bildschirmzeit von Alex: 1 h 5 min heute. Statistik öffnen');
     expect(chart.children[1].children[0].textContent).toBe('heute');
     expect(chart.children[0].children.map((d) => d.children[1].textContent)).toEqual(['Sa', 'So', 'Mo', 'Di', 'Mi', 'Do', 'Fr']);
     expect(chart.children[0].getAttribute('aria-hidden')).toBe('true');
@@ -1552,14 +1647,17 @@ describe('today: the view in a page', () => {
     expect(calls.length).toBe(2);
   });
 
-  it('opens Activity with the child chosen when the chart is pressed', async () => {
+  it('opens the statistics of the child when the chart is pressed', async () => {
     const memory = {};
     const today = openAt(parentView([alex(), mia()]), { memory });
     answers[0].resolve(WEEK);
     await settle();
     chartOf(today, 'Alex').click();
-    expect(led).toEqual([{ tab: 'activity' }]);
-    expect(memory.activity).toEqual({ filter: 'alex' });
+    // The address decides the child; nothing waits in the memory.
+    expect(led).toEqual([{ path: '/lares/statistics/alex' }]);
+    expect(memory).not.toHaveProperty('activity');
+    expect(memory).not.toHaveProperty('statistics');
+    expect(chartTarget('a b', '/family')).toEqual({ path: '/family/statistics/a%20b' });
   });
 
   it('says every row of the card with a symbol, a short text and the words for those who listen, in both languages', () => {
@@ -2142,8 +2240,8 @@ describe('today: the view in a page', () => {
     expect(rule('\\.plus-minus')).toMatch(/flex-wrap:\s*wrap;/);
     expect(rule('\\.plus-minus')).toMatch(/min-width:\s*0;/);
     const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
-    // Only the two of before: the container query of Activity and the form of Setup.
-    expect(widths.filter((w) => w > 288)).toEqual([299, 759, 640]);
+    // Only the two of before: the container query of a child on Today and the form of Setup.
+    expect(widths.filter((w) => w > 288)).toEqual([299, 640]);
     const three = mount(parentView([alex({ balance: 123 })]));
     expect(partOf(three, 'Alex', 'balance').getAttribute('aria-label')).toBe('123 Nuces');
   });
@@ -2234,8 +2332,7 @@ describe('today: the view in a page', () => {
       '.dev-name',
       '.choice.devices > button',
       '.who > h3',
-      '.week-child > .name',
-      '.measure .text',
+      '.booking > .text',
       '.setup .row .text',
       '.chip-name',
       '.device-name',
@@ -2896,7 +2993,8 @@ describe('today: a row per device, and where the time goes', () => {
     expect(rule('\\.dev-row')).toMatch(/min-height:\s*56px;/);
     expect(rule('\\.dev-row \\+ \\.dev-row')).toMatch(/border-top:\s*1px solid var\(--divider-color\);/);
     const widths = [...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
-    expect(widths.filter((w) => w > 288)).toEqual([299, 759, 640]);
+    // The container query of Activity went with the tab (#135).
+    expect(widths.filter((w) => w > 288)).toEqual([299, 640]);
   });
 });
 
@@ -3034,7 +3132,7 @@ describe('today: faults found in a browser (#153)', () => {
 
   it('draws the rules of the chart, the choice, the names and the answers as the issue asks', () => {
     const rule = (selector) => STYLE.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
-    // Only the list of Activity spaces its days, never the bars of the chart.
+    // Only the list of bookings spaces its days, never the bars of the chart.
     expect(STYLE).not.toMatch(/\n\.day \+ \.day/);
     expect(rule('\\.days > \\.day \\+ \\.day')).toMatch(/margin-top:/);
     expect(rule('\\.choice\\.devices')).toMatch(/background:\s*var\(--card-background-color\);/);

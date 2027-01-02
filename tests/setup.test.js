@@ -183,15 +183,15 @@ describe('setup: the page follows the address', () => {
 describe('setup: who sees the tab', () => {
   it('shows Setup to parents only, and not before the server said', () => {
     expect(visibleTabs({ parent: true })).toEqual(TABS);
-    expect(visibleTabs({ parent: false })).toEqual(['today', 'activity']);
+    expect(visibleTabs({ parent: false })).toEqual(['today', 'statistics']);
     expect(visibleTabs(undefined)).not.toContain('setup');
     expect(visibleTabs(null)).not.toContain('setup');
   });
 
   it('moves between the tabs that are there', () => {
     const tabs = visibleTabs({ parent: false });
-    expect(nextTab('activity', 'ArrowRight', tabs)).toBe('today');
-    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('activity');
+    expect(nextTab('statistics', 'ArrowRight', tabs)).toBe('today');
+    expect(nextTab('today', 'ArrowLeft', tabs)).toBe('statistics');
   });
 
   it('asks the server for the setup with a command of its own', () => {

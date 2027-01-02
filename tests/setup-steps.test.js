@@ -2,8 +2,8 @@
 // each step sends, and the box of the first time, in Node.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { firstTimeModel, storedStep } from '../custom_components/lares/frontend/first-time.js';
-import { ActivityView } from '../custom_components/lares/frontend/page-activity.js';
 import { SetupView, resolveSetupPath } from '../custom_components/lares/frontend/page-setup.js';
+import { StatisticsView } from '../custom_components/lares/frontend/page-statistics.js';
 import { TodayView } from '../custom_components/lares/frontend/page-today.js';
 import { parentColor } from '../custom_components/lares/frontend/setup-parents.js';
 import { DONE, addMarksModel, doneRows, marksModel, parseAddStep, parseStep } from '../custom_components/lares/frontend/setup-steps.js';
@@ -122,13 +122,12 @@ describe('the first time and the steps in the page', () => {
   const words = (el) => all(el).map((c) => c.textContent).filter(Boolean);
   const button = (el, text) => all(el).find((c) => c.tagName === 'BUTTON' && c.textContent === text);
 
-  it('shows the box on Today and on Activity, and Do it myself finishes then opens the overview', async () => {
-    for (const View of [TodayView, ActivityView]) {
+  it('shows the box on Today and on Statistics, and Do it myself finishes then opens the overview', async () => {
+    for (const View of [TodayView, StatisticsView]) {
       const sent = [];
       const led = [];
       const view = new (View)(new FakeElement('div'), async (msg) => sent.push(msg) && {}, { navigate: (a) => led.push(a), icon: '/icon.svg' });
-      if (View === TodayView) view.update(VIEW(), en, 'en', { prefix: '/lares' });
-      else view.update(VIEW(), en, 'en', true, 1, '/lares');
+      view.update(VIEW(), en, 'en', { prefix: '/lares' });
       const box = all(view.root).find((c) => c.className === 'empty box');
       expect(box.hidden).toBe(false);
       expect(words(box)).toEqual([

@@ -1,5 +1,7 @@
-// The statistics of one child (ADR-0010): screen time over a period, the
-// devices, the apps, the account of Nuces and when on a device. Not yet a tab.
+// The tab Statistics (ADR-0006, ADR-0010): screen time of one child over a
+// period, the devices, the apps, the account of Nuces, when on a device and
+// the latest bookings. /lares/statistics/<child> names the child,
+// /lares/statistics/<child>/bookings is the full list of its bookings.
 //
 // statisticsModel() decides everything that is shown from the answer of
 // `lares/statistics`; StatisticsView asks, drops late answers and puts the
@@ -9,8 +11,40 @@ import { Placeholder, EmptyState, button, element, personLetter } from './blocks
 import { emptyOrFirstTime } from './first-time.js';
 import { Bars, PERIODS, periodLine } from './stats-blocks.js';
 import { nut } from './nut.js';
-import { asLocale, childColor, formatMinutes, letterOf, nucesText } from './page-today.js';
+import { asLocale, childColor, errorCode, formatMinutes, letterOf, nucesText } from './page-today.js';
+import { BookingsPage, LATEST, LatestBookings, bookingsMessage, latestModel } from './statistics-bookings.js';
 import { fill } from './texts.js';
+
+export const STATISTICS = 'statistics';
+const BOOKINGS = 'bookings';
+
+/** The address of the statistics, of a child, or of the bookings of a child. */
+export function statisticsAddress(prefix, child = null, bookings = false) {
+  const base = ['', ...String(prefix || '/lares').split('/').filter(Boolean), STATISTICS].join('/');
+  if (!child) return base;
+  return `${base}/${encodeURIComponent(child)}${bookings ? `/${BOOKINGS}` : ''}`;
+}
+
+function decoded(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * What a route path below the panel names: the child (or null) and whether it
+ * is the list of bookings. ``canonical`` are the segments after /statistics
+ * the address should have; anything deeper that is no page is cut off.
+ */
+export function resolveStatisticsPath(path) {
+  const [first, ...rest] = String(path ?? '').split('/').filter(Boolean);
+  if (first !== STATISTICS || !rest.length) return { child: null, bookings: false, canonical: [] };
+  const child = decoded(rest[0]);
+  if (rest.length === 2 && rest[1] === BOOKINGS) return { child, bookings: true, canonical: rest };
+  return { child, bookings: false, canonical: [rest[0]] };
+}
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -373,7 +407,7 @@ export function chipsModel(view) {
   }));
 }
 
-/** The child asked for: the chosen one while it exists, else the first. */
+/** The child shown: the one of the address while it exists, else the first. */
 export function chosenChild(view, chosen) {
   const children = view?.children ?? [];
   return (children.find((c) => c.id === chosen) ?? children[0])?.id ?? null;
@@ -445,26 +479,38 @@ function legendItems(items) {
 /**
  * The view in a container. ``callWS`` sends a command and resolves with its
  * result or rejects, as ``hass.callWS`` does. ``options``: ``navigate`` and
- * ``icon`` for the empty state, ``memory`` an object that outlives the view.
+ * ``icon`` for the empty state, ``memory`` an object that outlives the view
+ * (only period and offset: the address decides the child).
  * ``update(view, texts, locale, extra)`` takes the view of the family.
  */
 export class StatisticsView {
   constructor(container, callWS, options = {}) {
     this._callWS = callWS;
+    this._navigate = options.navigate;
     this._memory = options.memory ?? {};
     const saved = this._memory.statistics ?? {};
     this._state = {
       period: PERIODS.includes(saved.period) ? saved.period : DEFAULT_PERIOD,
       offset: Number.isInteger(saved.offset) && saved.offset <= 0 ? saved.offset : 0,
-      child: typeof saved.child === 'string' ? saved.child : null,
+      child: null,
     };
+    this._address = { child: null, bookings: false };
     this._answer = undefined;
     this._asked = null;
     this._seq = 0;
+    this._latest = undefined;
+    this._latestCode = null;
+    this._latestAsked = null;
+    this._latestSeq = 0;
     this._title = '';
     this._words = null;
 
     this.root = element('div', 'view statistics');
+    this._latestBox = new LatestBookings(
+      () => this._navigate?.({ path: statisticsAddress(this._prefix, this._state.child, true) }),
+      () => this._askLatest(true),
+    );
+    this._bookings = new BookingsPage(callWS, options);
     this._placeholder = new Placeholder(['box', 'box']);
     this._empty = new EmptyState(options.icon, options.navigate, callWS);
     this._chips = element('div', 'chips');
@@ -476,7 +522,7 @@ export class StatisticsView {
       onStep: (step) => this._go({ offset: Math.min(0, this._state.offset + step) }),
     });
     this._buildBoxes();
-    this.root.append(this._placeholder.el, this._empty.el, this._line.el, this._failed, this._grid);
+    this.root.append(this._placeholder.el, this._empty.el, this._line.el, this._failed, this._grid, this._bookings.el);
     container.append(this.root);
   }
 
@@ -549,18 +595,44 @@ export class StatisticsView {
     this._heatNoDataText = element('span');
     this._heatNoData.append(this._heatNoDataText);
     this._heat.append(this._heatTitle, this._heatNoData, this._heatGrid, this._readout);
-    this._grid.append(this._screen, this._devices, this._account, this._apps, this._heat);
+    this._grid.append(this._screen, this._devices, this._account, this._apps, this._heat, this._latestBox.el);
   }
 
-  /** ``extra``: ``active`` (false while another tab shows) and ``prefix``. */
+  /**
+   * ``extra``: ``active`` (false while another tab shows), ``prefix``, and
+   * ``at``, what the address names (resolveStatisticsPath).
+   */
   update(view, texts, locale, extra = {}) {
+    const previous = this._view;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._prefix = extra.prefix;
-    const child = chosenChild(view, this._state.child);
+    const active = extra.active !== false;
+    let at = extra.at ?? { child: null, bookings: false };
+    const children = view?.children ?? [];
+    if (at.child && children.length && !children.some((c) => c.id === at.child)) {
+      // An unknown child, or a sibling at the address of a child, who only
+      // sees itself: the statistics without a child, in place of the address.
+      if (active) this._navigate?.({ path: statisticsAddress(this._prefix), replace: true });
+      at = { child: null, bookings: false };
+    }
+    this._address = at;
+    const child = chosenChild(view, at.child);
     if (child !== this._state.child) this._state = { ...this._state, child };
-    if (extra.active !== false) this._ask(false);
+    if (active && !at.bookings) {
+      this._ask(false);
+      // A booking made on Today, or by a parent elsewhere, shows up.
+      if (view !== previous) this._askLatest(true);
+    }
+    this._bookings.update({
+      view,
+      texts,
+      locale,
+      child,
+      back: statisticsAddress(this._prefix, child),
+      active: active && at.bookings && Boolean(child),
+    });
     this._render();
   }
 
@@ -570,8 +642,36 @@ export class StatisticsView {
     this._render();
   }
 
+  // The address decides the child: a chip only navigates.
   _choose(child) {
-    if (child !== this._state.child) this._go({ child });
+    if (child !== this._state.child) this._navigate?.({ path: statisticsAddress(this._prefix, child) });
+  }
+
+  // The latest bookings up to the end of the period of the answer.
+  async _askLatest(again) {
+    const until = this._answer?.end;
+    if (!until || !this._state.child) return;
+    const message = bookingsMessage({ child: this._state.child, until, limit: LATEST });
+    const key = JSON.stringify(message);
+    if (!again && key === this._latestAsked) return;
+    this._latestAsked = key;
+    const mine = ++this._latestSeq;
+    // A new question shows nothing old; asking the same again keeps the rows.
+    if (this._latest === null || this._latestKey !== key) this._latest = undefined;
+    this._latestKey = key;
+    this._render();
+    let entries;
+    let code = null;
+    try {
+      entries = (await this._callWS(message))?.bookings ?? [];
+    } catch (error) {
+      entries = null;
+      code = errorCode(error) ?? 'other';
+    }
+    if (mine !== this._latestSeq) return;
+    this._latest = entries;
+    this._latestCode = code;
+    this._render();
   }
 
   // Asks when the question changed (or ``again``); a late answer to an older
@@ -585,7 +685,6 @@ export class StatisticsView {
     this._asked = key;
     const mine = ++this._seq;
     this._answer = undefined;
-    this._memory.statistics = { ...this._state };
     this._render();
     let answer;
     try {
@@ -596,15 +695,27 @@ export class StatisticsView {
     if (mine !== this._seq) return;
     this._answer = answer ?? null;
     this._render();
+    this._askLatest(false);
   }
 
   _render() {
     if (!this._texts) return;
-    this._memory.statistics = { ...this._state };
+    this._memory.statistics = { period: this._state.period, offset: this._state.offset };
     const model = statisticsModel(this._view, this._state, this._answer, this._texts, this._locale);
     this._model = model;
-    this._placeholder.show(Boolean(model.loading), this._texts.loading);
     this._empty.show(emptyOrFirstTime(model, this._view, this._texts, this._prefix));
+    // The list of bookings is a page of its own: nothing of the statistics.
+    const behind = this._address.bookings && !model.empty && Boolean(this._state.child);
+    this._bookings.el.hidden = !behind;
+    if (behind) {
+      this._placeholder.show(false, this._texts.loading);
+      this._line.el.hidden = true;
+      this._failed.hidden = true;
+      this._grid.hidden = true;
+      this.root.setAttribute('aria-busy', 'false');
+      return;
+    }
+    this._placeholder.show(Boolean(model.loading), this._texts.loading);
     const shown = !model.empty;
     this._line.el.hidden = !shown;
     if (shown) this._renderLine(model.line);
@@ -710,6 +821,12 @@ export class StatisticsView {
     this._renderAccount(model.account);
     this._heat.hidden = !model.heat;
     if (model.heat) this._renderHeat(model.heat, model.noData);
+    this._latestBox.show(
+      latestModel(this._latest, this._state.child, this._view, this._texts, this._locale, {
+        code: this._latestCode,
+        offset: this._state.offset,
+      }),
+    );
   }
 
   _renderApps(apps) {

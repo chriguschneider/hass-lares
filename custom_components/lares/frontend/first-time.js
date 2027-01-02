@@ -1,5 +1,5 @@
 // The first time (ADR-0008): a parent whose Lares has no child yet, waiting
-// ones included, sees one box on Today and Activity that leads into the setup.
+// ones included, sees one box on Today and Statistics that leads into the setup.
 // Imports nothing of the tabs, so both can use it.
 
 export const STEP_COUNT = 4;

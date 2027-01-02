@@ -7,8 +7,8 @@
 // HTMLElement and customElements do not exist.
 
 import { DESIGN } from './design.js';
-import { ActivityView, firstDayOf } from './page-activity.js';
 import { SetupView, resolveSetupPath, setupPath } from './page-setup.js';
+import { StatisticsView, resolveStatisticsPath, statisticsAddress } from './page-statistics.js';
 import { EmptyState, SETTINGS_PATH, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
@@ -19,14 +19,16 @@ export const PAGE_TAG = 'lares-page';
 export const PAGE_PREFIX = '/lares';
 
 // Every tab has an address of its own: /lares/<tab>.
-export const TABS = ['today', 'activity', 'setup'];
+export const TABS = ['today', 'statistics', 'setup'];
 // The tab Rules went into Setup: its old address leads there.
 export const RULES_PATH = 'rules';
+// Statistics replaced the tab Activity: its old address leads there.
+export const ACTIVITY_PATH = 'activity';
 export const DEFAULT_TAB = 'today';
 // The symbols of the tabs, as the family design names them.
 export const TAB_SYMBOLS = {
   today: 'calendar-today',
-  activity: 'history',
+  statistics: 'chart-bar',
   setup: 'cog',
 };
 // The colour icon, the same drawing as docs/images/icon.svg.
@@ -192,7 +194,16 @@ export class LaresPage extends Base {
   set route(route) {
     this._route = route;
     const tab = tabFromPath(route?.path);
-    if (String(route?.path ?? '').split('/').filter(Boolean)[0] === RULES_PATH) {
+    const first = String(route?.path ?? '').split('/').filter(Boolean)[0];
+    if (first === ACTIVITY_PATH) {
+      // A bookmark of the old tab Activity: the statistics, for everybody.
+      navigate(statisticsAddress(route.prefix), true);
+      this._route = { ...route, path: '/statistics' };
+      this._tab = 'statistics';
+      this._update();
+      return;
+    }
+    if (first === RULES_PATH) {
       // A bookmark of the old tab Rules: Setup for a parent; a child, who has
       // no Setup, is led on to Today once the view says so (_update).
       navigate(setupPath(route.prefix), true);
@@ -213,6 +224,15 @@ export class LaresPage extends Base {
       const { canonical } = resolveSetupPath(route.path);
       const given = String(route.path).split('/').filter(Boolean).slice(1);
       if (canonical.join('/') !== given.join('/')) navigate(setupPath(route.prefix, ...canonical), true);
+    }
+    if (tab === 'statistics') {
+      // Below /statistics/<child> only the bookings are a page.
+      const { canonical } = resolveStatisticsPath(route.path);
+      const given = String(route.path).split('/').filter(Boolean).slice(1);
+      if (canonical.join('/') !== given.join('/')) {
+        navigate([statisticsAddress(route.prefix), ...canonical].join('/'), true);
+        this._route = { ...route, path: ['', 'statistics', ...canonical].join('/') };
+      }
     }
     // Also within a tab: the page of Setup follows the address too.
     this._tab = tab;
@@ -240,7 +260,12 @@ export class LaresPage extends Base {
   _open(tab, focus) {
     // The tab Setup, pressed on a page behind it, leads back to its overview.
     const behind = tab === 'setup' && resolveSetupPath(this._route?.path).page !== 'overview';
-    if (tab !== this._tab || behind) navigate(pathForTab(this._route?.prefix, tab), false);
+    // The tab Statistics, pressed on the list of bookings, leads back to the
+    // statistics of the same child.
+    const at = resolveStatisticsPath(this._route?.path);
+    if (tab === 'statistics' && this._tab === 'statistics' && at.bookings) {
+      navigate(statisticsAddress(this._route?.prefix, at.child), false);
+    } else if (tab !== this._tab || behind) navigate(pathForTab(this._route?.prefix, tab), false);
     this._select(tab);
     if (focus) this._tabs?.[tab]?.button.focus();
   }
@@ -311,7 +336,7 @@ export class LaresPage extends Base {
     this._content.tabIndex = 0;
     const options = { navigate: (action) => this._lead(action), icon: ICON_URL, memory: MEMORY };
     this._today = new TodayView(this._content, (msg) => this._hass.callWS(msg), options);
-    this._activity = new ActivityView(this._content, (msg) => this._hass.callWS(msg), options);
+    this._statistics = new StatisticsView(this._content, (msg) => this._hass.callWS(msg), options);
     this._setup = new SetupView(this._content, (msg) => this._hass.callWS(msg), options);
     this._noAccess = new EmptyState(ICON_URL, options.navigate);
     this._noAccess.el.hidden = true;
@@ -358,7 +383,7 @@ export class LaresPage extends Base {
     if (none) {
       // The address stays (a bookmark works again once somebody is added);
       // no view is updated, so no command but the subscription is sent.
-      for (const view of [this._today, this._activity, this._setup]) {
+      for (const view of [this._today, this._statistics, this._setup]) {
         view.root.hidden = true;
       }
       this._tablist.hidden = true;
@@ -372,14 +397,14 @@ export class LaresPage extends Base {
     this._content.setAttribute('role', 'tabpanel');
     this._content.removeAttribute('aria-label');
     const since = staleSince(this._received, Date.now());
-    const firstDay = firstDayOf(this._hass, this._language);
+    const at = resolveStatisticsPath(this._route?.path);
     this._today.root.hidden = tab !== 'today';
-    this._activity.root.hidden = tab !== 'activity';
+    this._statistics.root.hidden = tab !== 'statistics';
     // Without a parent the other tabs have nothing to show and ask nothing.
     if (!setupOnly) {
       const prefix = this._route?.prefix;
       this._today.update(this._view, texts, locale, { since, prefix, active: tab === 'today' });
-      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay, prefix);
+      this._statistics.update(this._view, texts, locale, { prefix, active: tab === 'statistics', at });
     }
     this._setup.root.hidden = tab !== 'setup';
     this._setup.update(this._view, texts, locale, tab === 'setup', this._route);
@@ -403,7 +428,12 @@ export class LaresPage extends Base {
     // All tabs share the one scrolling content: a new tab starts at its top,
     // not where the last one was left.
     // Pages behind a tab do the same.
-    const place = tab === 'setup' ? `setup/${resolveSetupPath(this._route?.path).page}` : tab;
+    const place =
+      tab === 'setup'
+        ? `setup/${resolveSetupPath(this._route?.path).page}`
+        : tab === 'statistics' && at.bookings
+          ? 'statistics/bookings'
+          : tab;
     if (this._content.dataset.tab !== tab || this._content.dataset.place !== place) this._content.scrollTop = 0;
     this._content.dataset.tab = tab;
     this._content.dataset.place = place;
