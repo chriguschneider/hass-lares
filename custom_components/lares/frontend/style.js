@@ -106,14 +106,12 @@ export const STYLE = `
   flex-direction: column;
   container: child / inline-size;
 }
-/* The note of Lock, or in its place the answer to Stop, Lock and Unlock or
-   an error after − and +, takes its room from the free part of the box,
+/* An error after − and + takes its room from the free part of the box,
    right above the line of facts, so that stays level with those of the boxes
    beside it. */
 .child > .said {
   margin-top: auto;
 }
-.said > .lock-note,
 .said > .answer:not(:empty) {
   margin: 0 0 var(--s2);
 }
@@ -142,29 +140,63 @@ export const STYLE = `
   width: 18px;
   height: 18px;
 }
-/* The tablet: its time, whether it is locked, and the round buttons for it.
-   The line wraps before anything is wider than the box. */
+/* A row per device: its name, its time or the lock, and the round buttons
+   for it, a divider between rows. The line wraps before anything is wider
+   than the box; the note of Lock and the answers stand below their row. */
 .dev {
   display: grid;
-  gap: var(--s1);
   border-top: 1px solid var(--divider-color);
-  padding-top: 6px;
   margin-bottom: var(--s2);
 }
-.dev .bar {
-  margin: 4px 0 8px;
+.dev-row {
+  display: grid;
+  align-content: center;
+  gap: var(--s1);
+  min-height: 56px;
+  padding: 6px 0;
+}
+.dev-row + .dev-row {
+  border-top: 1px solid var(--divider-color);
+}
+.dev-row > .lock-note,
+.dev-row > .answer:not(:empty) {
+  margin: 0;
 }
 .dev-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   flex-wrap: wrap;
   min-height: 44px;
 }
-.dev-line > .time {
+.dev-text {
+  display: grid;
   flex: 1 1 0;
-  min-width: 8ch;
+  min-width: 0;
+}
+.dev-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dev-buttons {
   display: inline-flex;
   gap: var(--s2);
+}
+/* Which device gets the time: the choice of the family design, whose items
+   may wrap and whose names may break, as they are typed in Family Link. */
+.on-which {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+.choice.devices {
+  flex-wrap: wrap;
+  border-radius: var(--part);
+}
+.choice.devices > button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .dev-buttons .symbol {
   width: 24px;

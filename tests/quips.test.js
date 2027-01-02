@@ -24,7 +24,11 @@ const tablet = (over = {}) => ({
   locked: true,
   ...over,
 });
-const alex = (over = {}) => ({ id: 'alex', name: 'Alex', balance: 3, color: 0, nuces_per_day: 4, tablet: tablet(), ...over });
+// ``tablet`` stands for the values of the one device of the child.
+const alex = ({ tablet: values = tablet(), ...over } = {}) => {
+  const child = { id: 'alex', name: 'Alex', balance: 3, color: 0, nuces_per_day: 4, ...over };
+  return 'tablets' in over ? child : { ...child, tablets: [{ id: `tab-${child.id}`, name: null, ...values }] };
+};
 const VIEW = (over = {}) => ({
   access: 'parent',
   parent: true,
@@ -70,13 +74,27 @@ describe('quips: Today', () => {
 
   it.each(LANGUAGES)('puts one behind locked, and the plain statement stays (%s)', (language, texts) => {
     const card = todayModel(VIEW(), INITIAL_STATE, texts, language).cards[0];
-    expect(card.locked).toBe(texts.today.locked);
+    expect(card.rows[0].locked).toBe(texts.today.locked);
     expect(card.lockedQuip).toBe(QUIPS.locked[language]);
+    expect(card.rows[0].quip).toBe(QUIPS.locked[language]);
     const plain = todayModel(VIEW({ plain: true }), INITIAL_STATE, texts, language).cards[0];
-    expect(plain.locked).toBe(texts.today.locked);
+    expect(plain.rows[0].locked).toBe(texts.today.locked);
     expect(plain.lockedQuip).toBeNull();
     // A tablet that is not locked has nothing to say.
     expect(todayModel(VIEW({ children: [alex({ tablet: tablet({ locked: false }) })] }), INITIAL_STATE, texts, language).cards[0].lockedQuip).toBeNull();
+  });
+
+  it('puts it beside the first locked device only, at most once per card', () => {
+    const two = alex({
+      tablets: [
+        { id: 'a', name: 'Blue', ...tablet({ locked: false }) },
+        { id: 'b', name: 'Green', ...tablet() },
+        { id: 'c', name: 'Red', ...tablet() },
+      ],
+    });
+    const rows = todayModel(VIEW({ children: [two] }), INITIAL_STATE, en, 'en').cards[0].rows;
+    expect(rows.map((row) => row.locked)).toEqual([null, 'locked', 'locked']);
+    expect(rows.map((row) => row.quip)).toEqual([null, QUIPS.locked.en, null]);
   });
 
   it('has no expression while the data are old', () => {
@@ -118,8 +136,8 @@ describe('quips: Today', () => {
 
   it('never changes what a button is called', () => {
     const names = (view) => {
-      const controls = todayModel(view, INITIAL_STATE, en, 'en').cards[0].controls;
-      return [controls.take.label, controls.give.label, controls.lock.label];
+      const card = todayModel(view, INITIAL_STATE, en, 'en').cards[0];
+      return [card.controls.take.label, card.controls.give.label, card.rows[0].lock.label];
     };
     expect(names(VIEW())).toEqual(names(VIEW({ plain: true })));
   });
