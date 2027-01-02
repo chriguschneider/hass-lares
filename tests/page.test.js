@@ -302,14 +302,14 @@ describe('texts', () => {
 });
 
 describe('the design of the family', () => {
-  // design.css of repo-standard at d6f1e4f, as the owner approved it. A new
+  // design.css of repo-standard at 6892710, as the owner approved it. A new
   // version is copied in whole, with this hash and the first line changed.
-  const DESIGN_SHA256 = '0f658d67703c0c0adaccc1c08bbc823070eab2b23b48fe2e4fa8d816f54837bc';
+  const DESIGN_SHA256 = 'f0bf7438899495ff2ece0e8e10539caa53ad7eec116b34b7a01f38a86bdbcf47';
 
   it('goes in unchanged', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(DESIGN_SHA256);
     expect(read(`${FRONTEND}/design.js`).split('\n')[0]).toMatch(
-      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit d6f1e4f/,
+      /^\/\/ design\.css of chriguschneider\/repo-standard, docs\/home-assistant-design\/design\.css at commit 6892710/,
     );
   });
 
