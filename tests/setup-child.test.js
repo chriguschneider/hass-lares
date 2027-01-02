@@ -4,7 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STEPPER_DELAY } from '../custom_components/lares/frontend/blocks.js';
 import { SetupView } from '../custom_components/lares/frontend/page-setup.js';
 import { childColor } from '../custom_components/lares/frontend/page-today.js';
-import { choices, offeredTablets, offeredUsers, removeMessage, saveMessage } from '../custom_components/lares/frontend/setup-child.js';
+import {
+  choices,
+  deviceRows,
+  devicesCount,
+  offeredTablets,
+  offeredUsers,
+  removeMessage,
+  sameList,
+  saveMessage,
+  switched,
+  tabletsOf,
+} from '../custom_components/lares/frontend/setup-child.js';
 import { STYLE } from '../custom_components/lares/frontend/style.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeDocument } from './fake-dom.js';
@@ -56,8 +67,40 @@ describe('child: offers', () => {
     expect(choices([], 'd-gone', 'None', 'x', false).options).toHaveLength(1);
   });
 
+  it('reads the devices of a child, the list first, the old field as a list of one', () => {
+    expect(tabletsOf({ tablets: ['d-2', 'd-1'], tablet: 'd-2' })).toEqual(['d-2', 'd-1']);
+    expect(tabletsOf({ tablet: 'd-1' })).toEqual(['d-1']);
+    expect(tabletsOf({ tablet: null })).toEqual([]);
+    expect(tabletsOf(null)).toEqual([]);
+  });
+
+  it('offers a row per device, then the stored ones not found, only once loaded', () => {
+    const offered = [{ id: 'd-1', name: 'Tab One', child: null }];
+    expect(deviceRows(offered, [], 'not found right now')).toEqual([{ id: 'd-1', name: 'Tab One' }]);
+    expect(deviceRows(offered, ['d-gone', 'd-1'], 'not found right now')).toEqual([
+      { id: 'd-1', name: 'Tab One' },
+      { id: 'd-gone', name: 'not found right now' },
+    ]);
+    expect(deviceRows(offered, ['d-gone'], 'x', false)).toEqual([]);
+  });
+
+  it('keeps the stored order and puts a device switched on last', () => {
+    expect(switched([], 'd-1', true)).toEqual(['d-1']);
+    expect(switched(['d-2'], 'd-1', true)).toEqual(['d-2', 'd-1']);
+    expect(switched(['d-2', 'd-1'], 'd-2', true)).toEqual(['d-2', 'd-1']);
+    expect(switched(['d-2', 'd-1', 'd-3'], 'd-1', false)).toEqual(['d-2', 'd-3']);
+    expect(sameList(['a', 'b'], ['a', 'b'])).toBe(true);
+    expect(sameList(['a', 'b'], ['b', 'a'])).toBe(false);
+    expect(sameList([], ['a'])).toBe(false);
+  });
+
+  it('counts devices in both languages', () => {
+    expect([0, 1, 2].map((n) => devicesCount(n, en))).toEqual(['no device', '1 device', '2 devices']);
+    expect([0, 1, 2].map((n) => devicesCount(n, de))).toEqual(['kein Gerät', '1 Gerät', '2 Geräte']);
+  });
+
   it('builds the messages', () => {
-    expect(saveMessage('alex', { tablet: null })).toEqual({ type: 'lares/setup/child/save', child: 'alex', tablet: null });
+    expect(saveMessage('alex', { tablets: [] })).toEqual({ type: 'lares/setup/child/save', child: 'alex', tablets: [] });
     expect(removeMessage('alex')).toEqual({ type: 'lares/setup/child/remove', child: 'alex' });
   });
 
@@ -111,6 +154,8 @@ describe('child: the page', () => {
     select.value = value;
     for (const listener of select.listeners.change) listener();
   };
+  const switches = (page) => all(page).filter((el) => el.getAttribute('role') === 'switch');
+  const deviceSwitch = (page, label) => switches(page).find((el) => el.getAttribute('aria-label') === label);
   const buttons = (page, label) => all(page).filter((el) => el.tagName === 'BUTTON' && el.getAttribute('aria-label') === label);
   const byText = (page, words) => all(page).find((el) => el.tagName === 'BUTTON' && el.textContent === words);
   const answers = (page) => all(page).filter((el) => el.className.startsWith('answer')).map((el) => el.textContent);
@@ -119,12 +164,16 @@ describe('child: the page', () => {
     const { page } = await mount();
     expect(page._back.heading.textContent).toBe('Alex');
     expect(text(page)).toEqual(
-      expect.arrayContaining(['Name and colour', 'User', 'from Home Assistant', 'Nuces a day', 'at midnight', 'Devices', 'Tablet', 'Remove Alex from Lares']),
+      expect.arrayContaining(['Name and colour', 'User', 'from Home Assistant', 'Nuces a day', 'at midnight', 'Devices', 'Tab One', 'Tab Two', 'Remove Alex from Lares']),
     );
     expect(page._stepper.value.textContent).toBe('3');
     expect(page._letter.textContent).toBe('A');
     expect(page._letter.style.background).toBe(childColor(0));
-    expect(selects(page).map((s) => s.getAttribute('aria-label'))).toEqual(['User of Alex', 'Tablet of Alex']);
+    expect(selects(page).map((s) => s.getAttribute('aria-label'))).toEqual(['User of Alex']);
+    expect(switches(page).map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')])).toEqual([
+      ['Tab One for Alex', 'false'],
+      ['Tab Two for Alex', 'false'],
+    ]);
     expect(page._devices.hidden).toBe(false);
   });
 
@@ -135,7 +184,7 @@ describe('child: the page', () => {
     expect(STYLE).toMatch(/\.child-main\s*{\s*display:\s*grid;\s*gap:\s*var\(--s3\);/);
     expect(STYLE).toMatch(/\.child-page \.end\s*{/);
     expect(STYLE).not.toMatch(/\.child \.end\s*{/);
-    expect([page._userRow, page._nucesRow, page._tabletRow].map((row) => row.el.children[0].className)).toEqual(['round', 'round', 'round']);
+    expect([page._userRow, page._nucesRow, page._deviceRows[0].line].map((row) => row.el.children[0].className)).toEqual(['round', 'round', 'round']);
   });
 
   it('the form: Colour is a field like Name, Cancel is a grey button before Save (#113)', async () => {
@@ -160,15 +209,28 @@ describe('child: the page', () => {
     expect(none.page._devices.hidden).toBe(true);
     const stored = await mount({ tablets: [], path: '/setup/child/mia' });
     expect(stored.page._devices.hidden).toBe(false);
-    const options = stored.page._tabletSelect.select.children.map((o) => o.textContent);
-    expect(options).toEqual(['None', 'not found right now']);
+    expect(switches(stored.page).map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')])).toEqual([['not found right now for Mia', 'true']]);
   });
 
-  it('offers the right users and tablets in the selects', async () => {
+  it('shows no device row before the list of devices has loaded', async () => {
+    const slow = new SetupView(new FakeElement('div'), async (msg) => {
+      if (msg.type === 'lares/setup') return DATA;
+      if (msg.type === 'lares/setup/tablets') return new Promise(() => {});
+      return { users: USERS };
+    });
+    slow.update(VIEW, en, 'en', true, route('/setup/child/mia'));
+    await flush();
+    // Nothing is claimed about a stored device while the list is on its way.
+    expect([...slow._child.root.visible()].filter((el) => el.getAttribute('role') === 'switch')).toEqual([]);
+  });
+
+  it('offers the right users in the select and the right devices as switches', async () => {
     const { page } = await mount();
-    const [user, tablet] = selects(page);
+    const [user] = selects(page);
     expect(user.children.map((o) => o.textContent)).toEqual(['None', 'Sam', 'Jo']);
-    expect(tablet.children.map((o) => o.textContent)).toEqual(['None', 'Tab One', 'Tab Two']);
+    expect(switches(page).map((s) => s.getAttribute('aria-label'))).toEqual(['Tab One for Alex', 'Tab Two for Alex']);
+    const mia = await mount({ path: '/setup/child/mia' });
+    expect(switches(mia.page).map((s) => s.getAttribute('aria-label'))).toEqual(['Tab One for Mia', 'Tab Mia for Mia', 'Tab Two for Mia']);
     expect(user.children.map((o) => o.value).join()).not.toContain('u-');
   });
 
@@ -178,10 +240,69 @@ describe('child: the page', () => {
     change(page._userSelect.select, '');
     await flush();
     expect(writes()).toEqual([{ type: 'lares/setup/child/save', child: 'mia', user_id: null }]);
-    change(page._tabletSelect.select, '1');
+    deviceSwitch(page, 'Tab One for Mia').click();
     await flush();
-    expect(writes().at(-1)).toEqual({ type: 'lares/setup/child/save', child: 'mia', tablet: 'd-1' });
+    expect(writes().at(-1)).toEqual({ type: 'lares/setup/child/save', child: 'mia', tablets: ['d-mia', 'd-1'] });
     expect(answers(page)).toContain('Saved');
+    expect(writes().some((m) => 'tablet' in m)).toBe(false);
+  });
+
+  it('switches none, one and two devices on, in the order they were switched on', async () => {
+    const { page, writes } = await mount();
+    deviceSwitch(page, 'Tab Two for Alex').click();
+    await flush();
+    deviceSwitch(page, 'Tab One for Alex').click();
+    await flush();
+    deviceSwitch(page, 'Tab Two for Alex').click();
+    await flush();
+    deviceSwitch(page, 'Tab One for Alex').click();
+    await flush();
+    expect(writes().map((m) => m.tablets)).toEqual([['d-2'], ['d-2', 'd-1'], ['d-1'], []]);
+    expect(switches(page).map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false']);
+  });
+
+  it('marks the first device as the main one when there are several, in both languages', async () => {
+    const two = { ...MIA, tablets: ['d-mia', 'd-1'] };
+    const data = { ...DATA, children: [ALEX, two] };
+    const { page } = await mount({ path: '/setup/child/mia', data });
+    expect(text(page)).toEqual(expect.arrayContaining(['main device', 'Actions without a device use the main device.']));
+    const small = (name) => page._deviceRows.find((row) => row.name === name).line.el.children[1].children[1];
+    expect(small('Tab Mia').textContent).toBe('main device');
+    expect(small('Tab One').hidden).toBe(true);
+    const german = await mount({ path: '/setup/child/mia', data, texts: de, locale: 'de' });
+    expect(text(german.page)).toEqual(expect.arrayContaining(['Hauptgerät', 'Aktionen ohne Gerät nutzen das Hauptgerät.']));
+    // One device: no main device to speak of.
+    const one = await mount({ path: '/setup/child/mia' });
+    expect(text(one.page)).not.toContain('main device');
+    expect(one.page._mainNote.hidden).toBe(true);
+  });
+
+  it('keeps a lost device until it is switched off, then it is gone', async () => {
+    const lost = { ...MIA, tablets: ['d-gone', 'd-mia'] };
+    const { page, writes, show, ctx } = await mount({ path: '/setup/child/mia', data: { ...DATA, children: [ALEX, lost] } });
+    expect(deviceSwitch(page, 'not found right now for Mia').getAttribute('aria-checked')).toBe('true');
+    deviceSwitch(page, 'Tab One for Mia').click();
+    await flush();
+    expect(writes().at(-1).tablets).toEqual(['d-gone', 'd-mia', 'd-1']);
+    deviceSwitch(page, 'not found right now for Mia').click();
+    await flush();
+    expect(writes().at(-1).tablets).toEqual(['d-mia', 'd-1']);
+    ctx.data = { ...DATA, children: [ALEX, { ...MIA, tablets: ['d-mia', 'd-1'] }] };
+    page._ctx.reload = undefined;
+    show({ ...VIEW });
+    await flush();
+    expect(deviceSwitch(page, 'not found right now for Mia')).toBeUndefined();
+  });
+
+  it('keeps the focus on the same switch when the rows are built again, and writes no ID', async () => {
+    const { page, show } = await mount({ path: '/setup/child/mia' });
+    deviceSwitch(page, 'Tab Two for Mia').focus();
+    page._deviceSignature = null;
+    show({ ...VIEW });
+    await flush();
+    expect(globalThis.document.activeElement).toBe(deviceSwitch(page, 'Tab Two for Mia'));
+    const written = all(page).flatMap((el) => [el.textContent ?? '', ...Object.values(el.attributes ?? {}).map(String)]);
+    expect(written.join(' ')).not.toMatch(/\bd-(1|2|mia)\b/);
   });
 
   it('puts a refused control back and says why, in both languages', async () => {
@@ -194,10 +315,33 @@ describe('child: the page', () => {
     expect(page._userSelect.select.value).toBe('');
     expect(answers(page)).toContain(en.errors.user_taken);
     const german = await mount({ answer: refuse, texts: de, locale: 'de' });
-    change(german.page._tabletSelect.select, '1');
+    change(german.page._userSelect.select, '1');
     await flush();
-    expect(german.page._tabletSelect.select.value).toBe('');
+    expect(german.page._userSelect.select.value).toBe('');
     expect(answers(german.page)).toContain(de.errors.user_taken);
+  });
+
+  it('puts a refused device switch back and says why, in both languages', async () => {
+    const cases = [
+      ['tablet_taken', en, 'en', 'Tab One for Alex'],
+      ['unknown_tablet', de, 'de', 'Tab One für Alex'],
+      ['tablet_taken', de, 'de', 'Tab One für Alex'],
+      ['unknown_tablet', en, 'en', 'Tab One for Alex'],
+    ];
+    for (const [code, texts, locale, label] of cases) {
+      const { page } = await mount({
+        texts,
+        locale,
+        answer: async () => {
+          throw { code, message: 'x' };
+        },
+      });
+      deviceSwitch(page, label).click();
+      expect(deviceSwitch(page, label).getAttribute('aria-checked')).toBe('true');
+      await flush();
+      expect(deviceSwitch(page, label).getAttribute('aria-checked')).toBe('false');
+      expect(answers(page)).toContain(texts.errors[code]);
+    }
   });
 
   it('sends one command for five presses on plus, after the delay', async () => {

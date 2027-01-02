@@ -7,13 +7,16 @@
 // after the last press; what was changed meanwhile goes after the running
 // command, and the last value wins, also when the parent leaves the page
 // before it is sent (the session of the child outlives the page). User and
-// tablet IDs stay in closures: select options carry a position, never an ID.
+// tablet IDs stay in closures: select options carry a position, never an ID,
+// and each device switch knows its ID only in its handler. The devices go as
+// one list (`tablets`), the first is the main one (ADR-0009).
 
 import {
   STEPPER_DELAY,
   answerLine,
   button,
   element,
+  focusedIn,
   leadRow,
   personLetter,
   roundSymbol,
@@ -21,6 +24,7 @@ import {
   settingRow,
   showAnswer,
   stepper,
+  switchControl,
   wayBack,
 } from './blocks.js';
 import { childColor, errorCode, errorText, letterOf, nucesText } from './page-today.js';
@@ -43,7 +47,7 @@ export function removeMessage(child) {
 }
 
 // Which answer line below which box says what happened to a field.
-const BOX_OF = { user_id: 'first', nuces_per_day: 'first', tablet: 'devices' };
+const BOX_OF = { user_id: 'first', nuces_per_day: 'first', tablets: 'devices' };
 
 /**
  * What a select offers: "None", what is free (or this child's own), and a
@@ -75,6 +79,40 @@ export function offeredTablets(tablets, childId) {
   return tablets.filter((tablet) => !tablet.child || tablet.child === childId);
 }
 
+/** The devices a child has, in the stored order; the first is the main one. */
+export function tabletsOf(child) {
+  if (Array.isArray(child?.tablets)) return child.tablets;
+  return child?.tablet ? [child.tablet] : [];
+}
+
+/**
+ * One switch row per offered device, then the stored ones that are not listed
+ * as "not found right now": `lares/setup/tablets` only lists what the adapter
+ * finds. Nothing before that list has loaded.
+ */
+export function deviceRows(offered, stored, notFound, loaded = true) {
+  if (!loaded) return [];
+  const rows = offered.map((item) => ({ id: item.id, name: item.name }));
+  for (const id of stored) if (!rows.some((row) => row.id === id)) rows.push({ id, name: notFound });
+  return rows;
+}
+
+/** A device switched on or off: the stored order stays, a new one goes last. */
+export function switched(list, id, on) {
+  if (!on) return list.filter((item) => item !== id);
+  return list.includes(id) ? list : [...list, id];
+}
+
+export function sameList(a, b) {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/** "1 device", "2 devices", "no device". */
+export function devicesCount(n, texts) {
+  const s = texts.setup;
+  return n === 0 ? s.noDevice : n === 1 ? s.devicesOne : fill(s.devicesOther, { n });
+}
+
 export class ChildPage {
   constructor(container, callWS, options = {}) {
     this._callWS = callWS;
@@ -103,10 +141,10 @@ export class ChildPage {
 
     this._devices = element('section', 'box');
     this._devicesTitle = element('h2');
-    this._tabletSelect = selectControl({ label: '', options: [], onChange: (value) => this._choose('tablet', this._tabletIds, value) });
-    this._tabletRow = settingRow({ lead: roundSymbol('tablet'), name: '', small: '', control: this._tabletSelect.el });
+    this._deviceList = element('div', 'rows');
+    this._mainNote = element('p', 'small');
     this._answerDevices = answerLine();
-    this._devices.append(this._devicesTitle, this._tabletRow.el, this._answerDevices);
+    this._devices.append(this._devicesTitle, this._deviceList, this._mainNote, this._answerDevices);
 
     this._end = element('div', 'end');
     this._removeActions = element('div', 'actions');
@@ -281,6 +319,12 @@ export class ChildPage {
 
   _choose(field, ids, value) {
     this._want(this._session, field, ids[Number(value) || 0] ?? null, 0);
+  }
+
+  _switchDevice(id, on) {
+    const s = this._session;
+    this._want(s, 'tablets', switched(this._shown(s, 'tablets') ?? [], id, on), 0);
+    this._render();
   }
 
   _press(value) {
@@ -474,9 +518,9 @@ export class ChildPage {
     // being changed; a refused change goes back to it.
     if (ctx.data !== s.data) {
       s.data = ctx.data;
-      for (const field of ['user_id', 'nuces_per_day', 'tablet']) {
+      for (const field of ['user_id', 'nuces_per_day', 'tablets']) {
         const busy = field in s.wanted || field in s.sending || s.jobs.some((job) => job.field === field);
-        if (!busy || !(field in s.known)) s.known[field] = child[field] ?? null;
+        if (!busy || !(field in s.known)) s.known[field] = field === 'tablets' ? tabletsOf(child) : (child[field] ?? null);
       }
     }
 
@@ -490,13 +534,10 @@ export class ChildPage {
     this._stepper.plus.setAttribute('aria-label', fill(t.nucesMore, { name }));
     this._stepper.set(Number(this._shown(s, 'nuces_per_day')) || 0);
 
-    const stored = this._shown(s, 'tablet');
-    const tablets = choices(offeredTablets(s.tablets ?? [], s.id), stored, t.noTablet, t.notFound, s.tablets !== undefined);
-    this._tabletIds = tablets.ids;
-    this._devices.hidden = !((s.tablets ?? []).length || stored);
+    const stored = this._shown(s, 'tablets') ?? [];
+    this._devices.hidden = !((s.tablets ?? []).length || stored.length);
     this._devicesTitle.textContent = t.devicesTitle;
-    this._tabletRow.update(t.tablet, '');
-    this._fillSelect(this._tabletSelect, 'tablet', tablets, fill(t.tabletLabel, { name }));
+    this._renderDevices(s, stored, name, t);
 
     this._remove.textContent = fill(t.removeChild, { name });
     this._removeActions.hidden = this._asking;
@@ -513,6 +554,37 @@ export class ChildPage {
       this._focusRemove = false;
       this._remove.focus?.();
     }
+  }
+
+  // One switch per device; the rows are built anew only when the devices
+  // offered change, and the focus stays on the same device then.
+  _renderDevices(s, stored, name, t) {
+    // A lost device stays a row until the server no longer has it either.
+    const rows = deviceRows(offeredTablets(s.tablets ?? [], s.id), [...(s.known.tablets ?? []), ...stored], t.notFound, s.tablets !== undefined);
+    const signature = JSON.stringify([rows, name, t.deviceFor]);
+    if (signature !== this._deviceSignature) {
+      this._deviceSignature = signature;
+      const focused = focusedIn(this.root);
+      const before = this._deviceRows?.find((row) => row.control.el === focused)?.id;
+      this._deviceRows = rows.map((row) => {
+        const control = switchControl({
+          label: fill(t.deviceFor, { device: row.name, name }),
+          checked: false,
+          onChange: (on) => this._switchDevice(row.id, on),
+        });
+        const line = settingRow({ lead: roundSymbol('tablet'), name: row.name, small: '', control: control.el });
+        return { id: row.id, name: row.name, control, line };
+      });
+      this._deviceList.replaceChildren(...this._deviceRows.map((row) => row.line.el));
+      if (before !== undefined) this._deviceRows.find((row) => row.id === before)?.control.el.focus?.();
+    }
+    const several = stored.length > 1;
+    for (const row of this._deviceRows) {
+      row.control.set(stored.includes(row.id));
+      row.line.update(row.name, several && stored[0] === row.id ? t.mainDevice : '');
+    }
+    this._mainNote.textContent = several ? t.mainDeviceNote : '';
+    this._mainNote.hidden = !several;
   }
 
   // What a select shows: the choice not sent yet, else what the server has.
