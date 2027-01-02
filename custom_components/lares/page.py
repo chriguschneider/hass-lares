@@ -74,7 +74,7 @@ from .ledger import (
 )
 from .rules import Rules
 from .sidebar import ws_sidebar
-from .statistics import async_screen_week
+from .statistics import PERIODS, async_screen_week, async_statistics, window
 from .store import LaresStore
 from .tablets import App, AppsReading, TabletReading, get_adapter
 
@@ -185,6 +185,7 @@ def async_setup_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_week)
     websocket_api.async_register_command(hass, ws_apps)
     websocket_api.async_register_command(hass, ws_screen_week)
+    websocket_api.async_register_command(hass, ws_statistics)
     websocket_api.async_register_command(hass, ws_book)
     websocket_api.async_register_command(hass, ws_rules)
     websocket_api.async_register_command(hass, ws_setup)
@@ -843,6 +844,51 @@ async def ws_screen_week(
         if child.tablets
     }
     connection.send_result(msg["id"], await async_screen_week(hass, devices))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/statistics",
+        vol.Required("period"): vol.In(PERIODS),
+        # 0 is the current period, -1 one step back.
+        vol.Required("offset"): vol.All(int, vol.Range(max=0)),
+        vol.Optional("child"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_statistics(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Screen time of a day, week, month or year per child this user may see
+    (ADR-0004, ADR-0010, #131). Read only; a child gets only itself."""
+    store = _loaded_store(hass)
+    if store is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
+        return
+    user_id = connection.user.id
+    if await async_access(hass, store.family, user_id) in ("none", "setup"):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
+        return
+    children = store.family.visible_children(user_id)
+    if "child" in msg:
+        children = [child for child in children if child.child_id == msg["child"]]
+        if not children:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_NOT_FOUND, "No such child"
+            )
+            return
+    try:
+        win = window(msg["period"], msg["offset"], dt_util.now())
+    except ValueError, OverflowError:
+        # So far back that the calendar ends.
+        connection.send_error(
+            msg["id"], websocket_api.ERR_INVALID_FORMAT, "Offset out of range"
+        )
+        return
+    devices = {child.child_id: child.tablets for child in children}
+    connection.send_result(msg["id"], await async_statistics(hass, win, devices))
 
 
 def _app_group(apps: list[App]) -> dict[str, Any]:
