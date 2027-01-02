@@ -6,15 +6,20 @@ only grows: an outage, an empty list or a value that jumps back changes
 nothing. Written to a ``Store`` of its own, at most 15 minutes after the first
 unsaved change, and on unload.
 
+The first time a device is recorded, the days the recorder still has are read
+from its history in the background (``_backfill``); a device is read once.
+
 Nothing here is logged or shown in diagnostics except counts and error types:
 no app name, package, device ID or child ID (ADR-0002).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
@@ -64,6 +69,9 @@ def _valid_child(child: object) -> bool:
     if not isinstance(names, dict) or not isinstance(days, dict):
         return False
     if not isinstance(always, dict):
+        return False
+    done = child.get("done", [])
+    if not isinstance(done, list) or not all(isinstance(d, str) for d in done):
         return False
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
         return False
@@ -115,6 +123,9 @@ class UsageRecorder:
         self._unsub_states: CALLBACK_TYPE | None = None
         self._unsub_poll: CALLBACK_TYPE | None = None
         self._pruned: date | None = None
+        self._backfill_task: asyncio.Task[None] | None = None
+        # (child_id, device_id) whose read failed; tried again at the next setup.
+        self._failed: set[tuple[str, str]] = set()
 
     # -- lifecycle --------------------------------------------------------
 
@@ -157,6 +168,9 @@ class UsageRecorder:
         self._refresh()
 
     async def async_unload(self) -> None:
+        if self._backfill_task is not None:
+            self._backfill_task.cancel()
+            self._backfill_task = None
         if self._unsub_poll is not None:
             self._unsub_poll()
             self._unsub_poll = None
@@ -237,6 +251,7 @@ class UsageRecorder:
         self._targets = targets
         for entity_id in targets:
             self._read(entity_id, self.hass.states.get(entity_id))
+        self._start_backfill()
 
     @callback
     def _async_state_changed(self, event: Event) -> None:
@@ -248,13 +263,22 @@ class UsageRecorder:
         reported = dt_util.as_local(state.last_reported)
         if reported.date() != self._today() or reported.time() < QUIET_UNTIL:
             return
+        self._record(state, reported, self._targets.get(entity_id, ()))
+
+    def _record(
+        self,
+        state: State,
+        when: datetime,
+        pairs: Iterable[tuple[str, str]],
+    ) -> None:
+        """Merge one state, reported at ``when`` (local), into the days."""
         adapter = get_adapter(self.hass)
         apps = adapter.device_apps(self.hass, state)
         if apps is None:
             return
-        day = reported.date().isoformat()
+        day = when.date().isoformat()
         changed = False
-        for child_id, device_id in self._targets.get(entity_id, ()):
+        for child_id, device_id in pairs:
             child = self._children.setdefault(child_id, _new_child())
             kept = child["days"].setdefault(day, {})
             if device_id not in kept:
@@ -279,6 +303,106 @@ class UsageRecorder:
                     changed = True
         if changed:
             self._schedule_save()
+
+    # -- days before Lares kept them --------------------------------------
+
+    def _pending_backfill(self) -> dict[str, list[tuple[str, str]]]:
+        pending: dict[str, list[tuple[str, str]]] = {}
+        for entity_id, pairs in self._targets.items():
+            for child_id, device_id in pairs:
+                child = self._children.get(child_id)
+                if child is not None and device_id in child.get("done", ()):
+                    continue
+                if (child_id, device_id) in self._failed:
+                    continue
+                pending.setdefault(entity_id, []).append((child_id, device_id))
+        return pending
+
+    def _start_backfill(self) -> None:
+        """Read the history of devices not read yet, in the background."""
+        if self._backfill_task is not None and not self._backfill_task.done():
+            return
+        if "recorder" not in self.hass.config.components:
+            return
+        pending = self._pending_backfill()
+        if not pending:
+            return
+        self._backfill_task = self.hass.async_create_background_task(
+            self._backfill(pending), "lares usage backfill"
+        )
+
+    async def _backfill(self, pending: dict[str, list[tuple[str, str]]]) -> None:
+        # Imported here: the recorder is only an after_dependency.
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import get_significant_states
+
+        try:
+            instance = get_instance(self.hass)
+            if not await instance.async_db_ready:
+                return
+            keep_days = int(instance.keep_days)
+        except Exception as err:  # noqa: BLE001 - app times stay as they are
+            _LOGGER.warning(
+                "The history of app times cannot be read: %s", type(err).__name__
+            )
+            self._failed.update(p for pairs in pending.values() for p in pairs)
+            return
+
+        today = self._today()
+        zone = dt_util.get_default_time_zone()
+        for entity_id, pairs in pending.items():
+            try:
+                for back in range(keep_days, 0, -1):
+                    day = today - timedelta(days=back)
+                    start = datetime.combine(day, time(0), tzinfo=zone)
+                    end = datetime.combine(
+                        day + timedelta(days=1), time(0), tzinfo=zone
+                    )
+                    found = await instance.async_add_executor_job(
+                        partial(
+                            get_significant_states,
+                            self.hass,
+                            start,
+                            end,
+                            [entity_id],
+                            None,
+                            include_start_time_state=False,
+                            significant_changes_only=False,
+                            minimal_response=False,
+                            no_attributes=False,
+                        )
+                    )
+                    self._merge_history(found.get(entity_id, ()), day, pairs)
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:  # noqa: BLE001 - tried again at next setup
+                _LOGGER.warning(
+                    "The history of app times cannot be read: %s", type(err).__name__
+                )
+                self._failed.update(pairs)
+                continue
+            for child_id, device_id in pairs:
+                child = self._children.setdefault(child_id, _new_child())
+                done = child.setdefault("done", [])
+                if device_id not in done:
+                    done.append(device_id)
+            self._schedule_save()
+
+    def _merge_history(
+        self,
+        states: Iterable[State | dict[str, Any]],
+        day: date,
+        pairs: list[tuple[str, str]],
+    ) -> None:
+        for state in states:
+            if not isinstance(state, State):
+                continue
+            when = dt_util.as_local(state.last_updated)
+            # The same rules as a live reading: a reading between 00:00 and
+            # 00:05 may still be the day before's.
+            if when.date() != day or when.time() < QUIET_UNTIL:
+                continue
+            self._record(state, when, pairs)
 
     def _prune(self, today: date) -> bool:
         """Drop days older than KEEP_DAYS and the names nobody uses."""

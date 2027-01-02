@@ -1,6 +1,7 @@
 {
   "domain": "lares",
   "name": "Lares",
+  "after_dependencies": ["recorder"],
   "codeowners": ["@chriguschneider"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],

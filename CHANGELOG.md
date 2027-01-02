@@ -12,6 +12,7 @@ release notes.
 ### Added
 
 - Lares now keeps, for every child with a tablet, how long each app was used per day and device, also on other devices of the same Family Link account, so that no day is missing once statistics arrive. Nothing of it is shown yet. It stays in Home Assistant, is kept 800 days, and goes with the child or the integration; diagnostics only count it. Requires restart.
+- The first time Lares keeps a device, it also takes over the app times of the past days that Home Assistant's recorder still has (10 days by default), so the days before the update are not lost. Without the recorder, nothing changes. Requires restart.
 
 ## [v0.1.0-beta.2] — 2027-01-02
 
