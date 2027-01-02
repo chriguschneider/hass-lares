@@ -1,8 +1,10 @@
-"""Screen time per day, read from the statistics of the recorder (ADR-0010).
+"""Statistics of screen time, apps and the account (ADR-0010).
 
 Home Assistant compiles long-term statistics for the screen time sensor of
-every device; nothing is kept here. Read only, and nothing of it is logged.
-The recorder is an ``after_dependency``: without it every past day is unknown.
+every device; the app times come from what ``usage.py`` keeps and the Nuces
+from the bookings. Read only and computed per request: nothing is cached here,
+and nothing of it is logged. The recorder is an ``after_dependency``: without
+it every past day is unknown.
 """
 
 from __future__ import annotations
@@ -14,6 +16,14 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from .ledger import (
+    KIND_DAILY,
+    KIND_GIVEN,
+    KIND_POCKET_MONEY,
+    KIND_TABLET,
+    KIND_TAKEN,
+    Ledger,
+)
 from .tablets import get_adapter
 
 WEEK_DAYS = 7
@@ -435,14 +445,212 @@ def _by_hour(rows: dict[str, list[tuple[datetime, float]]]) -> dict[str, dict]:
     return found
 
 
+# -- apps and Nuces (#132) ---------------------------------------------------
+
+
+class _Kept:
+    """The kept app times of one child, summed over the devices it has now.
+
+    A day is kept when one of them has an entry, even an empty one.
+    """
+
+    def __init__(self, kept: dict[str, Any] | None, devices: tuple[str, ...]) -> None:
+        kept = kept or {}
+        self.names: dict[str, str] = kept.get("names", {})
+        self._always: dict[str, list[str]] = kept.get("always", {})
+        self.days: dict[date, dict[str, float]] = {}
+        for iso, by_device in kept.get("days", {}).items():
+            chosen = [by_device[d] for d in devices if d in by_device]
+            if not chosen:
+                continue
+            apps: dict[str, float] = {}
+            for device_apps in chosen:
+                for package, minutes in device_apps.items():
+                    apps[package] = apps.get(package, 0.0) + minutes
+            self.days[date.fromisoformat(iso)] = apps
+
+    def always(self, day: date) -> set[str]:
+        return set(self._always.get(day.isoformat(), ()))
+
+    def always_minutes(self, day: date) -> float | None:
+        """Minutes of the apps always allowed that day; ``None`` unless kept."""
+        apps = self.days.get(day)
+        if apps is None:
+            return None
+        allowed = self.always(day)
+        return sum(minutes for package, minutes in apps.items() if package in allowed)
+
+    def always_columns(
+        self, child: _Child, minutes: list[int | None]
+    ) -> list[int | None]:
+        """Per column never more than its screen time, and only where known."""
+        win = child.win
+        if win.period == "day":
+            return [None] * len(win.columns)
+        found: list[int | None] = []
+        for column, total in zip(win.columns, minutes, strict=True):
+            if total is None:
+                found.append(None)
+                continue
+            if win.period != "year":
+                value = self.always_minutes(column)
+                found.append(None if value is None else min(_rounded(value), total))
+                continue
+            # The mean per known day, only when every known day is kept.
+            values: list[float] | None = []
+            last = min(_month_end(column), win.end, win.today)
+            for day in _days(max(column, win.start), last):
+                screen = child.day(day)
+                if screen is None:
+                    continue
+                value = self.always_minutes(day)
+                if value is None:
+                    values = None
+                    break
+                values.append(min(value, screen))
+            mean = _mean(values) if values else None
+            found.append(None if mean is None else min(mean, total))
+        return found
+
+    def apps(self, win: Window) -> list[dict[str, Any]]:
+        """The apps of the period, most used first."""
+        now_days = [day for day in win.days() if day in self.days]
+        totals: dict[str, float] = {}
+        allowed: dict[str, bool] = {}
+        for day in now_days:
+            always = self.always(day)
+            for package, minutes in self.days[day].items():
+                totals[package] = totals.get(package, 0.0) + minutes
+                # As on the last day of the period it was used.
+                allowed[package] = package in always
+        before_days = _days(*win.before)
+        complete = all(day in self.days for day in before_days)
+        before: dict[str, float] = {}
+        if complete:
+            for day in before_days:
+                for package, minutes in self.days[day].items():
+                    before[package] = before.get(package, 0.0) + minutes
+        found = []
+        for package, total in sorted(
+            totals.items(), key=lambda item: (-item[1], self.name(item[0]))
+        ):
+            change = None
+            if complete:
+                change = round(
+                    total / len(now_days) - before.get(package, 0.0) / len(before_days)
+                )
+            found.append(
+                {
+                    "name": self.name(package),
+                    "minutes": _rounded(total),
+                    "always_allowed": allowed[package],
+                    "change": change,
+                }
+            )
+        return found
+
+    def name(self, package: str) -> str:
+        return self.names.get(package, package)
+
+    def since(self) -> str | None:
+        return min(self.days).isoformat() if self.days else None
+
+
+_IN = frozenset({KIND_DAILY, KIND_GIVEN})
+_OUT = frozenset({KIND_TABLET, KIND_POCKET_MONEY})
+
+
+class _Account:
+    """The bookings of one child by local day, and its balance now."""
+
+    def __init__(
+        self, win: Window, bookings: list[dict[str, Any]], balance: int
+    ) -> None:
+        self.win = win
+        self.balance = balance
+        self.bookings = [
+            (dt_util.as_local(datetime.fromisoformat(b["time"])).date(), b)
+            for b in bookings
+        ]
+        # What is before the first booking is not known; today always is.
+        self.first = min((day for day, _ in self.bookings), default=win.today)
+        self.first = min(self.first, win.today)
+
+    def _sum(self, first: date, last: date, kinds: frozenset[str]) -> int:
+        """Positive: what came in or went out between both days."""
+        return sum(
+            abs(b["amount"])
+            for day, b in self.bookings
+            if first <= day <= last and b["kind"] in kinds
+        )
+
+    def stand(self, last: date) -> int | None:
+        """The balance at the end of ``last``."""
+        last = min(last, self.win.today)
+        if last < self.first:
+            return None
+        return self.balance - sum(b["amount"] for day, b in self.bookings if day > last)
+
+    def _columns(self) -> list[tuple[date, date]]:
+        win = self.win
+        if win.period == "year":
+            return [
+                (max(first, win.start), min(_month_end(first), win.end))
+                for first in win.columns
+            ]
+        return [(day, day) for day in win.columns]
+
+    def view(self) -> dict[str, Any]:
+        win = self.win
+        start, end = win.start, win.end
+        tablet = [
+            b
+            for day, b in self.bookings
+            if start <= day <= end and b["kind"] == KIND_TABLET
+        ]
+        found: dict[str, Any] = {
+            "received": self._sum(start, end, _IN),
+            "taken": self._sum(start, end, frozenset({KIND_TAKEN})),
+            "tablet": self._sum(start, end, frozenset({KIND_TABLET})),
+            "pocket_money": self._sum(start, end, frozenset({KIND_POCKET_MONEY})),
+            # With the value a Nux had when it was booked (ADR-0003).
+            "minutes_released": round(
+                sum(-b["amount"] * (b["value"] or 0) for b in tablet)
+            ),
+            "balance": self.stand(end),
+            "in": [],
+            "out": [],
+            "stand": [],
+        }
+        if win.period == "day":
+            return found
+        for first, last in self._columns():
+            if first > win.today or min(last, win.today) < self.first:
+                found["in"].append(None)
+                found["out"].append(None)
+                found["stand"].append(None)
+                continue
+            found["in"].append(self._sum(first, last, _IN))
+            found["out"].append(self._sum(first, last, _OUT))
+            found["stand"].append(self.stand(last))
+        return found
+
+
 async def async_statistics(
-    hass: HomeAssistant, win: Window, devices_by_child: dict[str, tuple[str, ...]]
+    hass: HomeAssistant,
+    win: Window,
+    devices_by_child: dict[str, tuple[str, ...]],
+    kept: dict[str, dict[str, Any]] | None = None,
+    ledger: Ledger | None = None,
 ) -> dict[str, Any]:
-    """The screen time of a period per child (#131, ADR-0010).
+    """The screen time, apps and Nuces of a period per child (#131, #132,
+    ADR-0010).
 
     Only the devices a child has now count, also for the past. Unknown is
-    ``None``, never 0; averages count known days only.
+    ``None``, never 0; averages count known days only. ``kept`` are the app
+    times of ``UsageRecorder.children``; nothing of them is logged.
     """
+    kept = kept or {}
     adapter = get_adapter(hass)
     entities = {
         device_id: adapter.screen_time_entity(hass, device_id)
@@ -459,6 +667,8 @@ async def async_statistics(
         hass, ids, dt_util.utc_from_timestamp(0), _midnight(win.start), "month"
     )
 
+    back = any(earlier.values())
+
     children = []
     for child_id, devices in devices_by_child.items():
         live_values = {d: adapter.read(hass, d).screen_time_today for d in devices}
@@ -468,14 +678,34 @@ async def async_statistics(
             else None
         )
         child = _Child(win, devices, entities, daily, hourly, live)
+        apps = _Kept(kept.get(child_id), devices)
+        bookings = (
+            [b for b in ledger.bookings if b["child"] == child_id] if ledger else []
+        )
+        balance = (
+            ledger.accounts[child_id].balance
+            if ledger and child_id in ledger.accounts
+            else 0
+        )
+        account = _Account(win, bookings, balance)
+        back = (
+            back
+            or any(day < win.start for day in apps.days)
+            or any(day < win.start for day, _ in account.bookings)
+        )
+        minutes = child.columns()
         children.append(
             {
                 "child": child_id,
-                "minutes": child.columns(),
+                "minutes": minutes,
+                "always_allowed": apps.always_columns(child, minutes),
                 "average": _mean(child.known(win.start, win.end)),
                 "before": _mean(child.known(*win.before)),
                 "devices": child.device_sums(hass),
                 "heat": child.heat(),
+                "apps": apps.apps(win),
+                "apps_since": apps.since(),
+                "nuces": account.view(),
             }
         )
     return {
@@ -484,7 +714,7 @@ async def async_statistics(
         "start": win.start.isoformat(),
         "end": win.end.isoformat(),
         "rolling": win.rolling,
-        "back": any(earlier.values()),
+        "back": back,
         "now": win.now,
         "columns": [_column_name(win.period, c) for c in win.columns],
         "children": children,

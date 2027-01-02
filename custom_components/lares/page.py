@@ -35,6 +35,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
     async_dispatcher_send,
@@ -701,6 +702,8 @@ def _entries(bookings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         vol.Optional("child"): str,
         # Where the last page ended: its "cursor".
         vol.Optional("before"): str,
+        # The last local day included, so that a past period shows its own.
+        vol.Optional("until"): cv.date,
         vol.Optional("limit", default=BOOKINGS_PAGE): vol.All(
             int, vol.Range(min=1, max=BOOKINGS_PAGE_MAX)
         ),
@@ -734,6 +737,8 @@ async def ws_bookings(
         return
     entries = _entries(_visible_bookings(store, user_id, child_id))
     cursor = None
+    if (until := msg.get("until")) is not None:
+        entries = [e for e in entries if _local_day(e["time"]) <= until]
     if (before := msg.get("before")) is not None:
         entries = [e for e in entries if _cursor(e) < before]
     more = len(entries) > msg["limit"]
@@ -861,8 +866,9 @@ async def ws_statistics(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Screen time of a day, week, month or year per child this user may see
-    (ADR-0004, ADR-0010, #131). Read only; a child gets only itself."""
+    """Screen time, apps and Nuces of a day, week, month or year per child
+    this user may see (ADR-0004, ADR-0010, #131, #132). Read only; a child gets
+    only itself."""
     store = _loaded_store(hass)
     if store is None:
         connection.send_error(msg["id"], ERR_NOT_LOADED, "Lares is not loaded")
@@ -888,7 +894,10 @@ async def ws_statistics(
         )
         return
     devices = {child.child_id: child.tablets for child in children}
-    connection.send_result(msg["id"], await async_statistics(hass, win, devices))
+    kept = store.usage.children if store.usage is not None else {}
+    connection.send_result(
+        msg["id"], await async_statistics(hass, win, devices, kept, store.ledger)
+    )
 
 
 def _app_group(apps: list[App]) -> dict[str, Any]:

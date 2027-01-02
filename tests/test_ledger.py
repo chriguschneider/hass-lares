@@ -328,21 +328,23 @@ def test_daily_caught_up_across_the_clock_change():
 
 
 def test_old_bookings_are_dropped_balance_stays(ledger):
-    old = NOW - timedelta(days=401)
+    old = NOW - timedelta(days=801)
     ledger.book("alex", 5, KIND_GIVEN, now=old, user="robin")
-    kept_edge = NOW - timedelta(days=400)
+    kept = NOW - timedelta(days=799)
+    ledger.book("alex", 2, KIND_GIVEN, now=kept, user="robin")
+    kept_edge = NOW - timedelta(days=800)
     ledger.book("alex", 1, KIND_GIVEN, now=kept_edge, user="robin")
-    assert ledger.balance("alex") == 6
-    assert len(ledger.bookings) == 2
+    assert ledger.balance("alex") == 8
+    assert len(ledger.bookings) == 3
 
     give(ledger, "alex", 1)
-    assert ledger.balance("alex") == 7
-    assert [b["amount"] for b in ledger.bookings] == [1, 1]
+    assert ledger.balance("alex") == 9
+    assert [b["amount"] for b in ledger.bookings] == [2, 1, 1]
 
 
 def test_prune_alone_keeps_balance(ledger):
     give(ledger, "alex", 4)
-    ledger.prune(NOW + timedelta(days=401))
+    ledger.prune(NOW + timedelta(days=801))
     assert ledger.bookings == []
     assert ledger.balance("alex") == 4
 
