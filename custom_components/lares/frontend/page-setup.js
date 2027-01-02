@@ -21,7 +21,6 @@ import {
 } from './blocks.js';
 import { formatDateTime } from './page-activity.js';
 import {
-  CHILD_COLORS,
   EmptyState,
   Placeholder,
   SETTINGS_PATH,
@@ -33,7 +32,7 @@ import {
 import { STEP_COUNT, storedStep } from './first-time.js';
 import { ChildPage } from './setup-child.js';
 import { HumourRow } from './setup-humour.js';
-import { ParentsPage } from './setup-parents.js';
+import { ParentsPage, parentColor } from './setup-parents.js';
 import { RulesPage, rulesSummary } from './setup-rules.js';
 import { AddChildPage, StepsPage } from './setup-steps.js';
 import { symbol } from './symbols.js';
@@ -148,7 +147,9 @@ export function setupModel(view, state, texts, locale) {
       to: waiting ? { page: 'add', id: child.id } : { page: 'child', id: child.id },
     };
   });
-  const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
+  // Colours as on the page of the parents: their position in the list there,
+  // which is by name, parents first (setup-parents.js).
+  const parentNames = [...data.parents].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   const connection = data.connection;
   return {
     rules: rulesSummary(view, texts, locale),
@@ -156,7 +157,7 @@ export function setupModel(view, state, texts, locale) {
       title: s.familyTitle,
       parents: {
         name: s.parentsRow,
-        letters: data.parents.map((name) => ({ letter: letterOf(name), color: adultColor })),
+        letters: parentNames.map((name, index) => ({ letter: letterOf(name), color: parentColor(index) })),
         small: data.parents.length ? fill(s.parentsMay, { names: data.parents.join(', ') }) : s.noParents,
         to: { page: 'parents' },
       },
@@ -547,7 +548,9 @@ export class SetupView {
     }
     const mark = element('span', `mark little ${link.status}`);
     mark.append(symbol(link.status === 'problem' ? 'close' : 'check'));
-    const row = settingRow({ name: link.name, small: link.line, control: mark });
+    // The mark stands before the text, as in the design.
+    const row = settingRow({ lead: mark, name: link.name, small: link.line });
+    row.control.hidden = true;
     box.append(row.el);
     if (link.problem) {
       const problem = element('p', 'problem-line');

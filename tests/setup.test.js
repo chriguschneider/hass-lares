@@ -12,6 +12,7 @@ import {
   setupPath,
 } from '../custom_components/lares/frontend/page-setup.js';
 import { CHILD_COLORS, SETTINGS_PATH, needsModel, todayModel, INITIAL_STATE as TODAY } from '../custom_components/lares/frontend/page-today.js';
+import { parentColor } from '../custom_components/lares/frontend/setup-parents.js';
 import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
 import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
@@ -238,10 +239,10 @@ describe('setup: what is shown', () => {
       ['M', 'Mia', 'no device'],
     ]);
     expect(children[0].color).not.toBe(children[1].color);
-    // Adults take the last colour.
+    // The colours of the page of the parents (#116): one per position there.
     expect(parents.letters).toEqual([
-      { letter: 'K', color: CHILD_COLORS.at(-1) },
-      { letter: 'R', color: CHILD_COLORS.at(-1) },
+      { letter: 'K', color: parentColor(0) },
+      { letter: 'R', color: parentColor(1) },
     ]);
   });
 
@@ -400,6 +401,10 @@ describe('setup: the overview in the DOM', () => {
     const { view } = await mount();
     const mark = all(view).find((el) => el.className === 'mark little ok');
     expect(mark).toBeDefined();
+    // Before the text, as in the design (#116), not at the end of the row.
+    const row = mark.parentNode;
+    expect(row.children[0]).toBe(mark);
+    expect(row.children.at(-1)).not.toBe(mark);
     const bad = await mount({ ...DATA, connection: { ...CONNECTION, problem: true } });
     expect(all(bad.view).some((el) => el.className === 'mark little problem')).toBe(true);
     expect(texts(bad.view)).toContain(en.setup.connectionProblem);

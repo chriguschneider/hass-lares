@@ -154,7 +154,12 @@ export class StepsPage {
     this._back = button('button plain', () => this._goBack());
     actions.append(this._main, this._back);
     this._actions = actions;
-    this._box.append(this._title, this._sentence, this._body, this._note, actions, this._answer);
+    // Step 2 only: a way on for children without a user of their own. Back
+    // from the page of adding, the stored step 2 shows again.
+    this._withoutUser = button('button plain', () => this._navigate?.({ path: `${this._ctx.base}/add` }));
+    this._withoutUserRow = element('div', 'actions fit');
+    this._withoutUserRow.append(this._withoutUser);
+    this._box.append(this._title, this._sentence, this._body, this._note, actions, this._withoutUserRow, this._answer);
 
     // The end: the status field and what is set.
     this._end = element('div', 'end-of-steps');
@@ -413,6 +418,8 @@ export class StepsPage {
     this._end.hidden = !end || !ready;
     this._saved.hidden = !one;
     this._saved.textContent = one ? s.savedAtOnce : '';
+    this._withoutUserRow.hidden = step !== 2;
+    this._withoutUser.textContent = s.childWithoutUser;
     this._of.hidden = end;
     this._of.textContent = typeof step === 'number' ? fill(s.stepOf, { n: step, total: STEP_COUNT }) : '';
     if (!ready || one) return;

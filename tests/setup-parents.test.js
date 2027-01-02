@@ -1,7 +1,7 @@
 // The page Parents: the switches, what the server refuses, asking before
 // switching oneself off, and choosing the first parent (access "setup").
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SetupView } from '../custom_components/lares/frontend/page-setup.js';
+import { SetupView, setupModel } from '../custom_components/lares/frontend/page-setup.js';
 import { CHILD_COLORS } from '../custom_components/lares/frontend/page-today.js';
 import {
   ADULT_COLOR,
@@ -113,6 +113,19 @@ describe('parents: the page', () => {
     expect(rows(page)[0].children[0].style.background).toBe(parentColor(0));
     expect(rows(page)[1].children[0].style.background).toBe(parentColor(1));
     expect(parentColor(0)).not.toBe(parentColor(1));
+  });
+
+  it('gives a parent the same colour here and in the overview, also with other users before (#116)', async () => {
+    const users = [
+      { id: 'id-abe', name: 'Abe', role: null, child: null, you: false },
+      { id: 'id-kim', name: 'Kim', role: 'parent', child: null, you: false },
+      { id: 'id-robin', name: 'Robin', role: 'parent', child: null, you: true },
+    ];
+    const { page } = await mount({ users });
+    const here = rows(page).map((row) => [row.children[0].textContent, row.children[0].style.background]);
+    const model = setupModel(VIEW, { data: OVERVIEW, failed: null }, en, 'en');
+    const there = model.family.parents.letters.map((p) => [p.letter, p.color]);
+    expect(here.slice(0, 2)).toEqual(there);
   });
 
   it('says it in German with du', async () => {
