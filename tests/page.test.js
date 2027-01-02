@@ -151,6 +151,49 @@ describe('tabs scroll on their own', () => {
   });
 });
 
+describe('the old address of the tab Rules', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+    vi.unstubAllGlobals();
+  });
+
+  const open = (view) => {
+    const replaced = [];
+    vi.stubGlobal('history', { state: null, replaceState: (...args) => replaced.push(args[2]) });
+    vi.stubGlobal('dispatchEvent', () => true);
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
+    page.connectedCallback();
+    page._view = view;
+    page.route = { prefix: '/lares', path: '/rules' };
+    return { page, replaced };
+  };
+
+  it('leads a parent to Setup, replacing the address', () => {
+    const { page, replaced } = open({ parent: true, children: [] });
+    expect(replaced[0]).toBe('/lares/setup');
+    expect(page._tab).toBe('setup');
+    page.disconnectedCallback();
+  });
+
+  it('leads a child, who has no Setup, on to Today', () => {
+    const { page, replaced } = open({ parent: false, access: 'child', children: [] });
+    expect(replaced).toEqual(['/lares/setup', '/lares/today']);
+    expect(page._tab).toBe('today');
+    page.disconnectedCallback();
+  });
+
+  it('keeps a parent on Setup while the view is not there yet', () => {
+    const { page } = open(undefined);
+    expect(page._tab).toBe('setup');
+    page.disconnectedCallback();
+  });
+});
+
 describe('setup through a reload', () => {
   beforeEach(() => {
     globalThis.document = fakeDocument();

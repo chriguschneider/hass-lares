@@ -11,6 +11,14 @@ release notes.
 
 ### Changed
 
+- The rules for everybody moved into Setup, and the tab *Rules* is gone: the
+  box *Rules for everybody* has the rows *One Nux* (what a Nux is worth on the
+  tablet and as pocket money, each with a switch for the use) and *At most a
+  day* (the tablet time a child can buy per day, or no limit). There is no
+  *Save* any more; each row works at once and applies to later bookings. The
+  Nuces per day are on the page of each child. `/lares/rules` leads to Setup,
+  for a child to Today. Requires restart.
+
 - A new child has its first Nuces at once: the daily Nuces of the day it is
   added or starts are booked right away, and the next ones at midnight, also
   for children added in the dialog. Accounts that exist are not touched. Behind
