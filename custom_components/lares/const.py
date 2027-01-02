@@ -26,6 +26,9 @@ CONF_NUCES_PER_DAY = "nuces_per_day"
 DEFAULT_NUCES_PER_DAY = 6
 # Optional: the device ID of the child's tablet (ADR-0005).
 CONF_TABLET = "tablet"
+# Optional list of device IDs (ADR-0009). Older entries hold ``tablet`` alone;
+# it is read as a list of one and dropped on the next write.
+CONF_TABLETS = "tablets"
 # Optional: the colour of the child on the page, the number childColor() of
 # the page takes (#84). Without one the place in the family decides.
 CONF_COLOR = "color"

@@ -217,18 +217,22 @@ class UsageRecorder:
         targets: dict[str, list[tuple[str, str]]] = {}
         # Waiting children and children without a tablet record nothing.
         for child in family.children.values():
-            if not child.tablet:
+            if not child.tablets:
                 continue
             others = {
-                other.tablet
+                tablet
                 for other in everyone
-                if other.child_id != child.child_id and other.tablet
+                if other.child_id != child.child_id
+                for tablet in other.tablets
             }
-            devices = adapter.usage_devices(self.hass, child.tablet)
-            for device_id, entity_id in devices.items():
-                if device_id != child.tablet and device_id in others:
-                    continue
-                targets.setdefault(entity_id, []).append((child.child_id, device_id))
+            for tablet in child.tablets:
+                devices = adapter.usage_devices(self.hass, tablet)
+                for device_id, entity_id in devices.items():
+                    if device_id not in child.tablets and device_id in others:
+                        continue
+                    pair = (child.child_id, device_id)
+                    if pair not in targets.setdefault(entity_id, []):
+                        targets[entity_id].append(pair)
         return targets
 
     @callback

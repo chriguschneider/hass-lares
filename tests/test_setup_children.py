@@ -33,7 +33,9 @@ from custom_components.lares.const import (
     CONF_NUCES_PER_DAY,
     CONF_PARENTS,
     CONF_TABLET,
+    CONF_TABLETS,
     CONF_USER_ID,
+    CONF_WAITING,
     DOMAIN,
     SUBENTRY_CHILD,
 )
@@ -219,7 +221,7 @@ async def test_a_parent_adds_a_child(
     assert data == {
         CONF_USER_ID: users.sam.id,
         CONF_NUCES_PER_DAY: 3,
-        CONF_TABLET: "tab-spare",
+        CONF_TABLETS: ["tab-spare"],
         CONF_COLOR: 2,
     }
     # Loaded with the new child when the answer came.
@@ -315,13 +317,16 @@ async def test_null_clears_and_what_is_missing_stays(
     assert (await _save(client, "alex", color=8))["success"]
     _title, data = _data(entry)["alex"]
     assert data[CONF_USER_ID] == users.alex.id
-    assert data[CONF_TABLET] == "tab-alex"
+    # Stored as a list of one with the first write, the old field gone.
+    assert data[CONF_TABLETS] == ["tab-alex"]
+    assert CONF_TABLET not in data
     assert data[CONF_COLOR] == 8
 
     assert (await _save(client, "alex", user_id=None, tablet=None))["success"]
     _title, data = _data(entry)["alex"]
     assert data[CONF_USER_ID] is None
     assert CONF_TABLET not in data
+    assert CONF_TABLETS not in data
     assert data[CONF_COLOR] == 8
     assert data[CONF_NUCES_PER_DAY] == 2
     await hass.async_block_till_done()
@@ -458,7 +463,7 @@ def _error_cases(users: Users) -> list[tuple[dict[str, Any], str]]:
         ({CONF_NAME: "Mia", CONF_NUCES_PER_DAY: 2.5}, "not_whole"),
         ({CONF_NAME: "Mia", CONF_USER_ID: users.robin.id}, "child_is_parent"),
         ({CONF_NAME: "Mia", CONF_USER_ID: users.alex.id}, "user_taken"),
-        ({CONF_NAME: "Mia", CONF_TABLET: "tab-alex"}, "tablet_taken"),
+        ({CONF_NAME: "Mia", CONF_TABLETS: ["tab-alex"]}, "tablet_taken"),
     ]
 
 
@@ -475,6 +480,13 @@ async def test_every_error_of_the_commands_and_nothing_is_stored(
         ({CONF_NAME: "Mia", CONF_USER_ID: users.inactive.id}, "unknown_user"),
         ({CONF_NAME: "Mia", CONF_USER_ID: users.system.id}, "unknown_user"),
         ({CONF_NAME: "Mia", CONF_TABLET: "no-such-tablet"}, "unknown_tablet"),
+        ({CONF_NAME: "Mia", CONF_TABLETS: ["tab-spare", "no-such"]}, "unknown_tablet"),
+        ({CONF_NAME: "Mia", CONF_TABLETS: ["tab-spare", "tab-alex"]}, "tablet_taken"),
+        (
+            {CONF_NAME: "Mia", CONF_TABLET: "tab-spare", CONF_TABLETS: ["tab-spare"]},
+            "invalid_format",
+        ),
+        ({CONF_NAME: "Mia", CONF_TABLETS: "tab-spare"}, "invalid_format"),
         ({CONF_NAME: "Mia", CONF_COLOR: 10}, "invalid_format"),
         ({CONF_NAME: "Mia", CONF_COLOR: -1}, "invalid_format"),
         ({CONF_NAME: "Mia", CONF_COLOR: 2.0}, "invalid_format"),
@@ -529,9 +541,9 @@ async def test_the_dialog_refuses_the_same(
     del tablets.devices["tab-spare"]
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {CONF_NAME: "Mia", CONF_NUCES_PER_DAY: 2, CONF_TABLET: "tab-spare"},
+        {CONF_NAME: "Mia", CONF_NUCES_PER_DAY: 2, CONF_TABLETS: ["tab-spare"]},
     )
-    assert result["errors"] == {CONF_TABLET: "unknown_tablet"}
+    assert result["errors"] == {CONF_TABLETS: "unknown_tablet"}
     await hass.async_block_till_done()
     assert _data(entry) == before
 
@@ -548,9 +560,9 @@ async def test_a_stored_user_or_tablet_may_stay(
     )
     assert answer["success"], answer
     _title, data = _data(entry)["alex"]
-    assert (data[CONF_USER_ID], data[CONF_TABLET], data[CONF_NUCES_PER_DAY]) == (
+    assert (data[CONF_USER_ID], data[CONF_TABLETS], data[CONF_NUCES_PER_DAY]) == (
         users.alex.id,
-        "tab-alex",
+        ["tab-alex"],
         5,
     )
     # Another child may not take them, though.
@@ -714,3 +726,114 @@ async def test_adding_a_child_during_a_release_still_books(
     assert answer["success"], answer
     assert entry.runtime_data.ledger.balance("alex") == balance - 2
     assert len(_tablet_bookings(entry.runtime_data)) == 1
+
+
+# -- several devices (ADR-0009) ---------------------------------------------------
+
+
+async def test_none_one_or_two_devices_on_add_and_save(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    for fields, stored in (
+        ({}, None),
+        ({"tablets": []}, None),
+        ({"tablets": ["tab-spare"]}, ["tab-spare"]),
+        ({"tablets": ["tab-spare", "tab-alex", "tab-spare"]}, None),
+    ):
+        answer = await _add(client, name="Sam", **fields)
+        if fields.get("tablets") == ["tab-spare", "tab-alex", "tab-spare"]:
+            # Alex has tab-alex already.
+            assert answer["error"]["code"] == "tablet_taken"
+            continue
+        assert answer["success"], answer
+        _title, data = _data(entry)[answer["result"]["child"]]
+        assert data.get(CONF_TABLETS) == stored
+        assert CONF_TABLET not in data
+        await _remove(client, answer["result"]["child"])
+
+    # Two devices on a child that has none, duplicates removed, order kept.
+    answer = await _save(client, "mia", tablets=["tab-spare", "tab-spare"])
+    assert answer["success"], answer
+    assert _data(entry)["mia"][1][CONF_TABLETS] == ["tab-spare"]
+    assert entry.runtime_data.family.children["mia"].tablets == ("tab-spare",)
+    answer = await _save(client, "alex", tablets=["tab-alex", "tab-spare"])
+    assert answer["error"]["code"] == "tablet_taken"
+    await _save(client, "mia", tablets=[])
+    answer = await _save(client, "alex", tablets=["tab-alex", "tab-spare"])
+    assert answer["success"], answer
+    family = entry.runtime_data.family
+    assert family.children["alex"].tablets == ("tab-alex", "tab-spare")
+    assert family.children["alex"].tablet == "tab-alex"
+    assert CONF_TABLET not in _data(entry)["alex"][1]
+    assert CONF_TABLETS not in _data(entry)["mia"][1]
+
+
+async def test_the_old_field_replaces_the_list_and_both_are_refused(
+    entry, users: Users, connect
+) -> None:
+    client = await connect(users.robin)
+    assert (await _save(client, "alex", tablets=["tab-alex", "tab-spare"]))["success"]
+    assert (await _save(client, "alex", tablet="tab-spare"))["success"]
+    assert _data(entry)["alex"][1][CONF_TABLETS] == ["tab-spare"]
+    assert (await _save(client, "alex", tablet=None))["success"]
+    assert CONF_TABLETS not in _data(entry)["alex"][1]
+    before = _data(entry)
+    answer = await _save(client, "alex", tablet="tab-alex", tablets=["tab-alex"])
+    assert answer["error"]["code"] == "invalid_format"
+    assert _data(entry) == before
+
+
+async def test_a_second_device_leaves_account_colour_and_sensor_alone(
+    hass: HomeAssistant, entry, users: Users, connect
+) -> None:
+    store = entry.runtime_data
+    before = store.ledger.accounts["alex"]
+    color = store.family.children["alex"].color
+    client = await connect(users.robin)
+    assert (await _save(client, "alex", tablets=["tab-alex", "tab-spare"]))["success"]
+    await hass.async_block_till_done()
+    assert entry.runtime_data is store
+    assert store.ledger.accounts["alex"] == before
+    assert store.family.children["alex"].color == color
+    assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "alex_balance")
+
+
+async def test_a_device_of_a_waiting_child_is_taken(
+    make_entry, users: Users, connect
+) -> None:
+    waiting = _child("sam", "Sam", tablet="tab-spare")
+    waiting["data"][CONF_WAITING] = True
+    entry = await make_entry(
+        [users.robin.id], [_child("alex", "Alex", users.alex.id, "tab-alex"), waiting]
+    )
+    client = await connect(users.robin)
+    answer = await _save(client, "alex", tablets=["tab-alex", "tab-spare"])
+    assert answer["error"]["code"] == "tablet_taken"
+    assert _data(entry)["alex"][1].get(CONF_TABLET) == "tab-alex"
+
+
+async def test_the_owner_of_every_device(entry, users: Users, connect) -> None:
+    client = await connect(users.robin)
+    await _save(client, "alex", tablets=["tab-alex", "tab-spare"])
+    answer = await _send(client, type="lares/setup/tablets")
+    assert [(t["id"], t["child"]) for t in answer["result"]["tablets"]] == [
+        ("tab-alex", "alex"),
+        ("tab-spare", "alex"),
+    ]
+    setup = (await _send(client, type="lares/setup"))["result"]["children"]
+    alex = next(c for c in setup if c["id"] == "alex")
+    assert (alex["tablet"], alex["tablets"]) == ("tab-alex", ["tab-alex", "tab-spare"])
+
+
+async def test_an_absent_stored_device_stays(
+    hass: HomeAssistant, entry, users: Users, tablets: FakeTablets, connect
+) -> None:
+    assert await _save(
+        await connect(users.robin), "alex", tablets=["tab-alex", "tab-spare"]
+    )
+    del tablets.devices["tab-spare"]
+    client = await connect(users.robin)
+    answer = await _save(client, "alex", tablets=["tab-alex", "tab-spare"], color=4)
+    assert answer["success"], answer
+    assert _data(entry)["alex"][1][CONF_TABLETS] == ["tab-alex", "tab-spare"]

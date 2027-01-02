@@ -42,7 +42,7 @@ from .const import (
     CONF_PARENTS,
     CONF_SETUP_DONE,
     CONF_SHOW_PAGE,
-    CONF_TABLET,
+    CONF_TABLETS,
     CONF_USER_ID,
     CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
@@ -196,7 +196,7 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 CONF_NAME: child.name,
                 CONF_USER_ID: child.user_id,
                 CONF_NUCES_PER_DAY: child.nuces_per_day,
-                CONF_TABLET: child.tablet,
+                CONF_TABLETS: list(child.tablets),
             }
 
         # Without a tablet integration there is nothing to choose, and the
@@ -205,29 +205,27 @@ class ChildSubentryFlow(ConfigSubentryFlow):
             SelectOptionDict(value=tablet.device_id, label=tablet.name)
             for tablet in get_adapter(self.hass).tablets(self.hass)
         ]
-        stored_tablet = current.get(CONF_TABLET)
-        if (
-            tablets
-            and stored_tablet
-            and stored_tablet not in {option["value"] for option in tablets}
-        ):
-            # Offered too, so saving does not drop a tablet unasked.
-            device = dr.async_get(self.hass).async_get(stored_tablet)
-            label = (device.name_by_user or device.name) if device else None
-            tablets.append(
-                SelectOptionDict(value=stored_tablet, label=label or stored_tablet)
-            )
+        if tablets:
+            for stored_tablet in current.get(CONF_TABLETS, []):
+                if stored_tablet in {option["value"] for option in tablets}:
+                    continue
+                # Offered too, so saving does not drop a device unasked.
+                device = dr.async_get(self.hass).async_get(stored_tablet)
+                label = (device.name_by_user or device.name) if device else None
+                tablets.append(
+                    SelectOptionDict(value=stored_tablet, label=label or stored_tablet)
+                )
 
         if user_input is not None:
             name = str(user_input.get(CONF_NAME, "")).strip()
             user_id = user_input.get(CONF_USER_ID) or None
             nuces = user_input[CONF_NUCES_PER_DAY]
-            # A tablet chosen before keeps its place while the integration
-            # behind it is away; clearing the field removes it.
-            tablet = (
-                user_input.get(CONF_TABLET) or None
+            # Devices chosen before keep their place while the integration
+            # behind them is away; clearing the field removes them.
+            chosen = (
+                tuple(dict.fromkeys(user_input.get(CONF_TABLETS) or []))
                 if tablets
-                else current.get(CONF_TABLET)
+                else tuple(current.get(CONF_TABLETS, []))
             )
             # The same check as the setup on the page (#84).
             error = await async_check_child(
@@ -237,7 +235,7 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 name=name,
                 user_id=user_id,
                 nuces_per_day=nuces,
-                tablet=tablet,
+                tablets=chosen,
             )
             if error is not None:
                 field, code = error
@@ -247,8 +245,8 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                     CONF_USER_ID: user_id,
                     CONF_NUCES_PER_DAY: int(nuces),
                 }
-                if tablet is not None:
-                    data[CONF_TABLET] = tablet
+                if chosen:
+                    data[CONF_TABLETS] = list(chosen)
                 if child_id is None:
                     # No colour field here: a new child gets one as on the page.
                     data[CONF_COLOR] = family.free_color()
@@ -267,7 +265,7 @@ class ChildSubentryFlow(ConfigSubentryFlow):
                 **current,
                 **user_input,
                 CONF_USER_ID: user_id,
-                CONF_TABLET: user_input.get(CONF_TABLET) if tablets else tablet,
+                CONF_TABLETS: list(chosen),
             }
 
         user_options = await _user_options(self.hass)
@@ -298,17 +296,22 @@ class ChildSubentryFlow(ConfigSubentryFlow):
             }
         )
         if tablets:
-            tablet_key = (
-                vol.Optional(CONF_TABLET, description={"suggested_value": tid})
-                if (tid := current.get(CONF_TABLET))
-                in {option["value"] for option in tablets}
-                else vol.Optional(CONF_TABLET)
+            offered = {option["value"] for option in tablets}
+            tablet_key = vol.Optional(
+                CONF_TABLETS,
+                description={
+                    "suggested_value": [
+                        tid for tid in current.get(CONF_TABLETS, []) if tid in offered
+                    ]
+                },
             )
             schema = schema.extend(
                 {
                     tablet_key: SelectSelector(
                         SelectSelectorConfig(
-                            options=tablets, mode=SelectSelectorMode.DROPDOWN
+                            options=tablets,
+                            multiple=True,
+                            mode=SelectSelectorMode.DROPDOWN,
                         )
                     )
                 }

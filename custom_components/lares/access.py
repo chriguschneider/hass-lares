@@ -8,7 +8,7 @@ nobody a parent, and a call without a user is nobody's.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,7 @@ from .const import (
     CONF_SETUP_DONE,
     CONF_SETUP_STEP,
     CONF_TABLET,
+    CONF_TABLETS,
     CONF_USER_ID,
     CONF_WAITING,
     DEFAULT_NUCES_PER_DAY,
@@ -50,9 +51,24 @@ class Child:
     name: str
     user_id: str | None
     nuces_per_day: int
-    tablet: str | None = None
+    tablets: tuple[str, ...] = ()
     # Stored by the setup; None: the place in the family decides.
     color: int | None = None
+
+    @property
+    def tablet(self) -> str | None:
+        """The first device, for code that knows only one (ADR-0009)."""
+        return self.tablets[0] if self.tablets else None
+
+
+def stored_tablets(data: Mapping[str, Any]) -> tuple[str, ...]:
+    """The devices of a subentry: ``tablets``, else ``tablet`` as one."""
+    raw = data.get(CONF_TABLETS)
+    if raw is None:
+        raw = [data.get(CONF_TABLET)]
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(item for item in raw if item and isinstance(item, str)))
 
 
 @dataclass(frozen=True)
@@ -82,7 +98,7 @@ class Family:
                 nuces_per_day=subentry.data.get(
                     CONF_NUCES_PER_DAY, DEFAULT_NUCES_PER_DAY
                 ),
-                tablet=subentry.data.get(CONF_TABLET) or None,
+                tablets=stored_tablets(subentry.data),
                 color=(
                     color if is_color(color := subentry.data.get(CONF_COLOR)) else None
                 ),
@@ -209,7 +225,7 @@ async def async_check_child(
     name: str,
     user_id: str | None,
     nuces_per_day: float,
-    tablet: str | None,
+    tablets: Sequence[str],
 ) -> tuple[str, str] | None:
     """Why this child may not be stored, as ``(field, code)``; None when it may.
 
@@ -240,15 +256,15 @@ async def async_check_child(
         owner = family.assigned(user_id)
         if owner is not None and owner.child_id != child_id:
             return CONF_USER_ID, "user_taken"
-    if tablet is not None:
-        kept = stored is not None and stored.tablet == tablet
-        if not kept and tablet not in {
-            known.device_id for known in get_adapter(hass).tablets(hass)
-        }:
-            return CONF_TABLET, "unknown_tablet"
-        if any(
-            other.tablet == tablet and other.child_id != child_id
-            for other in (*family.children.values(), *family.waiting.values())
-        ):
-            return CONF_TABLET, "tablet_taken"
+    if tablets:
+        offered = {known.device_id for known in get_adapter(hass).tablets(hass)}
+        held = stored.tablets if stored is not None else ()
+        for tablet in tablets:
+            if tablet not in held and tablet not in offered:
+                return CONF_TABLETS, "unknown_tablet"
+            if any(
+                tablet in other.tablets and other.child_id != child_id
+                for other in (*family.children.values(), *family.waiting.values())
+            ):
+                return CONF_TABLETS, "tablet_taken"
     return None
