@@ -46,7 +46,7 @@ describe('no access: the page', () => {
 
   const sent = [];
   const views = () =>
-    ['_today', '_activity', '_setup'].map(() => ({
+    ['_today', '_statistics', '_setup'].map(() => ({
       root: new FakeElement('div'),
       needsCount: 0,
       update: () => sent.push('update'),
@@ -55,16 +55,16 @@ describe('no access: the page', () => {
   function page(view) {
     sent.length = 0;
     const el = new LaresPage();
-    const [today, activity, setup] = views();
+    const [today, statistics, setup] = views();
     Object.assign(el, {
       _root: {},
       _view: view,
       _language: 'en',
-      _tab: 'activity',
+      _tab: 'statistics',
       _route: { prefix: '/lares' },
       _hass: { callWS: (msg) => sent.push(msg.type) },
       _today: today,
-      _activity: activity,
+      _statistics: statistics,
       _setup: setup,
       _noAccess: new EmptyState('icon.svg', () => {}),
       _tablist: new FakeElement('div'),
@@ -90,8 +90,8 @@ describe('no access: the page', () => {
     expect(el._noAccess.el.hidden).toBe(false);
     expect(el._noAccess._text.textContent).toBe(TEXTS.en.noAccess.text);
     expect(el._noAccess._action.hidden).toBe(true);
-    expect(el._tab).toBe('activity');
-    for (const name of ['_today', '_activity', '_setup']) expect(el[name].root.hidden).toBe(true);
+    expect(el._tab).toBe('statistics');
+    for (const name of ['_today', '_statistics', '_setup']) expect(el[name].root.hidden).toBe(true);
     expect(sent).toEqual([]);
   });
 
@@ -109,6 +109,6 @@ describe('no access: the page', () => {
     el._update();
     expect(el._tablist.hidden).toBe(false);
     expect(el._noAccess.el.hidden).toBe(true);
-    expect(el._activity.root.hidden).toBe(false);
+    expect(el._statistics.root.hidden).toBe(false);
   });
 });

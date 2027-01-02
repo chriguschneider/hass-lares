@@ -26,7 +26,7 @@
         },
         "data_description": {
           "parents": "Benutzer von Home Assistant. Wer nur Administrator ist, ist dadurch noch kein Elternteil.",
-          "show_page": "Lares unter /lares, mit Heute, Aktivität und Einrichten. Ausgeschaltet verschwindet die Seite aus der Seitenleiste; Konten, Sensoren und Aktionen bleiben."
+          "show_page": "Lares unter /lares, mit Heute, Statistik und Einrichten. Ausgeschaltet verschwindet die Seite aus der Seitenleiste; Konten, Sensoren und Aktionen bleiben."
         }
       }
     },

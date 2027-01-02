@@ -158,7 +158,7 @@ custom_components/lares/
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
 │   ├── lares-page.js    # the page: plain ES modules, no build step
-│   ├── page-today.js, page-activity.js, page-setup.js, page-statistics.js
+│   ├── page-today.js, page-setup.js, page-statistics.js, statistics-bookings.js
 │   ├── setup-parents.js, setup-child.js, setup-rules.js, blocks.js
 │   ├── setup-steps.js, setup-humour.js, first-time.js, quips.js
 │   ├── nut.js           # the hazelnut and its data URL, the only fixed colours
@@ -282,7 +282,8 @@ Lessons from real integrations; several shipped with every test green.
 
 The page in the sidebar (ADR-0006) lives in
 `custom_components/lares/frontend/`: `lares-page.js` (element `lares-page`)
-with its modules `page-today.js`, `page-activity.js`, `page-setup.js` (with `setup-parents.js`,
+with its modules `page-today.js`, `page-statistics.js` (with
+`statistics-bookings.js` and `stats-blocks.js` behind it), `page-setup.js` (with `setup-parents.js`,
 `setup-child.js`, `setup-rules.js`, `setup-steps.js` and `setup-humour.js` behind it), `first-time.js`, `quips.js`, `blocks.js`, `design.js`, `style.js`,
 `symbols.js` and `texts.js`, and the colour icon `icon.svg`. It ships in the
 release zip with the integration. They are plain ES modules with **no build step**: the
@@ -307,9 +308,13 @@ for the page's tests (vitest); nothing from npm is shipped.
 - **Shown by default; the option *show_page* hides it.** Changing it reloads
   the entry, so the page comes and goes without a restart. A taken address
   logs a warning, the rest works, and the other panel is never removed.
-- **Tabs.** Today, Activity and Setup, each at `/lares/<tab>`; the rules for
+- **Tabs.** Today, Statistics and Setup, each at `/lares/<tab>`; the rules for
   everybody are pages of Setup (`/lares/setup/rule/nux`, `.../limit`), and the
-  old `/lares/rules` leads to Setup (to Today for a child). The tab
+  old `/lares/rules` leads to Setup (to Today for a child). Statistics names the
+  child in the address, `/lares/statistics/<child>`, and its full list of
+  bookings is `/lares/statistics/<child>/bookings`; an unknown child, and for a
+  child a sibling, lead to `/lares/statistics`, and so does the old
+  `/lares/activity`. The tab
   follows `route` from Home Assistant, so the back button, a reload and a
   bookmark agree; a click navigates like the frontend does (`pushState` and
   `location-changed`). The tabs follow the WAI-ARIA tabs pattern (arrow keys,

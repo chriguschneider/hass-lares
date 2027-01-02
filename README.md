@@ -41,7 +41,9 @@ A page in the sidebar of Home Assistant, *Lares* at `/lares`, has three tabs:
 
 - **Today**: each child's balance and time left, and for parents the buttons
   to give, take, spend, stop and lock.
-- **Activity**: every booking with who made it, the week, and the apps used today.
+- **Statistics**: per child the screen time of a day, week, month or year, the
+  devices and apps, the account of Nuces, and the latest bookings; *Show all*
+  lists every booking with who made it.
 - **Setup**: for parents only. Parents, children, their devices and the rules for
   everybody, as an overview or *Step by step*. Each change works at once.
 

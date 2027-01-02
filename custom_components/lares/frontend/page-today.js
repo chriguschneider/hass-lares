@@ -143,6 +143,14 @@ export function formatClock(iso, locale) {
   return new Intl.DateTimeFormat(l.language, timeOptions(l, { hour: usesAmPm(l) ? 'numeric' : '2-digit', minute: '2-digit' })).format(date);
 }
 
+/** Date and time of a moment, with the hour cycle of the user (hass.locale). */
+export function formatDateTime(iso, locale) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const l = asLocale(locale);
+  return new Intl.DateTimeFormat(l.language, timeOptions(l, { dateStyle: 'medium', timeStyle: 'short' })).format(date);
+}
+
 export function formatMoney(amount, currency, locale) {
   const value = Math.round(amount * 100) / 100;
   if (currency) {
@@ -337,11 +345,12 @@ export function screenWeekMessage() {
 }
 
 /**
- * Where a press on the chart leads: Activity, filtered to the child. One place,
- * so the statistics can take over the target later.
+ * Where a press on the chart leads: the statistics of the child, whose address
+ * decides the child (page-statistics.js, statisticsAddress).
  */
-export function chartTarget(childId) {
-  return { tab: 'activity', filter: childId };
+export function chartTarget(childId, prefix) {
+  const base = ['', ...String(prefix || '/lares').split('/').filter(Boolean)].join('/');
+  return { path: `${base}/statistics/${encodeURIComponent(childId)}` };
 }
 
 /** The day letter of an ISO date ("2027-01-01"), Monday first. */
@@ -374,7 +383,6 @@ export function chartModel(child, week, texts) {
       word: texts.today.weekToday,
       value: '\u00a0',
       label: '',
-      target: chartTarget(child.id),
     };
   }
   if (!week || !Array.isArray(week.days)) return null;
@@ -395,7 +403,6 @@ export function chartModel(child, week, texts) {
     word: texts.today.weekToday,
     value,
     label: fill(texts.today.weekLabel, { name: child.name, value }),
-    target: chartTarget(child.id),
   };
 }
 
@@ -1485,10 +1492,7 @@ export class TodayView {
   }
 
   _openChart(childId) {
-    const target = chartTarget(childId);
-    // Activity reads its filter from the memory when it is shown.
-    this._memory.activity = { filter: target.filter };
-    this._navigate?.({ tab: target.tab });
+    this._navigate?.(chartTarget(childId, this._prefix));
   }
 
   _updateChart(parts, chart) {

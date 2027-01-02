@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The tab *Activity* is now *Statistics*: per child the screen time, the devices and apps, the account of Nuces and the latest five bookings up to the end of the period. *Show all* opens every booking of the child by day, with who made it and *Load more*. The address names the child (`/lares/statistics/alex`), so a bookmark opens that child; an old bookmark of *Activity* leads to *Statistics*, and the chart on *Today* opens the statistics of its child. The week and the apps of today of *Activity* are in the statistics now; requires restart.
+
 ## [v0.1.0-beta.3] — 2027-01-02
 
 ![The tab Today of Lares: a card per child with its photo in a ring, the balance beside a hazelnut, a slider with a nut for a handle, a row per device and a small chart of the last seven days](https://raw.githubusercontent.com/chriguschneider/hass-lares/master/docs/images/today.png)
