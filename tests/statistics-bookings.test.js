@@ -76,8 +76,15 @@ describe('bookings: the rows', () => {
     expect(row.amountLabel).toBe('−2 Nuces');
     expect(row.by).toBe('Kim');
     expect(row.small).toBe(`${formatClock(tablet.time, lang)} · Kim`);
-    // Not grouped by day: the date too.
-    expect(row.when).toBe(`${formatDateTime(tablet.time, lang)} · Kim`);
+    // Not grouped by day: today and yesterday in words, else the date.
+    const clock = formatClock(tablet.time, lang);
+    const when = (day, texts = en, locale = lang) => bookingRows(tablet, CHILDREN, VIEW.nux, texts, locale, new Date(2027, 0, day, 23))[0].when;
+    expect(when(5)).toBe(`today ${clock} · Kim`);
+    expect(when(6)).toBe(`yesterday ${clock} · Kim`);
+    expect(when(7)).toBe(`Jan 5, ${clock} · Kim`);
+    expect(when(5, de, 'de')).toMatch(/^heute .* · Kim$/);
+    expect(when(6, de, 'de')).toMatch(/^gestern .* · Kim$/);
+    expect(row.full).toBe(formatDateTime(tablet.time, lang));
     const [money] = bookingRows({ ...tablet, kind: 'pocket_money', value: 0.25 }, CHILDREN, VIEW.nux, de, 'de');
     expect(money.use).toMatch(/^Sackgeld, 0,50/);
     const kinds = ['given', 'taken', 'daily'].map((kind) => useText({ ...tablet, kind }, VIEW.nux, en, 'en'));
@@ -375,6 +382,62 @@ describe('bookings: the page in the DOM', () => {
     await settle();
     expect(shown(page).filter((el) => el.className === 'row booking')).toHaveLength(3);
     expect(shown(page).some((el) => el.textContent === 'Load more')).toBe(false);
+  });
+
+  const many = (from, count) =>
+    Array.from({ length: count }, (_, i) => ({ ...tablet, id: `b${from + i}`, time: new Date(Date.UTC(2027, 0, 5, 10) - (from + i) * 60000).toISOString() }));
+  const moreOf = (page) => shown(page).find((el) => el.tagName === 'BUTTON' && el.textContent === 'Load more');
+  const rowsOf = (page) => shown(page).filter((el) => el.className === 'row booking');
+
+  it('moves the focus to the first new row when the last Load more goes', async () => {
+    const page = mount();
+    answers[0].resolve({ bookings: many(0, 20), more: true, cursor: 'c' });
+    await settle();
+    moreOf(page).focus();
+    moreOf(page).click();
+    answers[1].resolve({ bookings: many(20, 20), more: true, cursor: 'd' });
+    await settle();
+    // There is more: the button stays, and so does the focus.
+    expect(globalThis.document.activeElement).toBe(moreOf(page));
+    moreOf(page).click();
+    answers[2].resolve({ bookings: many(40, 3), more: false, cursor: 'e' });
+    await settle();
+    expect(moreOf(page)).toBeUndefined();
+    expect(rowsOf(page)).toHaveLength(43);
+    expect(globalThis.document.activeElement).toBe(rowsOf(page)[40]);
+  });
+
+  it('moves the focus to the title after Try again', async () => {
+    const page = mount();
+    answers[0].reject({ code: 3 });
+    await settle();
+    const retry = shown(page).find((el) => el.tagName === 'BUTTON' && el.textContent === 'Try again');
+    retry.focus();
+    retry.click();
+    expect(globalThis.document.activeElement).toBe(page._way.heading);
+  });
+
+  it('keeps more than 200 loaded bookings after an update, asked page by page', async () => {
+    const page = mount();
+    for (let i = 0; i < 12; i += 1) {
+      answers[i].resolve({ bookings: many(i * 20, 20), more: true, cursor: `c${i}` });
+      await settle();
+      if (i < 11) moreOf(page).click();
+    }
+    expect(rowsOf(page)).toHaveLength(240);
+    calls.length = 0;
+    page.update({ view: { ...VIEW }, texts: en, locale: 'en', child: 'alex', back: '', active: true });
+    expect(calls).toEqual([{ type: 'lares/bookings', limit: 200, child: 'alex' }]);
+    answers[12].resolve({ bookings: many(0, 200), more: true, cursor: 'x' });
+    await settle();
+    expect(calls[1]).toEqual({ type: 'lares/bookings', limit: 40, child: 'alex', before: 'x' });
+    // All stay until the last page is there.
+    expect(rowsOf(page)).toHaveLength(240);
+    answers[13].resolve({ bookings: many(200, 40), more: true, cursor: 'y' });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(rowsOf(page)).toHaveLength(240);
+    expect(moreOf(page)).toBeTruthy();
   });
 
   it('says so when there is nothing yet', async () => {

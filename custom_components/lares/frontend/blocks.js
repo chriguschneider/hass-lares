@@ -20,6 +20,12 @@ export function focusedIn(node) {
   return root?.activeElement ?? globalThis.document?.activeElement ?? null;
 }
 
+/** Whether `node` is `el` or inside it. */
+export function holds(el, node) {
+  for (let at = node; at; at = at.parentNode) if (at === el) return true;
+  return false;
+}
+
 export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;

@@ -105,7 +105,7 @@ describe('the tiles', () => {
     expect(byClass(tiles[0], 'kid-name')[0].textContent).toBe('Alex');
     expect(all(tiles[0]).some((n) => n.tagName === 'IMG' && n.src === '/local/alex.png')).toBe(true);
     expect(byClass(tiles[0], 'number')[0].textContent).toBe('1 h 10');
-    expect(byClass(tiles[0], 'small')[0].textContent).toBe('a day on average, 8 min less than last week by Thursday');
+    expect(byClass(tiles[0], 'small')[0].textContent).toBe('a day on average · 8 min less than last week by Thursday');
     // A child without a value: a dash, never 0.
     expect(byClass(tiles[1], 'number')[0].textContent).toBe('–');
     tiles[1].click();
@@ -121,7 +121,8 @@ describe('screen time', () => {
   });
 
   it.each(['day', 'month', 'year'])('is one small chart per child on the same scale in %s', (period) => {
-    const a = answer(period, entries(period));
+    // A period that is over: every gap is unknown.
+    const a = { ...answer(period, entries(period)), offset: -1, now: null };
     const model = screenAllModel(a, withEntries(people(3), a), EN, 'en');
     expect(model.charts.map((c) => c.id)).toEqual(['alex', 'sam', 'mia']);
     const [alex, sam, mia] = model.charts;
@@ -136,22 +137,46 @@ describe('screen time', () => {
   });
 
   it('names the highest value of a month and a year, not of a day', () => {
-    const month = answer('month', entries('month'));
-    const [alex, sam] = screenAllModel(month, withEntries(people(3), month), EN, 'en').charts;
-    expect(alex.note).toBe('Highest: 2 h, December 14');
-    expect(sam.note).toMatch(/^Highest: 1 h, /);
-    const year = answer('year', entries('year'));
-    expect(screenAllModel(year, withEntries(people(3), year), EN, 'en').charts[0].note).toBe('Highest: 2 h, March 2026');
-    const day = answer('day', entries('day'));
-    expect(screenAllModel(day, withEntries(people(3), day), EN, 'en').charts[0].note).toBeNull();
+    const of = (period, texts = EN, language = 'en') => {
+      const a = answer(period, entries(period));
+      return screenAllModel(a, withEntries(people(3), a), texts, language);
+    };
+    // Once for all, as they share the scale.
+    expect(of('month').note).toBe('Same scale for all, highest 2 h');
+    expect(of('month', DE, 'de').note).toBe('Gleiche Skala für alle, höchster Wert 2 h');
+    expect(of('year').note).toBe('Same scale for all, highest 2 h');
+    expect(of('year').title).toBe('Screen time, a day on average');
+    expect(of('day').note).toBe('Minutes by the hour, the same scale for all');
+  });
+
+  it('has one axis, below the last chart', () => {
+    const a = answer('year', entries('year'));
+    const { charts } = screenAllModel(a, withEntries(people(3), a), EN, 'en');
+    expect(charts.map((c) => c.chart?.labels.length)).toEqual([0, 12, undefined]);
+  });
+
+  it('leaves days still to come empty, and hatches past ones without data', () => {
+    const a = answer('week', { alex: { minutes: [60, null, 30, 20, null, null, null] }, sam: { minutes: [10, 20, 30, 40, null, null, null] } });
+    const { week, legend } = screenAllModel(a, withEntries(people(2), a), EN, 'en');
+    expect(week.chart.missing).toEqual([]);
+    expect(week.chart.ahead).toEqual([4, 5, 6]);
+    expect(week.rows[0].values).toEqual(['1 h', null, '30 min', '20 min', '', '', '']);
+    expect(week.chart.read(5).text).toBe('Saturday, January 9: Alex still to come, Sam still to come');
+    expect(legend).toEqual([{ text: 'no data', unknown: true }]);
+  });
+
+  it('says that a child has no device', () => {
+    const a = answer('month', { alex: { minutes: series('month', () => 5) }, sam: { minutes: series('month', () => null), devices: [] } });
+    expect(screenAllModel(a, withEntries(people(2), a), EN, 'en').charts[1].noData).toBe('No device');
   });
 
   it('lines up the hours of all children in a day', () => {
     const a = answer('day', { alex: { minutes: series('day', (i) => (i === 5 ? 10 : 0)) }, sam: { minutes: series('day', (i) => (i === 23 ? 10 : 0)) } });
     const { charts } = screenAllModel(a, withEntries(people(2), a), EN, 'en');
     expect(charts[0].chart.columns).toHaveLength(charts[1].chart.columns.length);
-    expect(charts[0].chart.labels[0]).toBe('5');
-    expect(charts[0].chart.labels.at(-1)).toBe('23');
+    expect(charts[1].chart.labels).toHaveLength(19);
+    expect(charts[1].chart.read(0).text).toMatch(/^5 to 6: /);
+    expect(charts[1].chart.read(18).text).toMatch(/^23 to 24: /);
   });
 
   it('is one chart side by side in the colours of the children, a table and the legend in a week', () => {
@@ -166,12 +191,12 @@ describe('screen time', () => {
     expect(week.chart.scale).toBe(120);
     expect(week.rows.map((r) => [r.name, r.values[2]])).toEqual([
       ['Alex', '2 h'],
-      ['Sam', '–'],
-      ['Mia', '–'],
+      ['Sam', null],
+      ['Mia', null],
     ]);
     expect(week.rows[1].values[5]).toBe('1 h');
     expect(week.days).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
-    expect(week.chart.read(2).text).toBe('Wednesday, January 6: Alex 2 h, Sam –, Mia –');
+    expect(week.chart.read(2).text).toBe('Wednesday, January 6: Alex 2 h, Sam No data, Mia No data');
   });
 
   it('is hatched when no child has any value', () => {
@@ -185,8 +210,14 @@ describe('screen time', () => {
     const v = new StatisticsView(new FakeElement('div'), vi.fn(() => Promise.resolve(answer('week', entriesOf))), { navigate: vi.fn() });
     v.update({ parent: true, children: list }, EN, 'en', { prefix: '/lares', at: { child: null, bookings: false } });
     await flush();
-    expect(byClass(v._all.el, 'legend')[0].children).toHaveLength(count);
-    expect(byClass(v._all.el, 'week-row')).toHaveLength(count);
+    // Each child, and what hatched means.
+    expect(byClass(v._all.el, 'legend')[0].children).toHaveLength(count + 1);
+    // The days for a screen reader, then a row per child.
+    expect(byClass(v._all.el, 'week-row')).toHaveLength(count + 1);
+    expect(byClass(v._all.el, 'week-row')[0].className).toBe('week-row sr');
+    expect(byClass(v._all.el, 'week-who').map((w) => w.children[0].getAttribute('aria-label'))).toEqual(list.map((c) => c.name));
+    const gaps = all(byClass(v._all.el, 'week-row')[2]).filter((n) => n.tagName === 'I');
+    expect(gaps.map((g) => [g.className, g.getAttribute('aria-label')])).toEqual(Array(4).fill(['unknown-area', 'No data']));
     expect(byClass(v._all.el, 'tile')).toHaveLength(count);
   });
 
@@ -210,38 +241,34 @@ describe('Nuces', () => {
   };
 
   it('has received, tablet, pocket money and saved with a sign', () => {
-    const [alex] = model(nuces).lines;
-    expect(alex.facts.map((f) => [f.label, f.value])).toEqual([
-      ['Received', '10'],
-      ['Tablet', '3'],
-      ['Pocket money', '2'],
-      ['Saved', '+4'],
-    ]);
+    const { head, lines: [alex] } = model(nuces);
+    expect(head).toEqual(['received', 'Tablet', 'pocket money', 'saved']);
+    expect(alex.values).toEqual(['10', '3', '2', '+4']);
     expect(alex.saved).toBe(10 - 1 - 3 - 2);
-    expect(alex.label).toBe('Alex: 3 tablet, 2 pocket money, +4 saved');
+    expect(alex.label).toBe('Alex: 10 received, 3 for the tablet, 2 for pocket money, +4 saved');
   });
 
   it('signs a negative and a zero', () => {
     expect(signed(4)).toBe('+4');
     expect(signed(-2)).toBe('−2');
-    expect(signed(0)).toBe('0');
+    expect(signed(0)).toBe('±0');
     const [alex] = model({ received: 1, taken: 0, tablet: 3, pocket_money: 0 }).lines;
-    expect(alex.facts[3].value).toBe('−2');
+    expect(alex.values[3]).toBe('−2');
     expect(alex.shares.map((s) => s.share)).toEqual([1, 0, 0]);
-    expect(model({ received: 2, taken: 0, tablet: 1, pocket_money: 1 }).lines[0].facts[3].value).toBe('0');
+    expect(model({ received: 2, taken: 0, tablet: 1, pocket_money: 1 }).lines[0].values[3]).toBe('±0');
   });
 
   it('is a share of what was received, and a child without an account says so', () => {
     const { lines } = model(nuces);
     expect(lines[0].shares.map((s) => s.share)).toEqual([0.3, 0.2, 0.4]);
     expect(lines[1].unknown).toBe('No data');
-    expect(lines[1].facts).toBeUndefined();
+    expect(lines[1].values).toBeUndefined();
   });
 });
 
 describe('the apps', () => {
   const list = (names) => names.map(([name, minutes]) => ({ name, minutes, always_allowed: false, change: null }));
-  const model = (a) => appsAllModel(a, withEntries(people(3), a), EN);
+  const model = (a) => appsAllModel(a, withEntries(people(3), a), EN, 'en');
 
   it('are the five most used over all children with the total and who used them', () => {
     const a = answer('week', {
@@ -251,7 +278,7 @@ describe('the apps', () => {
     });
     const { items } = model(a);
     expect(items.map((i) => [i.name, i.time])).toEqual([
-      ['Video', '2 h 30 min'],
+      ['Video', '2 h 30'],
       ['Drawing', '1 h'],
       ['Music', '1 h'],
       ['Chess', '30 min'],
@@ -260,6 +287,17 @@ describe('the apps', () => {
     expect(items[0].who.map((p) => p.name)).toEqual(['Alex', 'Sam']);
     expect(items[1].who.map((p) => p.name)).toEqual(['Alex', 'Mia']);
     expect(items[0].share).toBe(1);
+    // A piece of the bar per child.
+    expect(items[0].who.map((p) => p.share)).toEqual([100 / 150, 50 / 150]);
+  });
+
+  it('have a star and the word where the app is always allowed, and say since when they are kept', () => {
+    const a = answer('week', {
+      alex: { apps_since: '2027-01-06', apps: [{ name: 'Maps', minutes: 5, always_allowed: true, change: null }, { name: 'Video', minutes: 9, always_allowed: false, change: null }] },
+    });
+    const { items, since } = model(a);
+    expect(items.map((i) => [i.name, i.icon, i.allowed])).toEqual([['Video', 'apps', null], ['Maps', 'star', 'always allowed']]);
+    expect(since).toBe('Lares has written down apps since Jan 6. Older days are missing.');
   });
 
   it('are hatched with nothing written down, or before the first day, and empty without apps', () => {
@@ -298,7 +336,10 @@ describe('the style', () => {
     const rule = (selector) => block.match(new RegExp(`\\n${selector}\\s*{([^}]*)}`))[1];
     expect(rule('\\.kid-name')).toMatch(/min-width:\s*0;/);
     expect(rule('\\.kid-name')).toMatch(/overflow-wrap:\s*anywhere;/);
-    expect(rule('\\.week-row')).toMatch(/flex-wrap:\s*wrap;/);
+    // The days stay under their bars, so the row does not wrap: it shrinks.
+    expect(rule('\\.week-row')).toMatch(/grid-template-columns:\s*30px repeat\(7, minmax\(0, 1fr\)\);/);
+    expect(rule('\\.ledger')).toMatch(/grid-template-columns:\s*32px repeat\(4, minmax\(0, 1fr\)\);/);
+    for (const selector of ['\\.of', '\\.app-who']) expect(rule(selector), selector).toMatch(/flex-wrap:\s*wrap;/);
     expect(rule('\\.kid')).toMatch(/min-width:\s*0;/);
     const widths = [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![-\w])(?:min-|max-)?width:\s*(\d+)px/g)].map((m) => Number(m[1]));
     expect(widths.filter((w) => w > 288)).toEqual([]);
@@ -306,7 +347,7 @@ describe('the style', () => {
   });
 
   it('has the same texts in both languages', () => {
-    for (const key of ['all', 'highest', 'weekValues', 'nucesAll', 'factReceived', 'factTablet', 'factPocket', 'factSaved', 'shareLabel', 'appsAll', 'usedBy']) {
+    for (const key of ['all', 'sameScale', 'sameScaleDay', 'barsOfDay', 'savedNote', 'weekValues', 'nucesAll', 'factReceived', 'factTablet', 'factPocket', 'factSaved', 'shareLabel', 'appsAll', 'usedBy']) {
       expect(EN.stats[key], key).toBeTruthy();
       expect(DE.stats[key], key).toBeTruthy();
     }
