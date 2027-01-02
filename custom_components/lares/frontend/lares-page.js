@@ -9,7 +9,7 @@
 import { DESIGN } from './design.js';
 import { ActivityView, firstDayOf } from './page-activity.js';
 import { RulesView } from './page-rules.js';
-import { SetupView } from './page-setup.js';
+import { SetupView, resolveSetupPath, setupPath } from './page-setup.js';
 import { EmptyState, SETTINGS_PATH, TodayView, element } from './page-today.js';
 import { STYLE } from './style.js';
 import { symbol } from './symbols.js';
@@ -58,11 +58,16 @@ export function pathForTab(prefix, tab) {
 
 /**
  * True when the server says the user is neither a parent nor a child. An
- * administrator who may only choose the parents (`setup`) sees the note too,
- * until the page can ask for them.
+ * administrator who may only choose the parents (`setup`) is not one of
+ * them: the page shows them the tab Setup alone (visibleTabs).
  */
 export function hasNoAccess(view) {
-  return view?.access === 'none' || view?.access === 'setup';
+  return view?.access === 'none';
+}
+
+/** True while there is no parent and this user may choose them. */
+export function isSetupOnly(view) {
+  return view?.access === 'setup';
 }
 
 /** The box shown instead of the tabs; the settings button for administrators only. */
@@ -82,6 +87,8 @@ export function noAccessModel(view, texts) {
 export function visibleTabs(view, open = null) {
   // Neither parent nor child: no tabs at all, only the box.
   if (hasNoAccess(view)) return [];
+  // Without a parent the only thing to do is to choose them.
+  if (isSetupOnly(view)) return ['setup'];
   // While Lares reloads the view is null for a moment: the open Setup stays.
   return TABS.filter((tab) => tab !== 'setup' || view?.parent === true || (view === null && open === 'setup'));
 }
@@ -192,7 +199,15 @@ export class LaresPage extends Base {
       this._select(DEFAULT_TAB);
       return;
     }
-    this._select(tab);
+    if (tab === 'setup') {
+      // An address below /setup that is no page leads to the overview.
+      const { canonical } = resolveSetupPath(route.path);
+      const given = String(route.path).split('/').filter(Boolean).slice(1);
+      if (canonical.join('/') !== given.join('/')) navigate(setupPath(route.prefix, ...canonical), true);
+    }
+    // Also within a tab: the page of Setup follows the address too.
+    this._tab = tab;
+    this._update();
   }
 
   set panel(panel) {
@@ -214,7 +229,9 @@ export class LaresPage extends Base {
   }
 
   _open(tab, focus) {
-    if (tab !== this._tab) navigate(pathForTab(this._route?.prefix, tab), false);
+    // The tab Setup, pressed on a page behind it, leads back to its overview.
+    const behind = tab === 'setup' && resolveSetupPath(this._route?.path).page !== 'overview';
+    if (tab !== this._tab || behind) navigate(pathForTab(this._route?.prefix, tab), false);
     this._select(tab);
     if (focus) this._tabs?.[tab]?.button.focus();
   }
@@ -305,7 +322,15 @@ export class LaresPage extends Base {
     // A tab the user may not see is not there: its address leads to Today.
     // Only when a view is there and says so: before the first view and while
     // Lares reloads (null) a parent's bookmark must survive.
-    if (this._view && !hasNoAccess(this._view) && !visibleTabs(this._view).includes(tab)) {
+    const setupOnly = isSetupOnly(this._view);
+    if (setupOnly) {
+      // Without a parent every address leads to the parents.
+      if (tab !== 'setup' || resolveSetupPath(this._route?.path).page !== 'parents') {
+        tab = 'setup';
+        this._tab = tab;
+        navigate(setupPath(this._route?.prefix, 'parents'), true);
+      }
+    } else if (this._view && !hasNoAccess(this._view) && !visibleTabs(this._view).includes(tab)) {
       tab = DEFAULT_TAB;
       this._tab = tab;
       navigate(pathForTab(this._route?.prefix, tab), true);
@@ -340,16 +365,19 @@ export class LaresPage extends Base {
     const since = staleSince(this._received, Date.now());
     const firstDay = firstDayOf(this._hass, this._language);
     this._today.root.hidden = tab !== 'today';
-    this._today.update(this._view, texts, locale, { since });
     this._activity.root.hidden = tab !== 'activity';
-    this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
     this._rules.root.hidden = tab !== 'rules';
-    this._rules.update(this._view, texts, locale);
+    // Without a parent the other tabs have nothing to show and ask nothing.
+    if (!setupOnly) {
+      this._today.update(this._view, texts, locale, { since });
+      this._activity.update(this._view, texts, locale, tab === 'activity', firstDay);
+      this._rules.update(this._view, texts, locale);
+    }
     this._setup.root.hidden = tab !== 'setup';
-    this._setup.update(this._view, texts, locale, tab === 'setup');
+    this._setup.update(this._view, texts, locale, tab === 'setup', this._route);
 
     // A number on a tab is the number of entries under Needs you.
-    const needs = this._today.needsCount;
+    const needs = setupOnly ? 0 : this._today.needsCount;
     const shown = visibleTabs(this._view, tab);
     for (const name of TABS) {
       const { button, word, count } = this._tabs[name];
@@ -366,8 +394,11 @@ export class LaresPage extends Base {
     this._content.setAttribute('aria-labelledby', `tab-${tab}`);
     // All tabs share the one scrolling content: a new tab starts at its top,
     // not where the last one was left.
-    if (this._content.dataset.tab !== tab) this._content.scrollTop = 0;
+    // Pages behind a tab do the same.
+    const place = tab === 'setup' ? `setup/${resolveSetupPath(this._route?.path).page}` : tab;
+    if (this._content.dataset.tab !== tab || this._content.dataset.place !== place) this._content.scrollTop = 0;
     this._content.dataset.tab = tab;
+    this._content.dataset.place = place;
   }
 }
 

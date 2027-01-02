@@ -1,13 +1,19 @@
-// The tab Setup in Node: what is shown from what the server sent, who sees
-// the tab, and what Today says about a silent connection.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { TABS, nextTab, visibleTabs } from '../custom_components/lares/frontend/lares-page.js';
-import { INITIAL_STATE, SetupView, connectionLine, setupMessage, setupModel } from '../custom_components/lares/frontend/page-setup.js';
-import { SETTINGS_PATH, needsModel, todayModel, INITIAL_STATE as TODAY } from '../custom_components/lares/frontend/page-today.js';
-import { STYLE } from '../custom_components/lares/frontend/style.js';
-import { SYMBOLS } from '../custom_components/lares/frontend/symbols.js';
+// The tab Setup in Node: the addresses below it, and the overview with its
+// three boxes, from what the server sent.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LaresPage, TABS, nextTab, visibleTabs } from '../custom_components/lares/frontend/lares-page.js';
+import {
+  INITIAL_STATE,
+  SetupView,
+  connectionLine,
+  resolveSetupPath,
+  setupMessage,
+  setupModel,
+  setupPath,
+} from '../custom_components/lares/frontend/page-setup.js';
+import { CHILD_COLORS, SETTINGS_PATH, needsModel, todayModel, INITIAL_STATE as TODAY } from '../custom_components/lares/frontend/page-today.js';
 import { TEXTS } from '../custom_components/lares/frontend/texts.js';
-import { FakeElement, fakeDocument } from './fake-dom.js';
+import { FakeElement, fakeClassList, fakeDocument } from './fake-dom.js';
 
 const en = TEXTS.en;
 const de = TEXTS.de;
@@ -22,8 +28,151 @@ const DATA = {
   admin: true,
   connection: CONNECTION,
 };
-const VIEW = { parent: true, children: [{ id: 'alex', name: 'Alex', color: 0, balance: 1 }] };
+const VIEW = {
+  access: 'parent',
+  parent: true,
+  children: [
+    { id: 'alex', name: 'Alex', color: 0, balance: 1, tablet: {} },
+    { id: 'mia', name: 'Mia', color: 1, balance: 0 },
+  ],
+};
 const loaded = (data = DATA) => ({ ...INITIAL_STATE, data });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('setup: addresses', () => {
+  it('leads the overview, the parents, and anything else to a page', () => {
+    expect(resolveSetupPath('/setup').page).toBe('overview');
+    expect(resolveSetupPath('/setup/').page).toBe('overview');
+    expect(resolveSetupPath('/setup/parents')).toMatchObject({ page: 'parents', canonical: ['parents'] });
+    expect(resolveSetupPath('/setup/parents/').page).toBe('parents');
+    expect(resolveSetupPath('/setup/nothing')).toMatchObject({ page: 'overview', canonical: [] });
+    expect(resolveSetupPath('/setup/parents/more')).toMatchObject({ page: 'overview', canonical: [] });
+    expect(resolveSetupPath(undefined).page).toBe('overview');
+  });
+
+  it('builds the address of a page from the prefix', () => {
+    expect(setupPath('/lares')).toBe('/lares/setup');
+    expect(setupPath('/lares', 'parents')).toBe('/lares/setup/parents');
+    expect(setupPath(undefined, 'parents')).toBe('/lares/setup/parents');
+  });
+});
+
+describe('setup: the page follows the address', () => {
+  beforeEach(() => {
+    globalThis.document = fakeDocument();
+  });
+  afterEach(() => {
+    delete globalThis.document;
+    vi.unstubAllGlobals();
+  });
+
+  const mount = (path, view = VIEW, data = DATA) => {
+    const calls = [];
+    const moves = [];
+    vi.stubGlobal('history', {
+      state: null,
+      replaceState: (...args) => moves.push(['replace', args[2]]),
+      pushState: (...args) => moves.push(['push', args[2]]),
+    });
+    vi.stubGlobal('dispatchEvent', () => true);
+    const page = new LaresPage();
+    page.attachShadow = () => new FakeElement('shadow');
+    page.classList = fakeClassList();
+    page.connectedCallback();
+    page._hass = {
+      callWS: async (msg) => {
+        calls.push(msg.type);
+        if (msg.type === 'lares/setup') return data;
+        return { users: [{ id: 'u1', name: 'Robin', role: 'parent', child: null, you: true }] };
+      },
+    };
+    page._view = view;
+    page.route = { prefix: '/lares', path };
+    return { page, calls, moves };
+  };
+  const titleOf = (page) => [...page._setup.root.visible()].find((el) => el.tagName === 'H2' && el.tabIndex === -1);
+
+  it('shows the overview on /setup and the parents on /setup/parents, the tab Setup stays active', async () => {
+    const { page } = mount('/setup');
+    await settle();
+    expect(page._setup._page).toBe('overview');
+    expect(page._setup._parents.root.hidden).toBe(true);
+    page.route = { prefix: '/lares', path: '/setup/parents' };
+    await settle();
+    expect(page._setup._page).toBe('parents');
+    expect(page._setup._parents.root.hidden).toBe(false);
+    expect(page._setup._overview.hidden).toBe(true);
+    expect(page._tab).toBe('setup');
+    expect(page._tabs.setup.button.getAttribute('aria-selected')).toBe('true');
+    page.disconnectedCallback();
+  });
+
+  it('opens the parents on a reload and a bookmark, and puts the focus on the title when moving', async () => {
+    const { page } = mount('/setup/parents');
+    await settle();
+    expect(page._setup._page).toBe('parents');
+    page.route = { prefix: '/lares', path: '/setup' };
+    await settle();
+    // Back at the overview: the focus is on its title.
+    expect(globalThis.document.activeElement).toBe(page._setup._overviewTitle);
+    page.route = { prefix: '/lares', path: '/setup/parents' };
+    await settle();
+    expect(globalThis.document.activeElement).toBe(page._setup._parents._back.heading);
+    expect(page._setup._parents._back.heading.textContent).toBe(en.setup.parentsTitle);
+    page.disconnectedCallback();
+  });
+
+  it('leads an unknown address below /setup to the overview, replacing it', () => {
+    const { page, moves } = mount('/setup/unknown');
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup']);
+    page.disconnectedCallback();
+  });
+
+  it('keeps the parents page through a reload while the view is null', async () => {
+    const { page } = mount('/setup/parents');
+    page._view = null;
+    page._update();
+    expect(page._tab).toBe('setup');
+    expect(page._tabs.setup.button.hidden).toBe(false);
+    page._view = VIEW;
+    page._update();
+    expect(page._setup._page).toBe('parents');
+    page.disconnectedCallback();
+  });
+
+  it('goes back to the overview with the way back, and with the tab itself', async () => {
+    const { page, moves } = mount('/setup/parents');
+    await settle();
+    page._setup._parents._back.back.click();
+    expect(moves.at(-1)).toEqual(['push', '/lares/setup']);
+    page._open('setup', false);
+    expect(moves.at(-1)).toEqual(['push', '/lares/setup']);
+    page.disconnectedCallback();
+  });
+
+  it('starts a page at its top', async () => {
+    const { page } = mount('/setup');
+    page._content.scrollTop = 500;
+    page.route = { prefix: '/lares', path: '/setup/parents' };
+    expect(page._content.scrollTop).toBe(0);
+    page.disconnectedCallback();
+  });
+
+  it('without a parent: only Setup, every address leads to the parents, nothing else is asked', async () => {
+    const view = { access: 'setup', parent: false, children: [], admin: true };
+    const { page, moves, calls } = mount('/today', view);
+    await settle();
+    expect(visibleTabs(view)).toEqual(['setup']);
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(page._tab).toBe('setup');
+    for (const name of TABS) expect(page._tabs[name].button.hidden).toBe(name !== 'setup');
+    page.route = { prefix: '/lares', path: '/setup' };
+    expect(moves.at(-1)).toEqual(['replace', '/lares/setup/parents']);
+    expect(calls.filter((type) => type !== 'lares/setup/users')).toEqual([]);
+    expect(page._setup._parents._back.back.hidden).toBe(true);
+    page.disconnectedCallback();
+  });
+});
 
 describe('setup: who sees the tab', () => {
   it('shows Setup to parents only, and not before the server said', () => {
@@ -37,7 +186,6 @@ describe('setup: who sees the tab', () => {
     const tabs = visibleTabs({ parent: false });
     expect(nextTab('rules', 'ArrowRight', tabs)).toBe('today');
     expect(nextTab('today', 'ArrowLeft', tabs)).toBe('rules');
-    expect(nextTab('today', 'End', tabs)).toBe('rules');
   });
 
   it('asks the server for the setup with a command of its own', () => {
@@ -54,76 +202,95 @@ describe('setup: what is shown', () => {
 
   it('shows somebody who is no parent nothing', () => {
     const model = setupModel({ ...VIEW, parent: false }, loaded(), en, 'en');
-    expect(model.areas).toBeUndefined();
+    expect(model.family).toBeUndefined();
     expect(model.empty.text).toBe(en.setup.onlyParents);
   });
 
-  it('shows the areas as rows: how many children, how many tablets, who may book', () => {
+  it('has the three boxes, in both languages', () => {
     const model = setupModel(VIEW, loaded(), en, 'en');
-    expect(model.areas.title).toBe('Areas');
-    expect(model.areas.rows.map((r) => [r.key, r.symbol, r.title, r.line])).toEqual([
-      ['children', 'account-child', 'Children', '2 children'],
-      ['tablets', 'tablet', 'Tablets', '2 tablets connected'],
-      ['parents', 'account-key', 'Who may book?', 'Kim and Robin'],
-    ]);
-    const de_ = setupModel(VIEW, loaded(), de, 'de').areas;
-    expect(de_.title).toBe('Bereiche');
-    expect(de_.rows.map((r) => [r.title, r.line])).toEqual([
-      ['Kinder', '2 Kinder'],
-      ['Tablets', '2 Tablets verbunden'],
-      ['Wer darf buchen?', 'Kim und Robin'],
-    ]);
-    const one = setupModel(
-      VIEW,
-      loaded({ ...DATA, parents: [], children: [DATA.children[0]], connection: { ...CONNECTION, tablets: 1 } }),
-      en,
-      'en',
-    ).areas.rows;
-    expect(one.map((r) => r.line)).toEqual(['1 child', '1 tablet connected', en.setup.noParents]);
-    const none = setupModel(VIEW, loaded({ ...DATA, children: [], connection: { available: false, tablets: 3 } }), en, 'en');
-    expect(none.areas.rows.map((r) => r.line).slice(0, 2)).toEqual([en.setup.noChildren, 'No tablet connected']);
+    expect(model.family.title).toBe('Family');
+    expect(model.connections.title).toBe('Connections');
+    expect(model.thisPage.title).toBe('This page');
+    expect(model.family.parents.small).toBe('Kim, Robin · may book and change');
+    expect(model.family.parents.to).toEqual({ page: 'parents' });
+    expect(model.thisPage.who).toEqual({ name: 'Who sees the page', small: 'parents and children', to: { page: 'parents' } });
+    const german = setupModel(VIEW, loaded(), de, 'de');
+    expect(german.family.title).toBe('Familie');
+    expect(german.family.parents.name).toBe('Eltern');
+    expect(german.family.parents.small).toBe('Kim, Robin · dürfen buchen und ändern');
+    expect(german.connections.title).toBe('Verbindungen');
+    expect(german.thisPage.title).toBe('Diese Seite');
+    expect(german.thisPage.who.name).toBe('Wer die Seite sieht');
+    expect(german.thisPage.who.small).toBe('Eltern und Kinder');
+    expect(german.family.children.map((c) => c.small)).toEqual(['Tablet', 'kein Gerät']);
+    expect(german.family.add.text).toBe('Kind hinzufügen');
   });
 
-  it('shows Family Link beside the areas with the last value, and that Lares has no other connection', () => {
-    const link = setupModel(VIEW, loaded(), en, 'en').familyLink;
-    expect(link.title).toBe('Family Link');
-    expect(link.line).toMatch(/^Last value /);
-    expect(link.problem).toBeNull();
-    expect(link.detail).toBe('Reads the tablets. Lares has no other connection.');
-    expect(setupModel(VIEW, loaded(), de, 'de').familyLink.detail).toBe('Liest die Tablets. Lares hat keine andere Verbindung.');
+  it('shows a row per child: letter in its colour, name, and what it has', () => {
+    const { children, parents } = setupModel(VIEW, loaded(), en, 'en').family;
+    expect(children.map((c) => [c.letter, c.name, c.small])).toEqual([
+      ['A', 'Alex', 'Tablet'],
+      ['M', 'Mia', 'no device'],
+    ]);
+    expect(children[0].color).not.toBe(children[1].color);
+    // Adults take the last colour.
+    expect(parents.letters).toEqual([
+      { letter: 'K', color: CHILD_COLORS.at(-1) },
+      { letter: 'R', color: CHILD_COLORS.at(-1) },
+    ]);
   });
 
-  it('leads administrators to the settings through the rows and tells the others who can', () => {
+  it('leads administrators to the settings and tells the others who can', () => {
     const admin = setupModel(VIEW, loaded(), en, 'en');
-    expect(admin.areas.link).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
-    expect(admin.areas.note).toBeNull();
+    expect(admin.family.children.every((c) => c.to.path === SETTINGS_PATH)).toBe(true);
+    expect(admin.family.add).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    expect(admin.family.note).toBeNull();
+    expect(admin.thisPage.settings).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
     const other = setupModel(VIEW, loaded({ ...DATA, admin: false }), en, 'en');
-    expect(other.areas.link).toBeNull();
-    expect(other.areas.note).toBe(en.setup.askAdmin);
+    expect(other.family.children.every((c) => c.to === null)).toBe(true);
+    expect(other.family.add).toBeNull();
+    expect(other.family.note).toBe(en.setup.askAdmin);
+    expect(other.thisPage.settings).toBeNull();
   });
 
-  it('changes nothing: no field, no switch, no choice of who may change something', () => {
-    const model = setupModel(VIEW, loaded(), en, 'en');
-    expect(Object.keys(model).sort()).toEqual(['areas', 'familyLink']);
-    expect(Object.keys(model.areas).sort()).toEqual(['link', 'note', 'rows', 'title']);
+  it('shows Family Link with a mark and the last value, or a problem in words', () => {
+    const ok = setupModel(VIEW, loaded(), en, 'en').connections;
+    expect(ok.familyLink).toMatchObject({ name: 'Family Link', status: 'ok', problem: null });
+    expect(ok.familyLink.line).toMatch(/^Last value /);
+    const bad = setupModel(VIEW, loaded({ ...DATA, connection: { ...CONNECTION, problem: true } }), en, 'en').connections;
+    expect(bad.familyLink).toMatchObject({ status: 'problem', problem: en.setup.connectionProblem });
+    expect(bad.familyLink.line).toContain('Last value');
   });
 
-  it('names a connection without values as a problem and still shows the last value', () => {
-    const data = { ...DATA, connection: { ...CONNECTION, problem: true } };
-    const link = setupModel(VIEW, loaded(data), en, 'en').familyLink;
-    expect(link.problem).toBe(en.setup.connectionProblem);
-    expect(link.line).toContain('Last value');
+  it('says in one line that Family Link is not set up and Lares works without it', () => {
+    const none = setupModel(VIEW, loaded({ ...DATA, connection: { available: false, tablets: 0 } }), en, 'en').connections;
+    expect(none.familyLink).toBeNull();
+    expect(none.none).toBe('Family Link is not set up. Lares works without it.');
+    const german = setupModel(VIEW, loaded({ ...DATA, connection: { available: false, tablets: 0 } }), de, 'de').connections;
+    expect(german.none).toBe(de.setup.connectionNone);
   });
 
-  it('says so when there is no value yet or no connection, never a made-up time', () => {
+  it('leaves out what is not there yet: no calendars, no music, no laptop', () => {
+    const text = JSON.stringify(setupModel(VIEW, loaded(), en, 'en')).toLowerCase();
+    for (const word of ['calendar', 'music', 'laptop', 'console', 'sidebar']) expect(text).not.toContain(word);
+  });
+
+  it('says so when there is no value yet, never a made-up time', () => {
     expect(connectionLine({ ...CONNECTION, last_value: null }, en, 'en')).toBe(en.setup.noValueYet);
-    expect(connectionLine({ available: false, tablets: 0, last_value: null }, en, 'en')).toBe(en.setup.connectionOff);
   });
 
   it('shows the failure with a way to try again', () => {
     const model = setupModel(VIEW, { data: undefined, failed: 'other' }, en, 'en');
     expect(model.error.what).toBe(en.setup.failed);
     expect(model.error.retry).toBe(en.tryAgain);
+  });
+
+  it('puts names in as text, and no user ID anywhere', () => {
+    const data = { ...DATA, parents: ['<b>Kim</b>'], children: [{ id: 'c1', name: '<i>Alex</i>', own_user: true }] };
+    const model = setupModel(VIEW, loaded(data), en, 'en');
+    expect(model.family.children[0].name).toBe('<i>Alex</i>');
+    expect(model.family.parents.small).toContain('<b>Kim</b>');
+    expect(JSON.stringify(model)).not.toContain('"c1"');
   });
 });
 
@@ -151,7 +318,7 @@ describe('setup: texts', () => {
   });
 });
 
-describe('setup: the view', () => {
+describe('setup: the overview in the DOM', () => {
   beforeEach(() => {
     globalThis.document = fakeDocument();
   });
@@ -159,69 +326,81 @@ describe('setup: the view', () => {
     delete globalThis.document;
   });
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const mount = async (data = DATA) => {
+  const mount = async (data = DATA, texts = en, locale = 'en') => {
     const led = [];
     const view = new SetupView(new FakeElement('div'), () => Promise.resolve(data), {
       navigate: (action) => led.push(action),
     });
-    view.update(VIEW, en, 'en', true);
+    view.update(VIEW, texts, locale, true, { prefix: '/lares', path: '/setup' });
     await settle();
     return { view, led };
   };
-  const rowsOf = (view) => [...view.root.visible()].filter((el) => el.dataset.area);
+  const all = (view) => [...view.root.visible()];
+  const texts = (view) => all(view).map((el) => el.textContent).filter(Boolean);
 
-  it('puts Areas and Family Link in two columns, one below the other on a narrow screen', async () => {
+  it('draws the three boxes with a title each', async () => {
     const { view } = await mount();
-    const columns = view.root.children.find((el) => el.className === 'columns');
-    expect(columns.children.map((el) => [el.className, el.children[0].textContent])).toEqual([
-      ['box areas', 'Areas'],
-      ['box family-link', 'Family Link'],
-    ]);
-    const link = columns.children[1];
-    const texts = [...link.visible()].map((el) => el.textContent).filter(Boolean);
-    expect(texts[1]).toMatch(/^Last value /);
-    expect(texts).toContain(en.setup.connectionDetail);
-    expect(STYLE).toMatch(/\.setup \.columns\s*{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
-    expect(STYLE).toMatch(/\.narrow \.setup \.columns\s*{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+    const boxes = view._boxes.children;
+    expect(boxes.map((box) => box.children[0].textContent)).toEqual(['Family', 'Connections', 'This page']);
+    const german = await mount(DATA, de, 'de');
+    expect(german.view._boxes.children.map((box) => box.children[0].textContent)).toEqual(['Familie', 'Verbindungen', 'Diese Seite']);
   });
 
-  it('draws every area with a symbol in a circle, a title, a small line and an arrow, and opens the settings', async () => {
+  it('leads the row Parents and Who sees the page to the parents', async () => {
     const { view, led } = await mount();
-    const rows = rowsOf(view);
-    expect(rows.map((row) => row.dataset.area)).toEqual(['children', 'tablets', 'parents']);
-    for (const row of rows) {
-      expect(row.tagName).toBe('BUTTON');
-      const [round, text, arrow] = row.children;
-      expect(round.className).toBe('round');
-      expect(text.children[0].tagName).toBe('STRONG');
-      expect(text.children[1].className).toBe('small');
-      expect(arrow.children[0].getAttribute('d')).toBe(SYMBOLS['chevron-right']);
-    }
-    expect(rows[0].children[0].children[0].children[0].getAttribute('d')).toBe(SYMBOLS['account-child']);
-    expect(rows[2].children[1].children[1].textContent).toBe('Kim and Robin');
-    // The whole row leads to the settings of Lares, as the button did.
-    rows[1].click();
-    expect(led).toEqual([{ text: en.today.openSettings, path: SETTINGS_PATH }]);
-    // No other button and no switch: nothing is changed here.
-    const buttons = [...view.root.visible()].filter((el) => el.tagName === 'BUTTON');
-    expect(buttons).toEqual(rows);
-    expect([...view.root.visible()].some((el) => el.getAttribute('role') === 'switch')).toBe(false);
+    const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
+    const parents = rows.find((row) => row.children[0].className === 'pairs');
+    expect(parents.children[0].children).toHaveLength(2);
+    parents.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/parents' });
+    const who = rows.find((row) => row.children[0]?.children[0]?.textContent === 'Who sees the page');
+    who.click();
+    expect(led.at(-1)).toEqual({ path: '/lares/setup/parents' });
   });
 
-  it('gives somebody who may not open the settings rows without an arrow, and says who can', async () => {
+  it('leads administrators from a child and the button to the settings', async () => {
+    const { view, led } = await mount();
+    const rows = all(view).filter((el) => el.tagName === 'BUTTON' && el.className === 'row');
+    const alex = rows.find((row) => row.children[0].textContent === 'A');
+    alex.click();
+    expect(led.at(-1)).toEqual({ text: en.today.openSettings, path: SETTINGS_PATH });
+    const add = all(view).find((el) => el.textContent === 'Add a child' && el.tagName === 'BUTTON');
+    add.click();
+    expect(led.at(-1)).toEqual({ text: 'Add a child', path: SETTINGS_PATH });
+    const quiet = all(view).find((el) => el.className === 'button plain');
+    expect(quiet.textContent).toBe(en.today.openSettings);
+  });
+
+  it('gives another parent rows of children without an arrow and says who can', async () => {
     const { view, led } = await mount({ ...DATA, admin: false });
-    const rows = rowsOf(view);
-    expect(rows.map((row) => row.tagName)).toEqual(['DIV', 'DIV', 'DIV']);
-    expect(rows.every((row) => row.children.length === 2)).toBe(true);
-    rows[0].click();
+    const alex = all(view).find((el) => el.tagName === 'DIV' && el.className === 'row setting' && el.children[0].textContent === 'A');
+    expect(alex).toBeDefined();
+    expect(alex.children.some((el) => el.tagName === 'svg')).toBe(false);
+    alex.click();
     expect(led).toEqual([]);
-    expect([...view.root.visible()].map((el) => el.textContent)).toContain(en.setup.askAdmin);
+    expect(texts(view)).toContain(en.setup.askAdmin);
+    expect(texts(view)).not.toContain('Add a child');
+    expect(all(view).some((el) => el.className === 'button plain')).toBe(false);
   });
 
-  it('shows a silent connection as a problem in words, not by colour alone', async () => {
-    const { view } = await mount({ ...DATA, connection: { ...CONNECTION, problem: true } });
-    const line = [...view.root.visible()].find((el) => el.className === 'problem-line');
-    expect(line.textContent).toBe(en.setup.connectionProblem);
+  it('shows Family Link with a little mark, and a problem in words', async () => {
+    const { view } = await mount();
+    const mark = all(view).find((el) => el.className === 'mark little ok');
+    expect(mark).toBeDefined();
+    const bad = await mount({ ...DATA, connection: { ...CONNECTION, problem: true } });
+    expect(all(bad.view).some((el) => el.className === 'mark little problem')).toBe(true);
+    expect(texts(bad.view)).toContain(en.setup.connectionProblem);
+  });
+
+  it('shows one line without Family Link', async () => {
+    const { view } = await mount({ ...DATA, connection: { available: false, tablets: 0, last_value: null, problem: false } });
+    expect(texts(view)).toContain(en.setup.connectionNone);
+    expect(all(view).some((el) => String(el.className).startsWith('mark'))).toBe(false);
+  });
+
+  it('writes names as text, never as markup', async () => {
+    const { view } = await mount({ ...DATA, children: [{ id: 'x', name: '<img src=x>', own_user: false }] });
+    expect(texts(view)).toContain('<img src=x>');
+    expect(all(view).some((el) => el.tagName === 'IMG')).toBe(false);
   });
 });

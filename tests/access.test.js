@@ -14,7 +14,8 @@ describe('no access: the model', () => {
     expect(hasNoAccess(NONE)).toBe(true);
     expect(hasNoAccess({ access: 'child', parent: false, children: [] })).toBe(false);
     expect(hasNoAccess(null)).toBe(false);
-    expect(hasNoAccess({ ...ADMIN, access: 'setup' })).toBe(true);
+    // Somebody who may choose the parents gets the tab Setup, not the note.
+    expect(hasNoAccess({ ...ADMIN, access: 'setup' })).toBe(false);
     expect(noAccessModel({ access: 'parent', parent: true }, TEXTS.en)).toBeNull();
   });
 

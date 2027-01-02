@@ -1,29 +1,66 @@
-// The tab Setup (ADR-0006): the areas of Lares, each a row that leads to the
-// settings of the integration for administrators, and beside them how the
-// connection to Family Link is.
+// The tab Setup (ADR-0006, ADR-0008): what belongs to whom, and the pages
+// behind it. `/lares/setup` is the overview, `/lares/setup/parents` the
+// parents; later pages add an entry to SETUP_PAGES (`/setup/child/:id`) and
+// need no other change in the routing.
 //
-// Only parents see it: the server answers `lares/setup` with `unauthorized`
-// for anybody else (ADR-0004), and the page does not show the tab. Nothing is
-// changed here; parents, children and tablets stay in the settings of Home
-// Assistant, and who may change something is decided by ADR-0004, not by a
-// choice on the page. setupModel() decides what is shown, SetupView puts it
-// into the DOM, so every rule can be tested in Node.
+// Only parents see the tab, and an administrator while there is no parent
+// (`access: "setup"`, ADR-0004): then the parents are the only page. The
+// server refuses everything else. setupModel() decides what the overview
+// shows, SetupView puts it into the DOM, so every rule can be tested in Node.
 
+import {
+  button,
+  element,
+  leadRow,
+  personLetter,
+  settingRow,
+} from './blocks.js';
 import { formatDateTime } from './page-activity.js';
 import {
+  CHILD_COLORS,
   EmptyState,
   Placeholder,
   SETTINGS_PATH,
-  button,
-  element,
+  childColor,
   errorCode,
   errorText,
+  letterOf,
 } from './page-today.js';
+import { ParentsPage } from './setup-parents.js';
 import { symbol } from './symbols.js';
 import { fill } from './texts.js';
 
 export function setupMessage() {
   return { type: 'lares/setup' };
+}
+
+// -- the addresses below /setup -------------------------------------------------
+
+// A pattern is a list of segments; ":name" takes whatever stands there.
+export const SETUP_PAGES = [{ name: 'parents', pattern: ['parents'] }];
+
+/**
+ * Which page of Setup an address points to. `path` is the part after the
+ * panel prefix ("/setup/parents"). An address that is no page leads to the
+ * overview. `canonical` is the address of the page found, relative to
+ * "/setup", so the caller can replace one that differs.
+ */
+export function resolveSetupPath(path) {
+  const segments = String(path ?? '').split('/').filter(Boolean).slice(1);
+  for (const page of SETUP_PAGES) {
+    if (page.pattern.length !== segments.length) continue;
+    const params = {};
+    const fits = page.pattern.every((part, i) =>
+      part.startsWith(':') ? ((params[part.slice(1)] = segments[i]), true) : part === segments[i],
+    );
+    if (fits) return { page: page.name, params, canonical: segments };
+  }
+  return { page: 'overview', params: {}, canonical: [] };
+}
+
+/** The address of a page of Setup, from the prefix of the panel. */
+export function setupPath(prefix, ...segments) {
+  return ['', String(prefix || '/lares').split('/').filter(Boolean).join('/'), 'setup', ...segments].join('/');
 }
 
 function listOf(names, locale) {
@@ -35,16 +72,9 @@ function listOf(names, locale) {
   }
 }
 
-/** How many, in words: none, one or the number. */
-function counted(n, none, one, other) {
-  if (!n) return none;
-  return fill(n === 1 ? one : other, { n });
-}
-
-/** The line of the box Family Link: the last value, or why there is none. */
+/** The line of Family Link: the last value, or that there is none yet. */
 export function connectionLine(connection, texts, locale) {
   const s = texts.setup;
-  if (!connection.available) return s.connectionOff;
   const time = connection.last_value ? formatDateTime(connection.last_value, locale) : '';
   return time ? fill(s.lastValue, { time }) : s.noValueYet;
 }
@@ -54,13 +84,19 @@ export const INITIAL_STATE = Object.freeze({
   failed: null, // the code of the failure
 });
 
-/** Everything the tab shows, from the server's view and what was loaded. */
+/**
+ * Everything the overview shows, from the server's view and what was loaded.
+ * `to` names where a row leads: `{ page: 'parents' }` is a page of Setup, a
+ * `path` is a page of Home Assistant.
+ */
 export function setupModel(view, state, texts, locale) {
   const s = texts.setup;
   const t = texts.today;
   if (view === undefined) return { loading: true };
   const settings = { text: t.openSettings, path: SETTINGS_PATH };
   if (view === null) return { empty: { text: t.notLoaded, action: settings } };
+  // Without a parent the only page is the parents (SetupView).
+  if (view.access === 'setup') return { parentsOnly: true };
   // The server refuses anybody else; the page does not even ask.
   if (view.parent !== true) return { empty: { text: s.onlyParents } };
   if (state.failed) {
@@ -68,40 +104,52 @@ export function setupModel(view, state, texts, locale) {
   }
   const data = state.data;
   if (data === undefined) return { loading: true };
+  const admin = data.admin === true;
+  const toSettings = admin ? settings : null;
+  const byId = new Map((view.children ?? []).map((child) => [child.id, child]));
+
+  const children = data.children.map((child, index) => {
+    const known = byId.get(child.id);
+    return {
+      key: 'child',
+      name: child.name,
+      letter: letterOf(child.name),
+      color: childColor(known?.color ?? index),
+      small: known?.tablet ? s.tablet : s.noDevice,
+      to: toSettings,
+    };
+  });
+  const adultColor = CHILD_COLORS[CHILD_COLORS.length - 1];
   const connection = data.connection;
-  const tablets = connection.available ? connection.tablets : 0;
   return {
-    areas: {
-      title: s.title,
-      rows: [
-        {
-          key: 'children',
-          symbol: 'account-child',
-          title: s.childrenTitle,
-          line: counted(data.children.length, s.noChildren, s.childrenOne, s.childrenOther),
-        },
-        {
-          key: 'tablets',
-          symbol: 'tablet',
-          title: s.tabletsTitle,
-          line: counted(tablets, s.noTablets, s.tabletsOne, s.tabletsOther),
-        },
-        {
-          key: 'parents',
-          symbol: 'account-key',
-          title: s.parentsTitle,
-          line: data.parents.length ? listOf(data.parents, locale) : s.noParents,
-        },
-      ],
-      // Administrators open the settings with a row; for others it says who.
-      link: data.admin ? settings : null,
-      note: data.admin ? null : s.askAdmin,
+    family: {
+      title: s.familyTitle,
+      parents: {
+        name: s.parentsRow,
+        letters: data.parents.map((name) => ({ letter: letterOf(name), color: adultColor })),
+        small: data.parents.length ? fill(s.parentsMay, { names: data.parents.join(', ') }) : s.noParents,
+        to: { page: 'parents' },
+      },
+      children,
+      add: admin ? { text: s.addChild, path: SETTINGS_PATH } : null,
+      note: admin ? null : s.askAdmin,
     },
-    familyLink: {
-      title: s.connectionTitle,
-      line: connectionLine(connection, texts, locale),
-      problem: connection.problem ? s.connectionProblem : null,
-      detail: s.connectionDetail,
+    connections: {
+      title: s.connectionsTitle,
+      familyLink: connection.available
+        ? {
+            name: s.familyLink,
+            status: connection.problem ? 'problem' : 'ok',
+            line: connectionLine(connection, texts, locale),
+            problem: connection.problem ? s.connectionProblem : null,
+          }
+        : null,
+      none: connection.available ? null : s.connectionNone,
+    },
+    thisPage: {
+      title: s.thisPageTitle,
+      who: { name: s.whoSees, small: s.parentsAndChildren, to: { page: 'parents' } },
+      settings: admin ? settings : null,
     },
   };
 }
@@ -120,8 +168,6 @@ export class SetupView {
     this._placeholder = new Placeholder(['week', 'week']);
     this._empty = new EmptyState(options.icon, options.navigate);
 
-    this._box = element('section', 'box areas');
-    this._title = element('h2');
     this._error = element('div', 'problem-box');
     this._what = element('strong');
     this._why = element('p', 'small');
@@ -129,35 +175,44 @@ export class SetupView {
     const actions = element('div', 'actions');
     actions.append(this._retry);
     this._error.append(this._what, this._why, actions);
-    this._list = element('div', 'rows');
-    this._note = element('p', 'small');
-    this._box.append(this._title, this._error, this._list, this._note);
 
-    this._link = element('section', 'box family-link');
-    this._linkTitle = element('h2');
-    this._linkLine = element('p');
-    this._linkProblem = element('p', 'problem-line');
-    this._linkDetail = element('p', 'small');
-    this._link.append(this._linkTitle, this._linkLine, this._linkProblem, this._linkDetail);
+    this._overview = element('div', 'setup-page overview');
+    this._boxes = element('div', 'columns');
+    this._overview.append(this._boxes);
 
-    // Two columns on a wide screen (style.js).
-    this._columns = element('div', 'columns');
-    this._columns.append(this._box, this._link);
-    this.root.append(this._placeholder.el, this._empty.el, this._columns);
+    this._parents = new ParentsPage(this.root, callWS, options);
+    this.root.append(this._placeholder.el, this._empty.el, this._error, this._overview);
     container.append(this.root);
   }
 
-  /** Called with every new view from the server and when the tab changes. */
-  update(view, texts, locale, active) {
+  /**
+   * Called with every new view from the server and when the tab or the page
+   * changes. `route`: `{ prefix, path }` as Home Assistant sends it.
+   */
+  update(view, texts, locale, active, route) {
+    const resolved = resolveSetupPath(route?.path ?? '/setup');
     const changed = view !== this._view || active !== this._active;
     this._view = view;
     this._texts = texts;
     this._locale = locale;
     this._active = active;
+    this._base = setupPath(route?.prefix);
+    // Without a parent the parents are the only page, whatever the address.
+    const page = view?.access === 'setup' ? 'parents' : resolved.page;
+    const before = this._page;
+    this._page = active ? page : null;
     this._render();
     // Loaded only while the tab is open, and again after every view (every
     // minute), so the last value stays current.
     if (active && changed && view?.parent === true) this._load();
+    // A page opened from another one starts with the focus on its title; a
+    // page that is only reloaded keeps the focus where it is.
+    if (before && this._page && before !== this._page) this._focusTitle(this._page);
+  }
+
+  _focusTitle(page) {
+    if (page === 'parents') this._parents.focusTitle();
+    else this._overviewTitle?.focus?.();
   }
 
   async _load() {
@@ -173,66 +228,128 @@ export class SetupView {
     this._render();
   }
 
+  _lead(to) {
+    if (!to) return;
+    if (to.page === 'parents') this._navigate?.({ path: `${this._base}/parents` });
+    else this._navigate?.(to);
+  }
+
   _render() {
     if (!this._texts) return;
-    const model = setupModel(this._view, this._state, this._texts, this._locale);
+    const view = this._view;
+    const texts = this._texts;
+    const model = setupModel(view, this._state, texts, this._locale);
     this._model = model;
-    this._placeholder.show(Boolean(model.loading), this._texts.loading);
-    this._empty.show(model.empty ?? null);
-    const shown = Boolean(model.areas || model.error);
-    this._columns.hidden = !shown;
-    if (!shown) return;
+    const parentsPage = this._page === 'parents' && (model.parentsOnly === true || view?.parent === true);
+    // The parents page needs nothing of the overview but the right to see
+    // the settings (admin).
+    this._parents.update({
+      view,
+      texts,
+      locale: this._locale,
+      active: Boolean(parentsPage),
+      admin: view?.access === 'setup' ? view.admin === true : this._state.data?.admin === true,
+      base: this._base,
+    });
 
-    // textContent, never innerHTML: names are not trusted markup.
-    this._title.textContent = this._texts.setup.title;
-    this._error.hidden = !model.error;
-    if (model.error) {
+    const overviewShown = !model.parentsOnly && !parentsPage;
+    this._placeholder.show(overviewShown && Boolean(model.loading), texts.loading);
+    this._empty.show(!parentsPage && !model.parentsOnly ? (model.empty ?? null) : null);
+    this._error.hidden = !(overviewShown && model.error);
+    if (overviewShown && model.error) {
       this._what.textContent = model.error.what;
       this._why.textContent = model.error.why;
       this._retry.textContent = model.error.retry;
     }
-    const areas = model.areas ?? null;
-    this._list.hidden = !areas;
-    this._note.hidden = !areas?.note;
-    this._note.textContent = areas?.note ?? '';
-    // Built anew only when it changed, so the focus stays on its row.
-    const key = JSON.stringify(areas);
-    if (key !== this._areasKey) {
-      this._areasKey = key;
-      this._list.replaceChildren(...(areas?.rows ?? []).map((row) => this._row(row, areas.link)));
-    }
+    const shown = overviewShown && Boolean(model.family);
+    this._overview.hidden = !shown;
+    if (!shown) return;
 
-    const link = model.familyLink ?? null;
-    this._link.hidden = !link;
-    if (!link) return;
-    this._linkTitle.textContent = link.title;
-    this._linkLine.textContent = link.line;
-    this._linkProblem.hidden = !link.problem;
-    this._linkProblem.textContent = link.problem ?? '';
-    this._linkDetail.textContent = link.detail;
+    // Built anew only when it changed, so the focus stays on its row.
+    const key = JSON.stringify(model);
+    if (key === this._overviewKey) return;
+    this._overviewKey = key;
+    this._boxes.replaceChildren(this._familyBox(model.family), this._connectionsBox(model.connections), this._pageBox(model.thisPage));
   }
 
-  // A symbol in a circle, the title, a small line, and for somebody who may
-  // open the settings the whole row leads there, with an arrow.
-  _row(spec, link) {
-    const row = link ? button('row link', () => this._navigate?.(link)) : element('div', 'row');
-    row.dataset.area = spec.key;
-    const round = element('span', 'round');
-    round.append(symbol(spec.symbol));
-    const text = element('span', 'text');
-    const title = element('strong');
-    title.textContent = spec.title;
-    const line = element('span', 'small');
-    line.textContent = spec.line;
-    text.append(title, line);
-    row.append(round, text);
-    if (link) {
-      // Screen readers hear where the row leads; the arrow shows it.
-      const where = element('span', 'sr');
-      where.textContent = link.text;
-      text.append(where);
-      row.append(symbol('chevron-right'));
+  _box(title) {
+    const box = element('section', 'box');
+    const heading = element('h2');
+    heading.tabIndex = -1;
+    heading.textContent = title;
+    box.append(heading);
+    return { box, heading };
+  }
+
+  _familyBox(family) {
+    const { box, heading } = this._box(family.title);
+    this._overviewTitle = heading;
+    const lead = element('div', 'pairs');
+    lead.append(...family.parents.letters.map((p) => personLetter(p.letter, p.color)));
+    const parents = leadRow({
+      lead,
+      name: family.parents.name,
+      small: family.parents.small,
+      onClick: () => this._lead(family.parents.to),
+    });
+    box.append(parents.el);
+    for (const child of family.children) {
+      const person = personLetter(child.letter, child.color);
+      if (child.to) {
+        box.append(leadRow({ lead: person, name: child.name, small: child.small, onClick: () => this._lead(child.to) }).el);
+      } else {
+        // Without an arrow: the row leads nowhere for this user.
+        const row = settingRow({ lead: person, name: child.name, small: child.small });
+        row.control.hidden = true;
+        box.append(row.el);
+      }
     }
-    return row;
+    if (family.add) {
+      const actions = element('div', 'actions');
+      const add = button('button', () => this._lead(family.add));
+      add.textContent = family.add.text;
+      actions.append(add);
+      box.append(actions);
+    }
+    if (family.note) {
+      const note = element('p', 'small');
+      note.textContent = family.note;
+      box.append(note);
+    }
+    return box;
+  }
+
+  _connectionsBox(connections) {
+    const { box } = this._box(connections.title);
+    const link = connections.familyLink;
+    if (!link) {
+      const none = element('p', 'small');
+      none.textContent = connections.none;
+      box.append(none);
+      return box;
+    }
+    const mark = element('span', `mark little ${link.status}`);
+    mark.append(symbol(link.status === 'problem' ? 'close' : 'check'));
+    const row = settingRow({ name: link.name, small: link.line, control: mark });
+    box.append(row.el);
+    if (link.problem) {
+      const problem = element('p', 'problem-line');
+      problem.textContent = link.problem;
+      box.append(problem);
+    }
+    return box;
+  }
+
+  _pageBox(page) {
+    const { box } = this._box(page.title);
+    box.append(leadRow({ name: page.who.name, small: page.who.small, onClick: () => this._lead(page.who.to) }).el);
+    if (page.settings) {
+      const actions = element('div', 'actions');
+      const open = button('button plain', () => this._lead(page.settings));
+      open.textContent = page.settings.text;
+      actions.append(open);
+      box.append(actions);
+    }
+    return box;
   }
 }
