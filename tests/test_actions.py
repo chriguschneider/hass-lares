@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 import voluptuous as vol
+import yaml
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant
@@ -179,3 +181,31 @@ async def test_not_a_child_device_is_refused(
             blocking=True,
             context=Context(user_id=users.robin.id),
         )
+
+
+@pytest.mark.parametrize("service", ["give", "take", "pay_out"])
+async def test_an_account_use_names_no_tablet(
+    hass: HomeAssistant, store: LaresStore, users: Users, service: str
+) -> None:
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            {"device_id": _device_id(hass, "alex"), "nuces": 1, "tablet": "x"},
+            blocking=True,
+            context=Context(user_id=users.robin.id),
+        )
+    assert store.ledger.balance("alex") == 10
+
+
+def test_the_tablet_field_offers_only_family_link_devices() -> None:
+    """Optional, and the dialog offers the devices of Family Link only; the
+    one place outside the adapter that names it (ADR-0009)."""
+    path = Path(__file__).parent.parent / "custom_components/lares/services.yaml"
+    services = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for service in ("release", "stop_tablet", "lock_tablet", "unlock_tablet"):
+        field = services[service]["fields"]["tablet"]
+        assert field["required"] is False
+        assert field["selector"] == {"device": {"integration": "familylink"}}
+    for service in ("give", "take", "pay_out"):
+        assert "tablet" not in services[service]["fields"]

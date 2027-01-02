@@ -73,6 +73,12 @@ class FakeTablets:
     def tablets(self, hass: HomeAssistant) -> list[Tablet]:
         return list(self.devices.values()) if self.connected else []
 
+    def name(self, hass: HomeAssistant, device_id: str) -> str | None:
+        # From the device registry, which keeps the name while disconnected;
+        # None for a device the test did not add, like one that is gone.
+        tablet = self.devices.get(device_id)
+        return tablet.name if tablet is not None else None
+
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         if not self.connected:
             return UNKNOWN

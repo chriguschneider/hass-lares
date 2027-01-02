@@ -423,6 +423,13 @@ class FamilyLinkAdapter:
                     newest = state.last_reported
         return newest
 
+    def name(self, hass: HomeAssistant, device_id: str) -> str | None:
+        # The name a user gave the device first, as the device page shows it.
+        device = dr.async_get(hass).async_get(device_id)
+        if device is None:
+            return None
+        return device.name_by_user or device.name
+
     def read(self, hass: HomeAssistant, device_id: str) -> TabletReading:
         if dr.async_get(hass).async_get(device_id) is None:
             return UNKNOWN

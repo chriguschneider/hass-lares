@@ -51,10 +51,13 @@ _LOCK_SERVICES = {SERVICE_LOCK_TABLET: True, SERVICE_UNLOCK_TABLET: False}
 
 ATTR_DEVICE_ID = "device_id"
 ATTR_NUCES = "nuces"
+# The device of the child to act on; without it the first one (ADR-0009).
+ATTR_TABLET = "tablet"
 
 # Why a release or a stop was refused, besides the reasons of the tablet
 # (tablets.TabletError); each is a translation key and an error code.
 NO_TABLET = "no_tablet"
+WRONG_TABLET = "wrong_tablet"
 RELEASE_RUNNING = "release_running"
 NOT_BOOKED = "time_given_not_booked"
 
@@ -107,7 +110,13 @@ SCHEMA = vol.Schema(
         vol.Required(ATTR_NUCES): whole_nuces,
     }
 )
-STOP_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
+RELEASE_SCHEMA = SCHEMA.extend({vol.Optional(ATTR_TABLET): cv.string})
+TABLET_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_TABLET): cv.string,
+    }
+)
 
 
 def _loaded_store(hass: HomeAssistant) -> LaresStore:
@@ -211,11 +220,20 @@ def _check_release(store: LaresStore, child_id: str, nuces: int) -> tuple[int, i
     return value, minutes
 
 
-def _tablet_of(store: LaresStore, child_id: str) -> str:
-    tablet = store.family.children[child_id].tablet
-    if tablet is None:
+def _tablet_of(store: LaresStore, child_id: str, named: str | None) -> str:
+    """The named device if it is the child's, else the first one.
+
+    A named device that is not the child's is ``wrong_tablet`` even when the
+    child has none at all: the caller meant a device, not "any".
+    """
+    tablets = store.family.children[child_id].tablets
+    if named is not None:
+        if named not in tablets:
+            raise ReleaseRefused(WRONG_TABLET)
+        return named
+    if not tablets:
         raise ReleaseRefused(NO_TABLET)
-    return tablet
+    return tablets[0]
 
 
 @callback
@@ -229,10 +247,18 @@ def _announce(hass: HomeAssistant) -> None:
 
 @asynccontextmanager
 async def _tablet_turn(
-    hass: HomeAssistant, user: str, child_id: str, tablet: str, permission: str
+    hass: HomeAssistant,
+    user: str,
+    child_id: str,
+    named: str | None,
+    tablet: str,
+    permission: str,
 ) -> AsyncIterator[tuple[LaresStore, str]]:
     """Wait for the turn of the tablet; then the store and the tablet as they
     are now, checked again, because the wait can take minutes.
+
+    A ``named`` device that is no longer the child's is refused; without a
+    name the turn follows the child's first device.
 
     Only one of release, stop, lock and unlock talks to a tablet at a time.
     A cancelled wait gives the turn back. Open pages are told afterwards in
@@ -252,13 +278,13 @@ async def _tablet_turn(
                     raise Unauthorized(permission=permission)
                 if child_id not in store.family.children:
                     raise ReleaseRefused(NO_CHILD)
-                current = _tablet_of(store, child_id)
+                current = _tablet_of(store, child_id, named)
             except BaseException:
                 lock.release()
                 raise
             if current == tablet:
                 break
-            # The child was given another tablet meanwhile: wait for that one.
+            # The child's first tablet changed meanwhile: wait for that one.
             lock.release()
             tablet = current
         try:
@@ -270,21 +296,28 @@ async def _tablet_turn(
 
 
 async def async_release(
-    hass: HomeAssistant, store: LaresStore, user: str | None, child_id: str, nuces: int
+    hass: HomeAssistant,
+    store: LaresStore,
+    user: str | None,
+    child_id: str,
+    nuces: int,
+    named: str | None = None,
 ) -> dict[str, Any]:
     """Nuces as tablet time, in the order of ADR-0005; shared with the page.
 
     The time first, then the booking: nothing is booked unless the tablet
     reports more time than before. One release per child at a time, and it
     waits for whatever else happens on the tablet; another child is not held
-    up. Raises ``Unauthorized`` for anybody but a parent, ``NotEnoughNuces``
-    and ``ReleaseRefused``.
+    up. One release per child also for two of its devices, so balance and
+    limit are never used twice (ADR-0009). ``named`` is the device, else the
+    first one. Raises ``Unauthorized`` for anybody but a parent,
+    ``NotEnoughNuces`` and ``ReleaseRefused``.
     """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_RELEASE)
     if not store.rules.tablet:
         raise ReleaseRefused(USE_OFF)
-    tablet = _tablet_of(store, child_id)
+    tablet = _tablet_of(store, child_id, named)
     running: set[str] = hass.data.setdefault(_RELEASES_RUNNING, set())
     if child_id in running:
         # A double tap never books twice, also while the first one waits.
@@ -295,10 +328,9 @@ async def async_release(
 
     running.add(child_id)
     try:
-        async with _tablet_turn(hass, user, child_id, tablet, SERVICE_RELEASE) as (
-            store,
-            tablet,
-        ):
+        async with _tablet_turn(
+            hass, user, child_id, named, tablet, SERVICE_RELEASE
+        ) as (store, tablet):
             # The rules and the balance now, before the tablet gets anything.
             value, minutes = _check_release(store, child_id, nuces)
             try:
@@ -328,24 +360,29 @@ async def async_release(
         "balance": store.ledger.balance(child_id),
         "time_left": reading.time_left,
         "ends_at": reading.ends_at.isoformat() if reading.ends_at else None,
+        "tablet": tablet,
     }
 
 
 async def async_stop_tablet(
-    hass: HomeAssistant, store: LaresStore, user: str | None, child_id: str
+    hass: HomeAssistant,
+    store: LaresStore,
+    user: str | None,
+    child_id: str,
+    named: str | None = None,
 ) -> dict[str, Any]:
-    """End all time on the child's tablet; the account stays as it is.
+    """End all time on one tablet of the child, ``named`` or the first; the
+    account stays as it is.
 
     ``stopped`` is whether the tablet already reports it; False is accepted
     but not seen yet.
     """
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=SERVICE_STOP_TABLET)
-    tablet = _tablet_of(store, child_id)
-    async with _tablet_turn(hass, user, child_id, tablet, SERVICE_STOP_TABLET) as (
-        _store,
-        tablet,
-    ):
+    tablet = _tablet_of(store, child_id, named)
+    async with _tablet_turn(
+        hass, user, child_id, named, tablet, SERVICE_STOP_TABLET
+    ) as (_store, tablet):
         try:
             stopped = await get_adapter(hass).async_stop(hass, tablet)
         except TabletError as err:
@@ -359,8 +396,10 @@ async def async_set_tablet_lock(
     user: str | None,
     child_id: str,
     locked: bool,
+    named: str | None = None,
 ) -> dict[str, Any]:
-    """Lock or unlock the child's tablet; the account and the time stay.
+    """Lock or unlock one tablet of the child, ``named`` or the first; the
+    account, the time and the child's other tablets stay.
 
     Answers once the tablet reports the new state. Raises ``Unauthorized``
     for anybody but a parent and ``ReleaseRefused`` when it did not happen.
@@ -368,10 +407,10 @@ async def async_set_tablet_lock(
     service = SERVICE_LOCK_TABLET if locked else SERVICE_UNLOCK_TABLET
     if user is None or not store.family.is_parent(user):
         raise Unauthorized(permission=service)
-    tablet = _tablet_of(store, child_id)
+    tablet = _tablet_of(store, child_id, named)
     # Waits for the turn and is not refused: afterwards the adapter reads the
     # lock state fresh, so an unlock after an unlock finds the tablet open.
-    async with _tablet_turn(hass, user, child_id, tablet, service) as (
+    async with _tablet_turn(hass, user, child_id, named, tablet, service) as (
         _store,
         tablet,
     ):
@@ -390,16 +429,17 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
         raise Unauthorized(context=call.context, permission=call.service)
 
     child_id = _child_id(hass, store, call.data[ATTR_DEVICE_ID])
+    named: str | None = call.data.get(ATTR_TABLET)
     if call.service == SERVICE_STOP_TABLET:
         try:
-            await async_stop_tablet(hass, store, user, child_id)
+            await async_stop_tablet(hass, store, user, child_id, named)
         except ReleaseRefused as err:
             raise _refused(err) from None
         return None
     if call.service in _LOCK_SERVICES:
         try:
             await async_set_tablet_lock(
-                hass, store, user, child_id, _LOCK_SERVICES[call.service]
+                hass, store, user, child_id, _LOCK_SERVICES[call.service], named
             )
         except ReleaseRefused as err:
             raise _refused(err) from None
@@ -408,7 +448,7 @@ async def _async_handle(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
 
     try:
         if call.service == SERVICE_RELEASE:
-            result = await async_release(hass, store, user, child_id, nuces)
+            result = await async_release(hass, store, user, child_id, nuces, named)
         else:
             result = await async_book_use(store, user, child_id, call.service, nuces)
     except ReleaseRefused as err:
@@ -444,10 +484,10 @@ def async_setup_actions(hass: HomeAssistant) -> None:
         (SERVICE_GIVE, SCHEMA, SupportsResponse.NONE),
         (SERVICE_TAKE, SCHEMA, SupportsResponse.NONE),
         (SERVICE_PAY_OUT, SCHEMA, SupportsResponse.OPTIONAL),
-        (SERVICE_RELEASE, SCHEMA, SupportsResponse.OPTIONAL),
-        (SERVICE_STOP_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
-        (SERVICE_LOCK_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
-        (SERVICE_UNLOCK_TABLET, STOP_SCHEMA, SupportsResponse.NONE),
+        (SERVICE_RELEASE, RELEASE_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_STOP_TABLET, TABLET_SCHEMA, SupportsResponse.NONE),
+        (SERVICE_LOCK_TABLET, TABLET_SCHEMA, SupportsResponse.NONE),
+        (SERVICE_UNLOCK_TABLET, TABLET_SCHEMA, SupportsResponse.NONE),
     ):
         hass.services.async_register(
             DOMAIN, name, handle, schema=schema, supports_response=response

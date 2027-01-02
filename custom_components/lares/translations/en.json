@@ -144,6 +144,10 @@
         "nuces": {
           "name": "Nuces",
           "description": "Whole Nuces, 1 or more."
+        },
+        "tablet": {
+          "name": "Tablet",
+          "description": "One of the child's tablets. Without it, the child's first tablet."
         }
       }
     },
@@ -154,6 +158,10 @@
         "device_id": {
           "name": "Child",
           "description": "The device of the child."
+        },
+        "tablet": {
+          "name": "Tablet",
+          "description": "One of the child's tablets. Without it, the child's first tablet."
         }
       }
     },
@@ -164,6 +172,10 @@
         "device_id": {
           "name": "Child",
           "description": "The device of the child."
+        },
+        "tablet": {
+          "name": "Tablet",
+          "description": "One of the child's tablets. Without it, the child's first tablet."
         }
       }
     },
@@ -174,6 +186,10 @@
         "device_id": {
           "name": "Child",
           "description": "The device of the child."
+        },
+        "tablet": {
+          "name": "Tablet",
+          "description": "One of the child's tablets. Without it, the child's first tablet."
         }
       }
     }
@@ -190,6 +206,9 @@
     },
     "no_tablet": {
       "message": "This child has no tablet."
+    },
+    "wrong_tablet": {
+      "message": "This tablet is not one of the child's."
     },
     "release_running": {
       "message": "Time for this child is being released already. Wait until it is done."
